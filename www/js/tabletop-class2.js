@@ -125,7 +125,7 @@ var SLOT_COST = { 1: 2, 2: 3, 3: 5, 4: 6, 5: 7 }, SLOT_MINLV = { 1: 2, 2: 3, 3: 
 var METAMAGIC = [
     { key: 'quick', re: /瞬发法术|quickened/i, name: '瞬发', cost: 2, title: '瞬发法术（2 点）：施法时间为动作的法术改为附赠动作（同一回合不能再用法术位施放一环以上的法术）' },
     { key: 'empower', re: /强效法术|empowered/i, name: '强效', cost: 1, title: '强效法术（1 点）：伤害骰里至多「魅力调整值」颗低于平均值的骰子重掷一次（服务器从最低的开始挑）。可以和别的超魔同时用' },
-    { key: 'height', re: /升阶法术|heightened/i, name: '升阶', cost: 2, title: '升阶法术（2 点）：法术影响的一个生物豁免具有劣势（选中的第一个目标）' },
+    { key: 'height', re: /升阶法术|heightened/i, name: '升阶', cost: 2, title: '升阶法术（2 点）：法术影响的一个生物豁免具有劣势（规则只能一个；有多个目标时结算前会问你选谁）' },
     { key: 'twin', re: /双生法术|孪生法术|twinned/i, name: '双生', cost: 1, title: '双生法术（1 点）：升环时能多指定一个生物的法术，多指定一个目标（目标数 +1）' },
     { key: 'distant', re: /远程法术|远距法术|distant/i, name: '远程', cost: 1, title: '远程法术（1 点）：射程翻倍；触碰的法术射程变为 30 尺' },
     { key: 'careful', re: /谨慎法术|精妙法术|careful/i, name: '谨慎', cost: 1, title: '谨慎法术（1 点）：至多魅力调整值个生物的豁免自动成功，成功时不受伤害（请把它们从目标里去掉）' },
@@ -549,12 +549,16 @@ function x2TargetMods(a, caster, tgt, o, first) {
             o.bonus = (o.bonus || []).concat([{ dice: '1d6', type: '黯蚀' }]);
             notes.push('脆弱诅咒：+1d6 黯蚀');
         }
+        if (statusList(tgt).some(function(s) { return s.id === 'huntmark' && s.by === caster.id; })) {
+            o.bonus = (o.bonus || []).concat([{ dice: '1d6', type: '力场' }]);
+            notes.push('猎人印记：+1d6 力场');
+        }
         if (a.isSpell && hasStatus(caster, 'innate') && csh && sorLv(csh) && clsOn('hcSorcerer')) {
             o.mode = o.mode === 'dis' ? '' : 'adv';
             notes.push('先天术法：法术攻击优势');
         }
     }
-    if (a.kind === 'save' && a.heighten && !a._hUsed) { o.mode = 'dis'; a._hUsed = true; } // 升阶：第一个（不是施法者自己的）目标
+    if (a.kind === 'save' && a.heighten && a.hPick === o.id) o.mode = 'dis'; // 升阶：施法者选的那一个目标（服务器会注明）
     o.note = notes.join('；');
 }
 
