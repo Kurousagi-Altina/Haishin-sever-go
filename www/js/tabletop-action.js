@@ -9,7 +9,9 @@
 var ABIL_KEY = { '力量': 'str', '敏捷': 'dex', '体质': 'con', '智力': 'int', '感知': 'wis', '魅力': 'cha' };
 var CN_NUM = { '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10 };
 var DMG_TYPES = '强酸|钝击|寒冷|火焰|力场|闪电|黯蚀|暗蚀|死灵|穿刺|毒素|心灵|光耀|挥砍|雷鸣';
-var SPELL_BUFFS = { '祝福术': 'blessed', '灾祸术': 'baned', '加速术': 'hasted', '侵扰术': 'hexed', '脆弱诅咒': 'hexed', '神导术': 'guidance', '隐形术': 'invisible', '缓慢术': 'slowspell' };
+var SPELL_BUFFS = { '祝福术': 'blessed', '灾祸术': 'baned', '加速术': 'hasted', '侵扰术': 'hexed', '脆弱诅咒': 'hexed', '神导术': 'guidance', '隐形术': 'invisible', '缓慢术': 'slowspell', '猎人印记': 'huntmark' };
+// 标记类法术（施放时只挂标记，之后施放者每次攻击命中这个目标才加伤，见 tabletop-class2.js 的 x2TargetMods）
+var MARK_SPELLS = { '脆弱诅咒': { st: 'hexed', dice: '1d6', type: '黯蚀' }, '侵扰术': { st: 'hexed', dice: '1d6', type: '黯蚀' }, '猎人印记': { st: 'huntmark', dice: '1d6', type: '力场' } };
 var ACT_KINDS = [['attack', '攻击检定'], ['save', '豁免'], ['auto', '自动命中伤害'], ['heal', '治疗'], ['temp', '临时生命'], ['effect', '仅附加状态']];
 var AREA_SHAPES = [['', '无（点选目标）'], ['circle', '球形 / 圆形（半径）'], ['cone', '锥形（长度）'], ['line', '直线（长度）'], ['cube', '立方（边长）'],
     ['wall', '直墙（点两下定起点和方向）'], ['path', '自由形状墙（连续路径）'], ['ring', '环形墙（直径）']];
@@ -305,6 +307,11 @@ function casterFor(sh) {
 // 把识别结果补成可以直接用的行动（施法属性、DC、治疗调整值）
 function finishAction(a, sh) {
     var c = sheetCasting(sh);
+    var mk = MARK_SPELLS[String(a.name || '').trim()];
+    if (mk) { // 脆弱诅咒 / 猎人印记：施放 = 给目标挂标记（不造成伤害），之后命中它时自动加伤
+        a.kind = 'effect'; a.status = mk.st; a.damage = ''; a.parts = []; a.save = ''; a.spellAttack = false; a.dmgMod = false;
+        a.scaleNote = a.name + '：施放时只标记目标；之后你每次攻击命中它，自动额外 ' + mk.dice + ' ' + mk.type + '（确认目标时加上）';
+    }
     if (a.spellAttack && !a.attack && c) a.attack = normBonus(c.atk) || '+0';
     if (a.save && !a.dc && c) a.dc = parseInt(c.dc, 10) || 0;
     if (a.kind === 'heal' && a.healMod) {
@@ -1172,7 +1179,19 @@ function confirmActionTargeting() {
     Object.keys(m.targets).forEach(function(id) { if (scene.items[id]) for (var k = 0; k < (multiHit(a) ? +m.targets[id] || 1 : 1); k++) ids.push(id); }); // 同一个目标选了几次就结算几次
     if (!ids.length && !a.conc) { notice('还没有选择目标', true); return; }
     var melee = a.kind === 'attack' && !(a.range > 0 && !a.reach); // 近战攻击（防御式决斗、顺势斩）
-    a._hUsed = false; // 升阶法术：给第一个不是施法者的目标
+    if (a.kind === 'save' && a.heighten && !m.hPick) { // 升阶法术：只有一个目标豁免劣势（规则），多个目标时让施法者选
+        var hc = ids.filter(function(id, i) { return ids.indexOf(id) === i && (!m.caster || id !== m.caster.id); });
+        if (hc.length > 1) {
+            ttAsk({ title: '升阶法术', text: '规则只让一个目标豁免劣势，给谁？', choices: hc.map(function(id) { return { label: scene.items[id].label || '目标', value: id }; }) }).then(function(v) {
+                if (!v || actionMode !== m) return;
+                m.hPick = v;
+                confirmActionTargeting();
+            });
+            return;
+        }
+        m.hPick = hc[0] || '';
+    }
+    a.hPick = m.hPick || '';
     var targets = ids.map(function(id, idx) {
         var t = scene.items[id], o = { id: id, cover: 0, mode: '', autoCrit: false };
         if (!m.caster || t.id === m.caster.id || m.zoneId) return o;
@@ -1219,7 +1238,7 @@ function confirmActionTargeting() {
         magic: !!(a.magic || a.isSpell), school: a.school || '', parts: a.parts || [], mastery: a.kind === 'attack' ? a.mastery || '' : '', slotLevel: a.useSlot && a.slotLevel > 0 ? a.slotLevel : 0, melee: melee, onceDice: a.onceDice || '',
         savage: !!a.savage, empower: a.empower || 0, pierce: a.pierce || '',
         status: def ? statusWithTurnEffects(Object.assign({ id: def.id, name: def.name, color: def.color, icon: def.icon, rounds: a.rounds || 0 }, def.adv ? { adv: def.adv } : {},
-            (def.id === 'hexcurse' || def.id === 'hexed') && m.caster ? { by: m.caster.id } : {}), a) : null // 诅咒记下施加者（只有他的攻击加伤）
+            (def.id === 'hexcurse' || def.id === 'hexed' || def.id === 'huntmark') && m.caster ? { by: m.caster.id } : {}), a) : null // 诅咒 / 印记记下施加者（只有他的攻击加伤）
     } };
     if (isPathShape(a.area) && !m.locked && m.pts && m.pts.length > 1) finishPathShape();
     if (a.conc && !m.zoneId && m.caster) endOldConcZones(m.caster.id);
