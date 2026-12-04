@@ -340,7 +340,7 @@ function sheetHtml(sh, preview) {
                 (a.atk ? '<button class="roll-btn" data-d20="' + escapeHtml(a.atk) + '" data-atk="1" data-range="' + escapeHtml((a.props || '') + ' ' + (a.range || '')) +
                     '" data-label="' + escapeHtml(a.name + ' 命中') + '">命中 ' + escapeHtml(a.atk) + '</button>' : '') +
                 (a.damage ? rollBtn('roll', a.damage, a.name + ' 伤害' + (a.type ? '（' + a.type + '）' : ''), a.damage + (a.type ? ' ' + a.type : '')) : '') +
-                (a.damage && sheetHasEntry(sh, /凶蛮打手|savageattacker/i) ? rollBtn('roll', 'repeat(2,' + String(a.damage).replace(/\s/g, '') + ')', a.name + ' 伤害（凶蛮打手：掷两次取一）', '凶蛮×2') : '') +
+                (a.damage && sheetHasEntry(sh, /凶蛮打手|savageattacker/i) ? rollBtn('roll', 'repeat(2,' + String(a.damage).replace(/\s/g, '') + ')', a.name + ' 伤害（凶蛮打手：掷两次取一）', '凶蛮打手') : '') +
                 (a.props || a.mastery ? '<div class="tt-hint">' + escapeHtml([a.props, a.mastery ? '精通：' + a.mastery + (weaponMastered(sh, a) ? '' : '（未精通）') : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
                 '</div>';
         }).join('') + '</div>';
