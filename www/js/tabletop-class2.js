@@ -491,6 +491,7 @@ function x2DialogSync(a, caster, sh) {
             });
         }
     }
+    fmDialogOpts(a, caster, s).forEach(function(o) { box(o.key, o.label, o.title, o.checked); }); // 专长模块（tabletop-feats.js）
     if (notes.length) $('acScaleNote').textContent = [a.scaleNote || ''].concat(notes).filter(Boolean).join('；');
     if (!opts.length) return;
     $('acMetaBox').innerHTML = opts.join('');
@@ -532,6 +533,7 @@ function x2DialogApply(a) {
         if (m.key === 'distant' && !a.distAdded) { if (a.range > 0) a.range *= 2; else if (a.reach) { a.range = 30; a.reach = 0; a.meleeOnly = false; } a.distAdded = true; }
     });
     if (!a.meta.length) a.empower = 0;
+    fmDialogApply(a, row, act && act.caster, s); // 专长模块（tabletop-feats.js）
 }
 
 // 确认目标时，每个目标：咒剑诅咒（+熟练、19 重击）、脆弱诅咒（+1d6 黯蚀）、先天术法（法术攻击优势）、升阶（第一个目标豁免劣势）
@@ -560,11 +562,13 @@ function x2TargetMods(a, caster, tgt, o, first) {
     }
     if (a.kind === 'save' && a.heighten && a.hPick === o.id) o.mode = 'dis'; // 升阶：施法者选的那一个目标（服务器会注明）
     o.note = notes.join('；');
+    fmTargetMods(a, caster, tgt, o); // 专长模块（tabletop-feats.js）
 }
 
 // 结算之后：扣术法点、记凶蛮打手
 function x2AfterAction(a, caster) {
     if (!caster) return;
+    fmAfter(a, caster); // 专长模块（tabletop-feats.js）
     var s = caster.sheet && sheets[caster.sheet];
     if (a.metaCost && s) {
         cxSpendN(caster, RE_SP, '术法点', spMax(s), a.metaCost);
@@ -584,6 +588,7 @@ function x2AfterAction(a, caster) {
 
 // 记录到达时：自己出手的攻击里服务器用了凶蛮打手（真的命中了）→ 记下本回合已用
 function x2OnLog(entry) {
+    fmOnLog(entry); // 专长模块（tabletop-feats.js）
     var r = entry && entry.act;
     if (!r || r.kind !== 'attack' || !r.casterId || entry.who !== me.name) return;
     if (!(r.targets || []).some(function(t) { return /凶蛮打手/.test(t.note || ''); })) return;
@@ -598,6 +603,8 @@ var PASSIVE_FEATS = /^(生物种类|体型|速度|技能|豁免熟练|技能熟�
 function featKind(name) {
     var n = String(name || '').replace(/\s/g, '').replace(/。$/, '');
     if (/圣誓法术|扩展法术|法术表|^原初之一的教习$/.test(n)) return 'passive'; // 始终准备的法术列表、给专长的祈唤
+    var fm = typeof featByName === 'function' && featByName(n); // 专长模块登记过的
+    if (fm) return fm.passive ? 'passive' : 'auto';
     if (AUTOMATED_FEATS.test(n)) return 'auto';
     if (PASSIVE_FEATS.test(n)) return 'passive';
     return 'manual';

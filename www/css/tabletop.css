@@ -778,3 +778,9 @@ textarea.ask-input { resize: vertical; min-height: 80px; }
 .avatar-line input[type=range] { flex: 1; min-width: 90px; }
 .avatar-pick { max-height: 180px; overflow-y: auto; margin: 8px 0; }
 .avatar-pick .asset-card { cursor: pointer; }
+
+/* 角色卡「专长」 */
+.feats-box summary { cursor: pointer; }
+.feats-box .feat-line { padding: 4px 0; border-bottom: 1px dashed rgba(255,255,255,0.08); }
+.feats-box .feat-line.off { opacity: 0.5; }
+.feats-box .feat-line .tt-btn { float: right; }

@@ -41,11 +41,13 @@ type ttTraits struct {
 	acSrc      []string
 	legendary  bool
 	ownAura    string // 自己有守护灵光（auraOfProtection 用）
+	dr         map[string]int    // 伤害类型（或 物理 / 全部）→ 每次减伤（专长模块的 dr 修正）
+	drSrc      map[string]string
 }
 
 func newTTTraits() *ttTraits {
 	return &ttTraits{saveBonus: map[string]int{}, bonusSrc: map[string][]string{}, resist: map[string]string{}, immune: map[string]string{},
-		vuln: map[string]string{}, nonmagic: map[string]bool{}, condImmune: map[string]string{}}
+		vuln: map[string]string{}, nonmagic: map[string]bool{}, condImmune: map[string]string{}, dr: map[string]int{}, drSrc: map[string]string{}}
 }
 
 // condition names (2014 / 2024 translations) -> status ids
@@ -227,7 +229,34 @@ func ttSheetEntries(sh map[string]interface{}) [][2]string {
 			add(e)
 		}
 	}
+	if list, ok := sh["featsAdd"].([]interface{}); ok { // 角色卡「专长」里手动添加的
+		for _, x := range list {
+			if n, _ := x.(string); n != "" && len(out) < 400 {
+				out = append(out, [2]string{n, ""})
+			}
+		}
+	}
+	if list, ok := sh["featsOff"].([]interface{}); ok && len(list) > 0 { // 手动停用的：当作卡上没有
+		off := map[string]bool{}
+		for _, x := range list {
+			if n, _ := x.(string); n != "" {
+				off[ttFeatKey(n)] = true
+			}
+		}
+		kept := out[:0]
+		for _, e := range out {
+			if !off[ttFeatKey(e[0])] {
+				kept = append(kept, e)
+			}
+		}
+		out = kept
+	}
 	return out
+}
+
+// ttFeatKey: 专长名的比较键（去掉空格和点号，英文小写）——和客户端 featNameKey 一致
+func ttFeatKey(s string) string {
+	return strings.ToLower(strings.NewReplacer(" ", "", "\t", "", "·", "", "・", "", "。", "", "\u3000", "").Replace(s))
 }
 
 // ttSheetHas: the sheet has a feature / stat block entry with one of these names.
@@ -290,7 +319,7 @@ func (room *TTRoom) traitsOf(it map[string]interface{}) *ttTraits {
 			}
 		}
 		// 1. manual modifiers
-		for _, m := range ttSheetList(sh, "mods") {
+		for _, m := range append(ttSheetList(sh, "mods"), ttSheetList(sh, "featMods")...) { // 手动修正 + 专长模块同步过来的（tabletop-feats.js）
 			if ttBool(m["off"]) {
 				continue
 			}
@@ -331,6 +360,11 @@ func (room *TTRoom) traitsOf(it map[string]interface{}) *ttTraits {
 			case "condImmune":
 				if id, _ := m["id"].(string); ttIDRe.MatchString(id) {
 					t.condImmune[id] = ttFirst(src, "状态免疫")
+				}
+			case "dr": // 受到这类伤害时每次减 v（重甲大师）
+				if dt != "" && v > 0 && v <= 30 {
+					t.dr[dt] += int(v)
+					t.drSrc[dt] = ttFirst(src, "减伤")
 				}
 			case "ac":
 				if v != 0 && v >= -10 && v <= 10 {
@@ -1472,4 +1506,26 @@ func (room *TTRoom) auraOfProtection(it map[string]interface{}, t *ttTraits) {
 	if best > 0 {
 		t.addSaveBonus("all", best, src)
 	}
+}
+
+// damageReduce: flat reduction for one damage amount of this type (专长模块的 dr 修正：物理 = 钝穿挥，全部 = 任何类型)。
+func (t *ttTraits) damageReduce(amt int, dtype string) (int, string) {
+	dtype = strings.TrimSuffix(strings.TrimSpace(dtype), "伤害")
+	if amt <= 0 || len(t.dr) == 0 {
+		return amt, ""
+	}
+	cut, src := 0, ""
+	for k, v := range t.dr {
+		if k == "全部" || (k == "物理" && ttPhysicalType(dtype)) || (dtype != "" && (ttHasDamageType(k, dtype) || ttHasDamageType(dtype, k))) {
+			cut += v
+			src = t.drSrc[k]
+		}
+	}
+	if cut <= 0 {
+		return amt, ""
+	}
+	if cut > amt {
+		cut = amt
+	}
+	return amt - cut, src + " 减伤 " + strconv.Itoa(cut)
 }
