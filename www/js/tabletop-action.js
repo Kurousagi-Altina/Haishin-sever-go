@@ -695,6 +695,7 @@ function readActionDialog() {
     casterDialogApply(a); // 勾了奥法火器：伤害 +1d8
     a.cost = v('acCost') || 'a';
     x2DialogApply(a); // 勾了超魔 / 凶蛮打手 / 元素掌控（瞬发会把消耗改成附赠）
+    fmDialogApply(a, $('acMetaRow'), act.caster, act.sheet || (act.caster && act.caster.sheet && sheets[act.caster.sheet]) || null); // 专长模块（不管「选项」行显没显示都要跑）
     a.repeatSave = $('acRepeat').checked;
     a.dot = v('acDot');
     return a;

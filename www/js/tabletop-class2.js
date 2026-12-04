@@ -533,7 +533,6 @@ function x2DialogApply(a) {
         if (m.key === 'distant' && !a.distAdded) { if (a.range > 0) a.range *= 2; else if (a.reach) { a.range = 30; a.reach = 0; a.meleeOnly = false; } a.distAdded = true; }
     });
     if (!a.meta.length) a.empower = 0;
-    fmDialogApply(a, row, act && act.caster, s); // 专长模块（tabletop-feats.js）
 }
 
 // 确认目标时，每个目标：咒剑诅咒（+熟练、19 重击）、脆弱诅咒（+1d6 黯蚀）、先天术法（法术攻击优势）、升阶（第一个目标豁免劣势）
