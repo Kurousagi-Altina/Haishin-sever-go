@@ -550,7 +550,7 @@ function uploadMusic(input) {
 
 // ===== 记录：重掷 =====
 function onLogClick(e) {
-    var fb = e.target.closest('[data-oa],[data-ssave],[data-dot],[data-concsave],[data-lause],[data-mst],[data-shove],[data-sa],[data-cs],[data-hr],[data-ft],[data-oaspell],[data-cx],[data-psv]');
+    var fb = e.target.closest('[data-oa],[data-ssave],[data-dot],[data-concsave],[data-lause],[data-mst],[data-shove],[data-sa],[data-cs],[data-hr],[data-ft],[data-oaspell],[data-cx],[data-psv],[data-fm]'); // data-fm：专长模块（tabletop-feats.js）
     if (fb && fightLogClick(fb)) return; // 战斗提示（tabletop-fight.js）
     var tg = e.target.closest('[data-trigfocus],[data-trigact]');
     if (tg) { dmLogClick(tg); return; } // 触发区域提示（tabletop-dm.js）

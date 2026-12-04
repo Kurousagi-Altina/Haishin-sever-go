@@ -4259,6 +4259,7 @@ function init() {
     initCoc();
     initSummon();
     initClassFeats();
+    initFeats(); // 专长模块（tabletop-feats.js）
     initCombat();
     initStatus();
     initAction();

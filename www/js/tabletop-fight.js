@@ -236,7 +236,7 @@ function fightLogBtns(e) {
 function fightTargetBtns(e, t, r) {
     if (!t.id || !e.id) return '';
     var mb = masteryBtns(e, t, r) + sneakBtns(e, t, r) + shoveBtns(e, t, r) + featAtkBtns(e, t, r); // 武器精通 / 偷袭 / 推撞 / 顺势斩 / 阻拦（出手的人看得到）
-    var tok = scene.items[t.id], ic = interceptBtns(e, t, r) + cxTargetBtns(e, t, r); // 拦截、职业特性（各自判断谁看得到）
+    var tok = scene.items[t.id], ic = interceptBtns(e, t, r) + cxTargetBtns(e, t, r) + fmLogBtnsAll(e, t, r); // 拦截、职业特性、专长模块（各自判断谁看得到）
     var ps = pendingSaveHtml(e, t, r); // 手动豁免：提示要掷什么（tabletop-class.js）
     if (!tok || !(me.gm || (tok.owner && tok.owner === me.name))) return ps + mb + ic;
     if (!mineTok(tok)) return ps + mb + ic; // 玩家在线：它的反应 / 专注豁免按钮只给玩家看
@@ -262,6 +262,7 @@ function fightLogClick(el) {
     if (d.cs || d.hr) return reactSpellClick(el);
     if (d.ft) return featClick(el);
     if (d.cx) return cxClick(el);
+    if (d.fm) return fmLogClick(el); // 专长模块（tabletop-feats.js）
     if (d.psv) return pendingSaveClick(el);
     if (d.oaspell) return warCasterClick(el);
     if (d.sa) return sneakClick(el);
@@ -650,6 +651,7 @@ function unarmedRowHtml(it) {
 }
 
 function fightSelAct(act0, ids) {
+    if (fmSelAct(act0, ids)) return true; // 专长模块（tabletop-feats.js）
     if (classSelAct(act0, ids) || featSelAct(act0, ids) || cxSelAct(act0, ids)) return true; // 职业特性 / 专长一键
     if (act0 !== 'unarmed' && act0 !== 'grapple' && act0 !== 'shove') return false;
     var it = scene.items[ids[0]];
@@ -1121,7 +1123,7 @@ function warCasterClick(el) {
 function featRowHtml(it) {
     var sh = it.sheet && sheets[it.sheet];
     if (!sh || !canEdit(it)) return '';
-    var more = x2FeatBtns(it, sh); // 紫龙新兵·振军战吼（tabletop-class2.js）
+    var more = x2FeatBtns(it, sh).concat(fmPanelBtns(it, sh)); // 紫龙新兵·振军战吼（tabletop-class2.js）+ 专长模块（tabletop-feats.js）
     if (!sheetFeat(sh, 'lucky')) return more.length ? '<div class="prop-row"><label>专长</label><span class="prop-btns" style="margin:0;">' + more.join('') + '</span></div>' : '';
     var pb = sheetProf(sh), b = hasStatus(it, 'lucky') ? '<button class="tt-btn small" disabled title="下一次攻击检定 / 豁免自动取优势">🍀 幸运已备好</button>' :
         '<button class="tt-btn small" data-act="ft-lucky" title="幸运：花一个幸运点，下一次 D20 检定具有优势（攻击、由服务器掷的豁免会自动取优势；属性检定请在掷骰框选优势）。也可以在被攻击时花一点让攻击者劣势（由 GM 处理）">🍀 幸运（' + featLeft(it, '幸运点', pb) + '）</button>';

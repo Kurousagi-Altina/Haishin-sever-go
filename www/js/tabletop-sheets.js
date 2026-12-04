@@ -381,7 +381,7 @@ function sheetHtml(sh, preview) {
     }
 
     h += modsHtml(sh, edit);
-    if (!preview) h += autoStatusHtml(sh); // 哪些特性已自动化、哪些要手动（tabletop-class2.js）
+    if (!preview) h += autoStatusHtml(sh) + featsBoxHtml(sh, edit); // 哪些特性已自动化、哪些要手动（tabletop-class2.js）；专长列表（tabletop-feats.js）
 
     (sh.sections || []).forEach(function(sec, si) {
         h += '<div class="side-section"><h5>' + escapeHtml(sec.title) + '</h5>' + sec.entries.map(function(en, ei) {

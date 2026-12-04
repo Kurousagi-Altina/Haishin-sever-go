@@ -575,7 +575,13 @@ function sheetHasEntry(sh, re) {
     var names = [];
     (sh && sh.features || []).forEach(function(f) { names.push(f.name || ''); });
     (sh && sh.sections || []).forEach(function(sec) { (sec.entries || []).forEach(function(e) { names.push(e.name || ''); }); });
-    return names.some(function(n) { return re.test(String(n).replace(/\s/g, '')); });
+    (sh && sh.featsAdd || []).forEach(function(n) { names.push(n); }); // 角色卡「专长」里手动添加的（tabletop-feats.js）
+    var off = (sh && sh.featsOff || []).map(function(n) { return String(n).replace(/[\s·・。]/g, '').toLowerCase(); }); // 手动停用的
+    return names.some(function(n) {
+        var s = String(n).replace(/\s/g, '');
+        if (off.length && off.indexOf(s.replace(/[·・。]/g, '').toLowerCase()) >= 0) return false;
+        return re.test(s);
+    });
 }
 
 // 动作条目是否值得显示 ⚡ 按钮
@@ -689,6 +695,7 @@ function readActionDialog() {
     casterDialogApply(a); // 勾了奥法火器：伤害 +1d8
     a.cost = v('acCost') || 'a';
     x2DialogApply(a); // 勾了超魔 / 凶蛮打手 / 元素掌控（瞬发会把消耗改成附赠）
+    fmDialogApply(a, $('acMetaRow'), act.caster, act.sheet || (act.caster && act.caster.sheet && sheets[act.caster.sheet]) || null); // 专长模块（不管「选项」行显没显示都要跑）
     a.repeatSave = $('acRepeat').checked;
     a.dot = v('acDot');
     return a;

@@ -818,6 +818,12 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				} else if f != 1 {
 					amt = int(float64(amt) * f)
 				}
+				if f != 0 { // 专长模块的减伤（重甲大师等）
+					var drNote string
+					if amt, drNote = tr.damageReduce(amt, types[i]); drNote != "" {
+						addNote(drNote)
+					}
+				}
 				if note != "" {
 					if ty := strings.TrimSuffix(types[i], "伤害"); len(amts) > 1 && ty != "" && !strings.Contains(note, ty) {
 						if strings.HasPrefix(note, "抗性") || strings.HasPrefix(note, "易伤") {
