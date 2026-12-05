@@ -43,7 +43,7 @@ function econAfterAction(a, caster) {
     if (!hintOn('hintEcon') || !caster || !canEdit(caster) || !combatState() || !inInit(caster)) return;
     var cost = a.cost || 'a';
     var e = JSON.parse(JSON.stringify(caster.econ || {}));
-    var csh = caster.sheet && sheets[caster.sheet], per = a.kind === 'attack' && cost === 'a' && !a.isSpell && !hasStatus(caster, 'slowspell') ? attacksPerAction(csh) : 1; // 缓慢术：攻击动作只能攻击一次
+    var csh = caster.sheet && sheets[caster.sheet], per = a.kind === 'attack' && cost === 'a' && !a.isSpell && !a.weaponSpell && !hasStatus(caster, 'slowspell') ? attacksPerAction(csh) : 1; // 缓慢术：攻击动作只能攻击一次
     if (per > 1 && !e.a) { // 额外攻击：攻击动作打满 per 下才算用掉动作
         e.atk = (e.atk || 0) + 1;
         if (e.atk < per) notice('额外攻击：攻击动作第 ' + e.atk + '/' + per + ' 击，还可以再攻击 ' + (per - e.atk) + ' 次', false, 3500);
@@ -226,6 +226,7 @@ function fightLogBtns(e) {
     if (p[0] === 'oa' && mine(p[1])) return ' <button class="tt-btn small primary" data-oa="' + escapeHtml(p[1] + ':' + p[2]) + '">⚔ 借机攻击</button>' +
         warCasterBtn(p[1], p[2]) + '<button class="tt-btn small" data-trigfocus="' + escapeHtml(p[2]) + '">定位</button>';
     if (p[0] === 'ssave' && mine(p[1])) return ' <button class="tt-btn small primary" data-ssave="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '">🎲 豁免</button>';
+    if (p[0] === 'mv' && mine(p[1])) return ' <button class="tt-btn small primary" data-mv="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '" title="主动移动了 5 尺以上才点（被推开等不算）">💥 结算伤害</button>';
     if (p[0] === 'dot' && mine(p[1])) return ' <button class="tt-btn small primary" data-dot="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '">🔥 结算伤害</button>';
     if (p[0] === 'la' && me.gm) return ' ' + p[1].split(',').map(function(id) {
         var t = scene.items[id];
@@ -259,6 +260,7 @@ function fightLogClick(el) {
     if (d.oa) { var p = d.oa.split(':'); startOA(p[0], p[1]); return true; }
     if (d.ssave) { op({ op: 'fight.save', ids: [d.ssave], mode: 'status', text: d.st }); el.disabled = true; return true; }
     if (d.dot) { op({ op: 'fight.dot', ids: [d.dot], text: d.st }); el.disabled = true; return true; }
+    if (d.mv) { op({ op: 'fight.mv', ids: [d.mv], text: d.st }); el.disabled = true; return true; }
     if (d.concsave) { op({ op: 'fight.save', ids: [d.concsave], mode: 'conc', dc: parseInt(d.dc, 10) || 10, text: d.log || '' }); el.remove(); return true; }
     if (d.mst) return masteryClick(el);
     if (d.cs || d.hr) return reactSpellClick(el);
@@ -335,7 +337,7 @@ function statusWithTurnEffects(st, a) {
     var d = String(a.dot || '').trim().match(/^(\d*d\d+(?:[+\-]\d+)?)\s*(\S*)/i);
     if (d) st.dot = { dice: d[1], type: (d[2] || '').replace(/伤害$/, ''), when: 'start' };
     if (a.until === 'srcEnd' || a.until === 'srcStart') st.exp = { when: a.until === 'srcEnd' ? 'end' : 'start' }; // 服务器记下施放者和回合
-    return st;
+    return wsStatusExtras(st, a); // 武器增益 / 轰雷剑移动伤害 / 斩击法术的回合效果（tabletop-wspell.js）
 }
 
 // ===================== 5. 多重攻击 =====================

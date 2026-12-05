@@ -18,7 +18,7 @@ type TTActionTarget struct {
 	Cover    int    `json:"cover"`    // +2 / +5 to AC (attacks) or to Dex saves
 	Mode     string `json:"mode"`     // attack roll: "" / adv / dis; save: "dis" = the target saves with disadvantage (升阶法术)
 	AutoCrit bool   `json:"autoCrit"` // paralysed / unconscious target within 5 ft
-	// per-target extra damage on a hit (咒剑诅咒 +熟练加值, 脆弱诅咒 1d6 黯蚀), doubled on a crit; at most 2
+	// per-target extra damage on a hit (咒剑诅咒 +熟练加值, 脆弱诅咒 1d6 黯蚀, 神恩 1d4 光耀…), doubled on a crit; at most 4
 	Bonus  []TTDamagePart `json:"bonus"`
 	CritOn int            `json:"critOn"` // a natural d20 of at least this is a crit (咒剑诅咒: 19)
 	Extra  string         `json:"extra"`  // attacker's +1d4 (bless) / -1d4 (bane)
@@ -51,6 +51,9 @@ type TTActionReq struct {
 	Savage        bool                   `json:"savage"`    // 凶蛮打手：第一个命中的目标，武器伤害掷两次取高
 	Empower       int                    `json:"empower"`   // 强效法术：伤害骰里至多 N 颗低于平均值的重掷一次
 	Pierce        string                 `json:"pierce"`    // 元素掌控：这种伤害类型无视抗性
+	KeepDmg       bool                   `json:"keepDmg"`   // 豁免只决定状态，伤害照常全额（斩击法术：额外伤害随攻击造成，豁免只防倒地 / 恐慌…）
+	CondHP        int                    `json:"condHp"`    // 放逐斩：伤害结算后生命值 ≤ 这个数才需要豁免（状态）
+	MissHalf      bool                   `json:"missHalf"`  // 闪电箭矢：攻击未命中也受一半伤害
 	Targets       []TTActionTarget       `json:"targets"`
 	Ref           string                 `json:"-"` // server only: log ref of the resulting entry (手动豁免结算)
 }
@@ -97,6 +100,8 @@ type TTActionResult struct {
 	Parts      []TTPartRoll  `json:"parts,omitempty"` // shared rolls of the extra damage components
 	Magic      bool          `json:"magic,omitempty"`
 	Half       bool          `json:"half,omitempty"`      // save for half damage (Legendary Resistance re-resolves with it)
+	KeepDmg    bool          `json:"keepDmg,omitempty"`   // the save only decides the status; damage is always full
+	CondHP     int           `json:"condHp,omitempty"`    // the save only happens when HP after the damage is at most this
 	Mastery    string        `json:"mastery,omitempty"`   // weapon mastery of the attack (the client offers its follow-up)
 	CasterID   string        `json:"casterId,omitempty"`  // acting token id (push direction, Vex)
 	Spell      bool          `json:"spell,omitempty"`     // a spell (法术反制 can answer it)
@@ -391,7 +396,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		return http.StatusBadRequest, "无效的行动"
 	}
 	sc := room.activeScene()
-	res := &TTActionResult{Name: ttCleanName(a.Name, 40, "行动"), Kind: a.Kind, DamageType: ttCleanName(a.DamageType, 8, ""), Save: a.Save, DC: a.DC, Half: a.Half,
+	res := &TTActionResult{Name: ttCleanName(a.Name, 40, "行动"), Kind: a.Kind, DamageType: ttCleanName(a.DamageType, 8, ""), Save: a.Save, DC: a.DC, Half: a.Half, KeepDmg: a.KeepDmg, CondHP: a.CondHP,
 		Mastery: ttCleanName(a.Mastery, 8, ""), Spell: a.Spell, Melee: a.Kind == "attack" && a.Melee, School: ttCleanName(a.School, 4, "")}
 	if a.Spell && a.SlotLevel >= 1 && a.SlotLevel <= 9 {
 		res.SlotLevel = a.SlotLevel
@@ -636,6 +641,13 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 			landed = h.Hit == "hit" || h.Hit == "crit"
 			crit = h.Hit == "crit"
+			if !landed && a.MissHalf && a.Damage != "" { // 闪电箭矢：未命中也受一半伤害
+				if d, err := RollTabletopDice(a.Damage); err == nil {
+					h.Damage = d
+					dmg = d.Total / 2
+					addNote("未命中：受一半伤害")
+				}
+			}
 			if landed && a.Damage != "" {
 				expr := a.Damage
 				if a.OnceDice != "" && !onceUsed {
@@ -778,7 +790,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				addNote("可用传奇抗性改为成功（GM 撤销后手动结算）")
 			}
 			// Evasion: a Dex save for half damage → no damage on a success, half on a failure
-			evasion := tr.evasion != "" && ab == "dex" && a.Half && !ttIncapacitated(conds)
+			evasion := tr.evasion != "" && ab == "dex" && a.Half && !a.KeepDmg && !ttIncapacitated(conds)
 			hasDmg := shared != nil || len(sharedParts) > 0
 			scale := 1.0 // applies to every damage part
 			switch {
@@ -792,6 +804,8 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				if hasDmg {
 					addNote(tr.evasion + "：失败只受一半")
 				}
+			case a.KeepDmg: // 豁免只防状态，伤害照常
+				scale = 1
 			case !landed && a.Half:
 				scale = 0.5
 			case !landed:
@@ -941,6 +955,13 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				changed = append(changed, it)
 			} else {
 				h.Note = "已有更多临时生命，不叠加"
+			}
+		}
+		if a.Kind == "save" && a.CondHP > 0 && (h.Saved == "yes" || h.Saved == "no" || h.Saved == "auto") { // 放逐斩：生命值还高于门槛就不用豁免
+			if hp, ok := ttNum(it["hp"]); ok && hp > float64(a.CondHP) {
+				landed = false
+				h.Save, h.Saved = nil, ""
+				addNote("生命值高于 " + strconv.Itoa(a.CondHP) + "，不用豁免")
 			}
 		}
 		if landed && status != nil && tr.condImmune[statusID] != "" {
@@ -1145,6 +1166,35 @@ func ttCopyStatusExtras(dst, src map[string]interface{}) {
 	if dc, ok := ttNum(src["dc"]); ok && dc > 0 && dc <= 40 {
 		dst["dc"] = dc
 	}
+	if wb, ok := src["wb"].(map[string]interface{}); ok { // 武器攻击加成（神恩、魔化武器、元素武器、十字军披风…）：客户端结算武器攻击时读
+		out := map[string]interface{}{}
+		if d, _ := wb["dice"].(string); d != "" && len(d) <= 20 {
+			if _, err := RollTabletopDice(d); err == nil {
+				out["dice"] = d
+				out["type"] = ttCleanName(func() string { s, _ := wb["type"].(string); return s }(), 8, "")
+			}
+		}
+		for _, k := range []string{"hit", "flat", "aura"} {
+			if v, ok := ttNum(wb[k]); ok && v >= -10 && v <= 60 && v != 0 {
+				out[k] = v
+			}
+		}
+		for _, k := range []string{"once", "adv", "magic", "unarmed"} {
+			if ttBool(wb[k]) {
+				out[k] = true
+			}
+		}
+		if len(out) > 0 {
+			dst["wb"] = out
+		}
+	}
+	if mv, ok := src["mv"].(map[string]interface{}); ok { // 轰雷剑：主动移动 5 尺以上时受到的伤害
+		dice, _ := mv["dice"].(string)
+		typ, _ := mv["type"].(string)
+		if _, err := RollTabletopDice(dice); err == nil && len(dice) <= 20 {
+			dst["mv"] = map[string]interface{}{"dice": dice, "type": ttCleanName(typ, 8, "")}
+		}
+	}
 	if by, _ := src["by"].(string); ttIDRe.MatchString(by) {
 		dst["by"] = by
 	}
@@ -1161,12 +1211,12 @@ func ttCopyStatusExtras(dst, src map[string]interface{}) {
 	}
 }
 
-// ttTargetBonus validates a target's own extra damage parts (at most 2, rollable, doubled on a crit).
+// ttTargetBonus validates a target's own extra damage parts (at most 4, rollable, doubled on a crit).
 func ttTargetBonus(list []TTDamagePart) []TTDamagePart {
 	var out []TTDamagePart
 	for _, p := range list {
 		d := strings.ReplaceAll(strings.TrimSpace(p.Dice), " ", "")
-		if d == "" || len(d) > 20 || len(out) >= 2 {
+		if d == "" || len(d) > 20 || len(out) >= 4 {
 			continue
 		}
 		if _, err := RollTabletopDice(ttDoubleDice(d)); err != nil {

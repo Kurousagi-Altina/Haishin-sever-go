@@ -975,9 +975,10 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		changed = append(changed, sc.moveFollowers(moved, inBatch)...)
 		room.broadcastItems(changed)
 		room.checkTriggers(sc, moved)
+		room.moveDamageHints(sc, moved) // 轰雷剑（tabletop_fight.go）
 		room.logHPChanges(u, sc, hpChanges)
 
-	case "fight.save", "fight.dot", "oa.hint", "fight.escape", "fight.counter", "fight.portent", "fight.surge": // 战斗提示（tabletop_fight.go）
+	case "fight.save", "fight.dot", "fight.mv", "oa.hint", "fight.escape", "fight.counter", "fight.portent", "fight.surge": // 战斗提示（tabletop_fight.go）
 		if st, msg := room.applyFight(u, gm, req); st != 0 {
 			return st, msg
 		}

@@ -31,6 +31,17 @@ var STATUS_DEFS = [
     { id: 'huntmark', name: '猎人印记', icon: '🎯', color: '#2e7d32', desc: '猎人印记：施放者每次攻击命中它，额外 1d6 力场伤害（自动）；施放者追踪它的感知（察觉 / 求生）检定优势。' },
     { id: 'hasted', name: '加速', icon: '⏩', color: '#26c6da', desc: '速度翻倍，AC +2，敏捷豁免优势，每回合多一个有限动作；结束时失去一回合。' },
     { id: 'dodging', name: '闪避', icon: '🌪', color: '#4dd0e1', desc: '直到下回合开始：针对它的攻击检定劣势（能看见攻击者时），敏捷豁免优势。轮到它时自动去掉。' },
+    { id: 'booming', name: '轰雷剑', icon: '💥', color: '#90caf9', desc: '轰雷剑：直到施放者下回合开始，主动移动 5 尺以上会受到雷鸣伤害（移动后记录里有按钮），然后效果结束。' },
+    { id: 'searing', name: '炽焰斩', icon: '🔥', color: '#ff7043', desc: '炽焰斩：每回合开始受到火焰伤害，然后体质豁免，成功则结束（1 分钟）。' },
+    { id: 'shining', name: '闪耀斩', icon: '🌟', color: '#fff59d', desc: '闪耀斩：发出 5 尺明亮光照；对它的攻击检定具有优势，不能受益于隐形（施放者专注）。' },
+    { id: 'banished', name: '放逐', icon: '🌀', color: '#7e57c2', desc: '放逐斩：被转移到无害的半位面，失能；法术结束时回到原位（施放者专注）。' },
+    { id: 'dfavor', name: '神恩', icon: '🙏', color: '#ffe082', desc: '神恩：武器攻击命中时额外 1d4 光耀伤害（自动，1 分钟）。' },
+    { id: 'elemweapon', name: '元素武器', icon: '🗡', color: '#ffb74d', desc: '元素武器：这把武器的攻击检定 +1，命中额外 1d4 所选类型伤害（升环更高，自动加，专注）。' },
+    { id: 'magicweapon', name: '魔化武器', icon: '🗡', color: '#b39ddb', desc: '魔化武器：这把武器成为魔法武器，攻击检定和伤害 +1（升环更高，自动加，1 小时）。' },
+    { id: 'holyweapon', name: '神圣武器', icon: '⚔', color: '#fff176', desc: '神圣武器：这把武器的武器攻击命中时额外 2d8 光耀伤害（自动加，专注）。' },
+    { id: 'zephyr', name: '西风打击', icon: '🌬', color: '#b2ebf2', desc: '西风打击：移动不引发借机攻击；一次武器攻击检定具有优势、命中额外 1d8 力场（用掉后去掉，专注）。' },
+    { id: 'crusader', name: '十字军披风', icon: '🛡', color: '#ffd54f', desc: '十字军披风：你和 30 尺内的盟友用武器或徒手打击命中时额外 1d4 光耀伤害（自动加，专注）。' },
+    { id: 'shillelagh', name: '橡棍术', icon: '🌿', color: '#81c784', desc: '橡棍术：短棒 / 长棍的攻击和伤害用施法属性，伤害骰变大（从角色卡点这把武器时自动换好，1 分钟）。' },
     { id: 'gbolt', name: '光导', icon: '✨', color: '#fff176', desc: '光导箭：下一次对它的攻击检定具有优势（被攻击一次后去掉；到施放者下回合结束为止）。' },
     { id: 'sapped', name: '削弱', icon: '🫠', color: '#8d6e63', desc: '武器精通「削弱」：下一次攻击检定具有劣势（攻击后自动去掉）。' },
     { id: 'slowspell', name: '缓慢术', icon: '🐢', color: '#78909c', desc: '缓慢术：速度减半，AC 和敏捷豁免 −2（自动），不能执行反应；回合内只能执行一个动作或一个附赠动作（不能都做），攻击动作只能攻击一次（自动计入动作经济）。每回合结束可以重复感知豁免。' },
@@ -204,8 +215,9 @@ function statusAttackMods(att, tgt, dist) {
         if (hasStatus(tgt, c[0])) r.adv.push(tName + c[1]);
     });
     [['invisible', '隐形'], ['hidden', '躲藏'], ['dodging', '闪避']].forEach(function(c) {
-        if (hasStatus(tgt, c[0])) r.dis.push(tName + c[1]);
+        if (hasStatus(tgt, c[0]) && !(c[0] === 'invisible' && hasStatus(tgt, 'shining'))) r.dis.push(tName + c[1]); // 闪耀斩：不能受益于隐形
     });
+    if (hasStatus(tgt, 'shining')) r.adv.push(tName + '被闪耀斩照亮'); // 对它的攻击优势
     if (hasStatus(tgt, 'gbolt')) r.adv.push(tName + '被光导箭照亮'); // 下一次对它的攻击优势（服务器结算时去掉）
     if (hasStatus(tgt, 'prone')) {
         if (dist <= 5) r.adv.push(tName + '倒地（5 尺内）'); else r.dis.push(tName + '倒地（远处）');
