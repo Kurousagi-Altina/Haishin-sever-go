@@ -277,7 +277,23 @@ function castingSheet(sh) {
     var m = typeof masterSheet === 'function' && masterSheet(sh);
     return m && m.casting && m.casting[0] ? m : sh;
 }
-function sheetCasting(sh) { var s = castingSheet(sh); return s && s.casting && s.casting[0] || null; }
+// 主施法属性：卡上可以有好几行（智力 / 感知 / 魅力），用哪一行——玩家在角色卡「施法」栏手动选的（castAbility），
+// 没选就按职业猜（魔契师 / 术士 / 吟游诗人 / 圣武士 = 魅力，牧师 / 德鲁伊 / 游侠 = 感知，法师 / 奇械师 = 智力；兼职取写在最前面的），再不行取 DC 最高的
+var CAST_BY_CLASS = [[/魔契师|术士|吟游诗人|圣武士|warlock|sorcerer|bard|paladin/i, '魅力'], [/牧师|德鲁伊|游侠|cleric|druid|ranger/i, '感知'], [/法师|奇械师|wizard|artificer/i, '智力']];
+function castGuess(sh) {
+    var cls = String((sh && sh.class) || ''), best = null, at = 1e9;
+    CAST_BY_CLASS.forEach(function(x) { var i = cls.search(x[0]); if (i >= 0 && i < at) { at = i; best = x[1]; } });
+    return best;
+}
+function castPick(sh) {
+    var list = sh && sh.casting || [];
+    if (!list.length) return null;
+    var by = function(ab) { return ab && list.filter(function(c) { return c.ability === ab || ABIL_KEY[c.ability] === ab || c.ability === ABILITY_NAMES[ab]; })[0]; };
+    var c = by(sh.castAbility) || by(castGuess(sh));
+    if (c) return c;
+    return list.slice().sort(function(a, b) { return (parseInt(b.dc, 10) || 0) - (parseInt(a.dc, 10) || 0); })[0];
+}
+function sheetCasting(sh) { return castPick(castingSheet(sh)); }
 
 function castingMod(sh) {
     var c = sheetCasting(sh);
@@ -425,19 +441,29 @@ function actionFromAttack(sh, at) {
 }
 
 // 打开行动框：kind = atk / spell / entry / feat
-function castFromSheet(sh, ds) {
+// opts：{ fresh: 不套用保存的判定, recalc: 「按当前属性重算」（武器按属性重算加值；保存过的一起替换）, caster }
+function castFromSheet(sh, ds, opts) {
     if (!sh) return;
+    opts = opts || {};
     sh = viewSheet(sh); // 随从：【…】按主控换算
-    var caster = casterFor(sh);
-    if (ds.kind === 'atk') { var aa = actionFromAttack(sh, sh.attacks[+ds.idx]); aa.atkIdx = +ds.idx; openActionDialog(aa, caster, sh); fillMasteryFromRules(aa, sh); return; }
+    var caster = opts.caster || casterFor(sh);
+    var tag = function(a, key) { a.src = { sheet: sh.id, ds: { kind: ds.kind, idx: ds.idx, sec: ds.sec } }; a.srcKey = key; if (!opts.fresh) keepRestore(a, sh); return a; };
+    var done = function(a) { if (opts.recalc) keepAfterRecalc(a, sh); };
+    if (ds.kind === 'atk') {
+        var at = sh.attacks[+ds.idx], aa = actionFromAttack(sh, at); aa.atkIdx = +ds.idx;
+        if (opts.recalc) weaponRecalc(aa, sh, at);
+        tag(aa, 'atk|' + at.name); openActionDialog(aa, caster, sh); fillMasteryFromRules(aa, sh); done(aa); return;
+    }
     if (ds.kind === 'spell') {
         var sp = sh.spells[+ds.idx];
         // 本地规则库（data/5e）里有这道法术：直接用结构化数据，不用联网，也不靠文字猜
-        ruleLookup('法术', sp.name).then(function(rule) {
-            if (!rule) { castSpellFromText(sh, sp, caster); return; }
+        (typeof ruleSpell === 'function' ? ruleSpell(sp.name) : ruleLookup('法术', sp.name)).then(function(rule) { // 名字差一个字（弹射 / 弹射术）也认
+            if (!rule) { castSpellFromText(sh, sp, caster, function(a) { tag(a, 'spell|' + sp.name); }, done); return; }
             var a = spellActionFromRule(rule, sh, sp);
+            tag(a, 'spell|' + sp.name);
             pickSpellSlot(a, sh);
             openActionDialog(a, caster, sh);
+            done(a);
             // 结构化数据里没有的细节（每回合限一次、回合结束重复豁免、回合开始伤害）从说明文字补上
             var extra = function(text) {
                 if (!text || !act || act.a !== a) return;
@@ -456,7 +482,9 @@ function castFromSheet(sh, ds) {
     if (featRoute(sh, name, caster)) return; // 已经有职业按钮的特性（咒剑诅咒、圣疗……）：走按钮的流程（tabletop-class2.js）
     var ea = finishAction(parseActionText(name, en.text, ''), sh);
     if (ea.kind === 'attack' && sheetHasEntry(sh, /魔法武器|magicweapons/i)) ea.magic = true;
+    tag(ea, 'feat|' + name);
     openActionDialog(ea, caster, sh);
+    done(ea);
 }
 
 // 有法术位时默认选能用的最低一环
@@ -468,24 +496,32 @@ function pickSpellSlot(a, sh) {
 }
 
 // 规则库里没有：按原来的方式从说明文字识别（角色卡带的文字，或在线查不全书）
-function castSpellFromText(sh, sp, caster) {
+function castSpellFromText(sh, sp, caster, pre, post) {
     {
         var go = function(text, meta) {
             var a = parseActionText(sp.name, text, meta);
             if (!a.kind && /法术攻击/.test(text)) a.kind = 'attack';
             a = applySpellScaling(finishAction(a, sh), sp, text, meta, sh);
+            if (pre) pre(a); // 套用保存的判定（castFromSheet）
             // 有法术位时默认选能用的最低一环
             if (a.spellLevel > 0 && sh.slots && sh.slots.length) {
                 for (var lv = a.spellLevel; lv <= 9; lv++) { var s = slotOf(sh, lv); if (s && s.cur > 0) { applySlotLevel(a, lv); break; } }
                 a.useSlot = canEditSheet(sh);
             }
             openActionDialog(a, caster, sh);
+            if (post) post(a);
         };
         if (sp.text) { go(sp.text, sp.meta); return; }
         notice('正在查找「' + sp.name + '」的法术说明…');
         findSpell(sp.name, sp.level).then(function(found) {
             if (found) go(found.text, found.meta);
-            else { notice('没找到法术说明，请手动填写', true); openActionDialog(finishAction({ name: sp.name, area: { shape: '', size: 0, width: 5 }, targets: 1 }, sh), caster, sh); }
+            else {
+                notice('没找到法术说明，请手动填写（填好后可以「保存当前判定」，下次直接用）', true);
+                var a0 = finishAction({ name: sp.name, area: { shape: '', size: 0, width: 5 }, targets: 1 }, sh);
+                if (pre) pre(a0);
+                openActionDialog(a0, caster, sh);
+                if (post) post(a0);
+            }
         });
     }
 }
@@ -658,7 +694,111 @@ function openActionDialog(a, caster, sh) {
     cxDialogSync(act.a, act.caster, sh); // 元素同调触及 / 真力注拳（tabletop-class.js）
     if (casterDialogSync(act.a, act.caster, sh)) $('acFeatRow').style.display = ''; // 强力施法 / 奥法火器
     x2DialogSync(act.a, act.caster, sh); // 超魔 / 凶蛮打手 / 元素掌控 / 苦痛魔爆 / 先天术法（tabletop-class2.js）
+    keepRowSync();
     $('actDialog').style.display = 'flex';
+}
+
+// ===== 保存当前判定 / 按当前属性重算 =====
+// 存在角色卡 actSaves 里，按「来源 + 名字」记（atk|匕首、spell|弹射、feat|吐息武器），重新导入人物卡也不丢。
+// 只存框里填的数值，不存环阶、法术位、超魔这类每次施放才定的选项；法术存的是基础环阶的数值，升环照常自动加。
+var KEEP_FIELDS = ['kind', 'attack', 'damage', 'dtype', 'parts', 'magic', 'save', 'dc', 'half', 'rangeField', 'rangeLong', 'area', 'targets',
+    'status', 'rounds', 'until', 'conc', 'mastery', 'mastered', 'cost', 'repeatSave', 'dot', 'zone', 'oncePerTurn'];
+var KEEP_OPEN_FLAGS = ['potentAdded', 'agonAdded']; // 打开行动框时就加进伤害的（强力施法、苦痛魔爆）：存下来，套用时不再重复加
+var KEEP_APPLY_FLAGS = ['rageAdded', 'gwmAdded', 'gwfAdded', 'firearmAdded', 'twinAdded', 'distAdded', 'adeptAdded']; // 选目标时才加进去的临时加值
+
+function keepSheet(a) { var sh = a && a.src && sheets[a.src.sheet]; return sh && a.srcKey ? sh : null; }
+function keepGet(a) { var sh = keepSheet(a); return sh && sh.actSaves && sh.actSaves[a.srcKey] || null; }
+
+function keepRestore(a, sh) {
+    var real = sh && sheets[sh.id], k = real && real.actSaves && real.actSaves[a.srcKey];
+    if (!k) return;
+    var melee = a.reach > 0 && !(a.range > 0) && !(a.rangeLong > 0) && !k.rangeLong;
+    KEEP_FIELDS.forEach(function(f) { if (k[f] !== undefined && f !== 'rangeField' && f !== 'rangeLong') a[f] = JSON.parse(JSON.stringify(k[f])); });
+    if (melee) a.reach = k.rangeField || a.reach;
+    else { a.range = k.rangeField || 0; a.rangeLong = k.rangeLong || 0; }
+    a.baseDamage = a.damage; a.baseTargets = a.targets; // 法术：升环在保存的数值上加
+    KEEP_OPEN_FLAGS.forEach(function(f) { if (k[f]) a[f] = true; });
+    a.keptAt = k.t || 1;
+}
+
+function readKeepFields() {
+    var v = function(id) { return $(id).value.trim(); };
+    var k = { kind: v('acKind'), attack: normBonus(v('acAttack')) || '', damage: v('acDamage').replace(/\s/g, ''), dtype: v('acDtype'), parts: readPartsUI(), magic: $('acMagic').checked,
+        save: v('acSave'), dc: parseInt(v('acDC'), 10) || 0, half: $('acHalf').checked, rangeField: parseFloat(v('acRange')) || 0, rangeLong: parseFloat(v('acLong')) || 0,
+        area: { shape: v('acShape'), size: parseFloat(v('acSize')) || 0, width: parseFloat(v('acWidth')) || 5, self: $('acSelf').checked },
+        targets: Math.max(1, parseInt(v('acTargets'), 10) || 1), status: v('acStatus'), rounds: parseInt(v('acRounds'), 10) || 0, until: v('acUntil'),
+        conc: $('acConc').checked, mastered: $('acMastered').checked, mastery: v('acMastery'), cost: v('acCost') || 'a', repeatSave: $('acRepeat').checked,
+        dot: v('acDot'), zone: $('acZone').checked, oncePerTurn: $('acOnce').checked, t: Date.now() };
+    KEEP_OPEN_FLAGS.forEach(function(f) { if (act.a[f]) k[f] = true; });
+    return k;
+}
+
+function keepWrite(sh, key, k) {
+    var all = JSON.parse(JSON.stringify(sh.actSaves || {}));
+    if (k) all[key] = k; else delete all[key];
+    var keys = Object.keys(all);
+    if (keys.length > 80) keys.sort(function(x, y) { return (all[x].t || 0) - (all[y].t || 0); }).slice(0, keys.length - 80).forEach(function(x) { delete all[x]; });
+    sh.actSaves = all;
+    op({ op: 'sheet', sheet: { id: sh.id, actSaves: Object.keys(all).length ? all : null } });
+}
+
+function keepRowSync() {
+    var a = act && act.a, sh = keepSheet(a), row = $('acKeepRow');
+    if (!row) return;
+    var ok = !!sh && canEditSheet(sh);
+    row.style.display = ok ? '' : 'none';
+    if (!ok) return;
+    var k = keepGet(a), d = k && k.t > 1 ? new Date(k.t) : null;
+    $('acKeepHint').textContent = k ? '已套用保存的判定' + (d ? '（' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') + ' 保存）' : '') : '';
+}
+
+function actKeepSave() {
+    var a = act && act.a, sh = keepSheet(a);
+    if (!sh || !canEditSheet(sh)) return;
+    if (KEEP_APPLY_FLAGS.some(function(f) { return a[f]; })) { notice('现在的伤害里已经加了狂暴 / 巨武器大师之类的临时加值：请关掉行动框重新打开，在选目标之前保存', true, 6000); return; }
+    if (a.spellLevel > 0 && a.upcast) {
+        var lv = parseInt($('acSlot').value, 10) || a.spellLevel;
+        if (lv > a.spellLevel) { notice('请把环阶调回 ' + a.spellLevel + ' 环再保存：保存的是基础环阶的数值，升环时照常自动加', true, 6000); return; }
+    }
+    keepWrite(sh, a.srcKey, readKeepFields());
+    keepRowSync();
+    notice('已保存「' + a.srcKey.split('|').slice(1).join('|') + '」的判定：以后打开都直接用这些数值（要按属性重新算就点「按当前属性重算」）', false, 5000);
+}
+
+// 重新打开这一项：不套用保存的，按角色卡现在的数值算（武器按属性 + 熟练重算加值）
+function actRecalc() {
+    var a = act && act.a, sh = keepSheet(a);
+    if (!sh || !a.src) return;
+    var caster = act.caster;
+    closeActionDialog();
+    castFromSheet(sh, a.src.ds, { fresh: true, recalc: true, caster: caster });
+}
+function keepAfterRecalc(a, sh) {
+    var real = sheets[sh.id];
+    if (!real || !canEditSheet(real)) return;
+    var had = real.actSaves && real.actSaves[a.srcKey];
+    if (had) keepWrite(real, a.srcKey, readKeepFields()); // 保存过的：换成重算后的
+    keepRowSync();
+    notice('已按当前属性重算' + (had ? '，保存的判定也换成了新的数值' : '') + (a.recalcNote ? '：' + a.recalcNote : ''), false, 8000);
+}
+
+// 武器：命中 = 属性调整值 + 熟练加值 + 魔法加值（+ 箭术 +2），伤害 = 武器骰 + 属性调整值 + 魔法加值
+// 属性：灵巧取力量 / 敏捷较高的，远程武器（弓、弩、吹箭、投石索、带「弹药」）用敏捷，其余用力量
+function weaponRecalc(a, sh, at) {
+    var txt = (at.name || '') + ' ' + (at.props || '');
+    var str = sheetAbilityMod(sh, 'str'), dex = sheetAbilityMod(sh, 'dex');
+    var finesse = /灵巧|finesse/i.test(txt), ranged = /弹药|ammunition|弓|弩|吹箭|投石/i.test(txt);
+    var cand = finesse ? ['str', 'dex'] : ranged ? ['dex'] : ['str'], why = {};
+    if (sheetHasEntry(sh, /巫咒战士|刃之魔契|hex\s*warrior|pact\s*of\s*the\s*blade/i)) { cand.push('cha'); why.cha = '刃之魔契 / 巫咒战士'; } // 契约武器用魅力
+    if (!ranged && sheetHasEntry(sh, /^武艺$|martial\s*arts/i) && /匕首|短剑|棍|矛|手斧|轻锤|镰|短棒|徒手|simple|shortsword/i.test(txt)) { cand.push('dex'); why.dex = '武艺'; } // 武僧武器
+    var ab = cand.reduce(function(b, k) { return sheetAbilityMod(sh, k) > sheetAbilityMod(sh, b) ? k : b; }, cand[0]), mod = sheetAbilityMod(sh, ab);
+    var mg = txt.match(/[+＋]\s*([1-3])(?!\d)/), magic = mg ? +mg[1] : 0, prof = sheetProf(sh);
+    var archery = ranged && sheetHasEntry(sh, /箭术|archery/i) ? 2 : 0;
+    var dice = (String(at.damage || '').replace(/\s/g, '').match(/^\d*d\d+/) || [''])[0];
+    a.attack = signed(mod + prof + magic + archery) || '+0';
+    if (dice) a.damage = dice + (mod + magic ? signed(mod + magic) : '');
+    a.recalcNote = '命中 ' + a.attack + '（' + ABILITY_NAMES[ab] + (why[ab] ? '·' + why[ab] : '') + ' ' + (signed(mod) || '+0') + ' + 熟练 +' + prof + (magic ? ' + 魔法 +' + magic : '') + (archery ? ' + 箭术 +2' : '') + '）' +
+        (dice ? '，伤害 ' + a.damage : '') + '；人物卡上另外算进去的加值（如对决 +2）请自己补';
 }
 
 function readActionDialog() {
