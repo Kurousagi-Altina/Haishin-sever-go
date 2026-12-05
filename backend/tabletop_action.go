@@ -216,9 +216,10 @@ func (room *TTRoom) abilSheet(sh map[string]interface{}) map[string]interface{} 
 
 // saveBonus: the linked sheet's saving throw for the ability (else its modifier).
 func (room *TTRoom) saveBonus(it map[string]interface{}, ability string) int {
+	gear := ttGearSum(room.tokenSheet(it), "save") // 随从装备槽：豁免加值（防护戒指等）
 	sh := room.abilSheet(room.tokenSheet(it))
 	if sh == nil {
-		return 0
+		return gear
 	}
 	var list []interface{}
 	switch v := sh["abilities"].(type) {
@@ -235,13 +236,40 @@ func (room *TTRoom) saveBonus(it map[string]interface{}, ability string) int {
 			continue
 		}
 		if v, ok := ttNum(a["save"]); ok {
-			return int(v)
+			return int(v) + gear
 		}
 		if v, ok := ttNum(a["mod"]); ok {
-			return int(v)
+			return int(v) + gear
 		}
 	}
-	return 0
+	return gear
+}
+
+// ttGearList: 随从卡的装备槽（sheet.gear，空槽为 null）
+func ttGearList(sh map[string]interface{}) []map[string]interface{} {
+	if sh == nil || sh["kind"] != "summon" {
+		return nil
+	}
+	var out []map[string]interface{}
+	if list, ok := sh["gear"].([]interface{}); ok {
+		for _, x := range list {
+			if g, ok := x.(map[string]interface{}); ok {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
+
+// ttGearSum: 装备槽里某个数值字段的合计（save = 豁免加值），每件限 −10..10
+func ttGearSum(sh map[string]interface{}, key string) int {
+	sum := 0
+	for _, g := range ttGearList(sh) {
+		if v, ok := ttNum(g[key]); ok && v >= -10 && v <= 10 {
+			sum += int(v)
+		}
+	}
+	return sum
 }
 
 // ttDamageAliases: the 2014 and 2024 Chinese translations spell some damage types differently.
@@ -273,6 +301,15 @@ func (room *TTRoom) damageFactor(it map[string]interface{}, dtype string, magic 
 		for _, m := range v {
 			props = append(props, m)
 		}
+	}
+	var gres []string // 随从装备槽里的抗性（火焰抗性戒指等）
+	for _, g := range ttGearList(sh) {
+		if s, _ := g["resist"].(string); strings.TrimSpace(s) != "" && len(s) <= 60 {
+			gres = append(gres, strings.TrimSpace(s))
+		}
+	}
+	if len(gres) > 0 {
+		props = append(props, map[string]interface{}{"label": "伤害抗性", "value": strings.Join(gres, "；")})
 	}
 	resist, vuln, skipped := false, false, ""
 	for _, x := range props {

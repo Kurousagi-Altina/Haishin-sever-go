@@ -425,6 +425,8 @@ function applySlotLevel(a, lv) {
 
 // 施放时扣法术位（勾了「消耗法术位」时）
 function consumeSlot(a, sheetId) {
+    gearSpend(a);    // 装备上的法术：扣充能（tabletop-gear.js）
+    wsFreeSpend(a);  // 免费次数（星图·光导箭等，tabletop-wspell.js）
     var sh = sheetId && sheets[sheetId];
     if (!a.useSlot || !(a.slotLevel > 0) || !sh || !canEditSheet(sh)) return;
     var s = slotOf(sh, a.slotLevel);
@@ -433,11 +435,13 @@ function consumeSlot(a, sheetId) {
 }
 
 function actionFromAttack(sh, at) {
-    var r = parseAttackRange((at.props || '') + ' ' + (at.range || ''));
+    var rg = String(at.range || '').trim(); // 只写了「80/320」也按射程认
+    var r = parseAttackRange((at.props || '') + ' ' + (/^\d+\s*[\/／]\s*\d+/.test(rg) ? '射程 ' + rg : rg));
     var dmgStr = String(at.damage || '').replace(/\s/g, '');
     var magic = /[+＋]\s*[1-3](?!\d)|魔法/.test((at.name || '') + ' ' + (at.props || ''));
     return { name: at.name, kind: 'attack', attack: normBonus(at.atk) || '+0', damage: dmgStr, dtype: at.type || '', magic: magic, mastery: normMastery(at.mastery), mastered: weaponMastered(sh, at), props: at.props || '',
-        range: r.normal || 0, rangeLong: r.long || 0, reach: r.reach || 0, area: { shape: '', size: 0, width: 5, self: false }, targets: 1 };
+        range: r.normal || 0, rangeLong: r.long || 0, reach: r.reach || 0, area: { shape: '', size: 0, width: 5, self: false }, targets: 1,
+        parts: (at.parts || []).map(function(p) { return { dice: p.dice, type: p.type || '' }; }) }; // 装备的额外伤害（tabletop-gear.js）
 }
 
 // 打开行动框：kind = atk / spell / entry / feat
@@ -471,6 +475,7 @@ function castFromSheet(sh, ds, opts) {
             if (wsCast(sp, sh, caster, rule, function(wa, key) { // 附在武器攻击上的法术（轰雷剑、斩击法术、神恩…，tabletop-wspell.js）
                 tag(wa, key || 'spell|' + sp.name);
                 pickSpellSlot(wa, sh);
+                spellPost(wa, sh, sp, caster); // 装备法术扣充能 / 免费次数（tabletop-wspell.js）
                 openActionDialog(wa, caster, sh);
                 if (wa.selfOnly && act && act.a === wa && act.caster) act.presetTargets = [act.caster.id];
                 done(wa);
@@ -479,6 +484,7 @@ function castFromSheet(sh, ds, opts) {
             var a = spellActionFromRule(rule, sh, sp);
             tag(a, 'spell|' + sp.name);
             pickSpellSlot(a, sh);
+            spellPost(a, sh, sp, caster); // 装备法术扣充能 / 免费次数（tabletop-wspell.js）
             openActionDialog(a, caster, sh);
             done(a);
             // 结构化数据里没有的细节（每回合限一次、回合结束重复豁免、回合开始伤害）从说明文字补上
@@ -525,6 +531,7 @@ function castSpellFromText(sh, sp, caster, pre, post) {
                 for (var lv = a.spellLevel; lv <= 9; lv++) { var s = slotOf(sh, lv); if (s && s.cur > 0) { applySlotLevel(a, lv); break; } }
                 a.useSlot = canEditSheet(sh);
             }
+            spellPost(a, sh, sp, caster); // 装备法术扣充能 / 免费次数（tabletop-wspell.js）
             openActionDialog(a, caster, sh);
             if (post) post(a);
         };

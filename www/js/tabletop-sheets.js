@@ -377,7 +377,7 @@ function sheetHtml(sh, preview) {
             (tok ? '<span class="tt-hint">正在查看棋子「' + escapeHtml(tok.label || '') + '」</span>' : '') + '</div>';
     }
 
-    if (!preview) h += summonHeadHtml(sh, edit) + classHeadHtml(sh, edit) + classToolsHtml(sh, edit);
+    if (!preview) h += summonHeadHtml(sh, edit) + classHeadHtml(sh, edit) + classToolsHtml(sh, edit) + gearHtml(sh, edit); // 随从装备槽（tabletop-gear.js）
     if (!preview && edit && sheetView.edit && isSummonSheet(sh)) h += summonEditHtml(sh);
 
     if (sh.kind === 'item') {
@@ -425,7 +425,8 @@ function sheetHtml(sh, preview) {
     if ((sh.attacks && sh.attacks.length) || (edit && sh.kind === 'pc')) {
         h += '<div class="side-section"><h5>武器攻击' + (edit ? ' <button class="tt-btn small" data-act="wadd" title="添加一把武器（名称、命中、伤害……）" style="float:right;">＋ 武器</button>' : '') + '</h5>' + (sh.attacks || []).map(function(a, ai) {
             return '<div class="attack-row"><div class="name">' + escapeHtml(a.name) + '</div>' +
-                (edit ? '<button class="tt-btn small" data-act="wedit" data-idx="' + ai + '" title="改名 / 调整命中、伤害等数值 / 删除">✏</button>' : '') +
+                (edit && a.gear == null ? '<button class="tt-btn small" data-act="wedit" data-idx="' + ai + '" title="改名 / 调整命中、伤害等数值 / 删除">✏</button>' : '') +
+                (a.gear != null ? '<span class="tt-hint" title="来自装备槽，在装备表格里改">🎒</span>' : '') +
                 (a.atk || a.damage ? '<button class="tt-btn small cast-btn" data-act="cast" data-kind="atk" data-idx="' + ai + '" title="选择目标、显示射程并自动结算命中与伤害">⚡</button>' : '') +
                 (a.atk ? '<button class="roll-btn" data-d20="' + escapeHtml(a.atk) + '" data-atk="1" data-range="' + escapeHtml((a.props || '') + ' ' + (a.range || '')) +
                     '" data-label="' + escapeHtml(a.name + ' 命中') + '">命中 ' + escapeHtml(a.atk) + '</button>' : '') +

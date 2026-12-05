@@ -53,6 +53,7 @@ function summonText(sh, text) {
 
 // 显示 / 结算用的随从卡：占位都换成主控的数值（原卡不动）
 function viewSheet(sh) {
+    if (isSummonSheet(sh) && !masterSheet(sh) && gearHas(sh)) return gearApply(sh, JSON.parse(JSON.stringify(sh))); // 没有主控也要算装备
     if (!isSummonSheet(sh) || !masterSheet(sh)) return sh;
     var c = JSON.parse(JSON.stringify(sh)), f = function(s) { return summonText(sh, s); };
     (c.sections || []).forEach(function(sec) { (sec.entries || []).forEach(function(en) { en.text = f(en.text); }); });
@@ -63,7 +64,7 @@ function viewSheet(sh) {
     if (abilFollows(sh)) c.abilities = JSON.parse(JSON.stringify(masterSheet(sh).abilities || [])); // 魔能炮台：属性跟随主控
     var hm = summonHpMax(sh);
     if (hm > 0) { c.hp = c.hp || {}; c.hp.max = hm; if (c.hp.cur == null || num(c.hp.cur, hm) > hm) c.hp.cur = hm; }
-    return c;
+    return gearApply(sh, c); // 装备槽：武器 / AC / 法术（tabletop-gear.js）
 }
 
 // 生命上限：hpRule（数字或【奇械师等级×5】）按主控换算
@@ -343,6 +344,7 @@ function saveSummonEdit(raw, addSec, del) {
 }
 
 function onSummonClick(b, sh) {
+    if (gearClick(b, sh)) return true; // 装备槽（tabletop-gear.js）
     switch (b.dataset.act) {
     case 'newsummon': sheetView = { mode: 'newsummon', back: { mode: 'list' } }; renderSheets(); return true;
     case 'mksummon': createSummon(); return true;
@@ -373,6 +375,8 @@ function summonPlaceAdjust(sh, it) {
     it.color = '#43a047';
     var hm = summonHpMax(sh);
     if (hm > 0) { it.hpMax = hm; it.hp = hm; }
+    var gac = gearAc(sheets[sh.id] || sh); // 装备槽算出来的 AC（tabletop-gear.js）
+    if (gac != null) it.ac = gac;
     if (me.gm && sh.owner) it.owner = sh.owner;
     var mt = masterToken(sh);
     if (mt) { it.x = r1((mt.x || 0) + (mt.w || gridSize())); it.y = r1(mt.y || 0); }
@@ -463,6 +467,7 @@ function companionChipsHtml(master, portrait, active) {
 }
 
 function initSummon() {
+    initGear(); // 装备槽表格（tabletop-gear.js）
     $('sheetPane').addEventListener('change', function(e) {
         var d = e.target.dataset || {};
         if (d.summonmaster) setSummonMaster(d.summonmaster, e.target.value);
