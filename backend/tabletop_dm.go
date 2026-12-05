@@ -211,6 +211,7 @@ func (room *TTRoom) broadcastTables() {
 			room.send(sub, msg)
 		}
 	}
+	room.broadcastSurge() // GM 改了「狂野魔法浪涌表」：所有人的浪涌表跟着换
 }
 
 // applyTable: op "table" (save, Table = {id, name, dice, rows}), "table.delete" (IDs),

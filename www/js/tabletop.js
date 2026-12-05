@@ -425,6 +425,7 @@ function handleMsg(m) {
         onSheetsState(m.sheets || []);
         onHandoutsState(m.handouts || []);
         onTablesState(m.tables || []);
+        if (m.surge) onSurgeMsg(m.surge);
         logEntries = m.log || [];
         renderLog();
         users = m.users || [];
@@ -500,6 +501,9 @@ function handleMsg(m) {
         break;
     case 'tables':
         onTablesMsg(m);
+        break;
+    case 'surge':
+        onSurgeMsg(m); // 狂野魔法浪涌表（tabletop-class2.js）
         break;
     case 'fx':
         handleFx(m);

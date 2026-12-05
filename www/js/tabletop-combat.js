@@ -642,7 +642,7 @@ function combatAction(action) {
     }
     var go = function(ok) { if (ok) op({ op: 'combat', action: action }); };
     if (action === 'end') {
-        ttAsk({ title: '⚔ 结束战斗', text: '结束战斗？先攻列表会保留，下次开战需要重新掷先攻。', ok: '结束战斗' }).then(go);
+        ttAsk({ title: '⚔ 结束战斗', text: '结束战斗？先攻列表会清空，所有棋子移出先攻；下次开战需要重新加入、重新掷先攻。', ok: '结束战斗' }).then(go);
         return;
     }
     if (action === 'start') {
@@ -818,7 +818,7 @@ function renderCombatHud() {
             (curShown && (me.gm || cur.owner === me.name) && isPC(cur) && cur.hpMax > 0 && num(cur.hp, cur.hpMax) <= 0 && !hasStatus(cur, 'dead') && !hasStatus(cur, 'stable') ?
                 '<button class="tt-btn small" data-cact="death" title="0 生命值：掷死亡豁免">💀 死亡豁免</button>' : '') +
             (c && (me.gm || (mine && curShown)) ? '<button class="tt-btn small primary" data-cact="next" title="快捷键 N">' + (me.gm ? '下一位' : '结束回合') + '</button>' : '') +
-            (c && me.gm ? '<button class="tt-btn small danger" data-cact="end" title="结束战斗（先攻列表保留）">结束战斗</button>' : '') +
+            (c && me.gm ? '<button class="tt-btn small danger" data-cact="end" title="结束战斗（清空先攻列表）">结束战斗</button>' : '') +
             (!c && me.gm && order.length ? '<button class="tt-btn small primary" data-cact="start" title="开始战斗">开始战斗</button>' : '') +
             (c ? '<i class="hud-follow' + (gmPref('ttFollowTurn', true) ? ' on' : '') + '" data-cact="follow" title="镜头跟随当前行动者（点击开关）">🎥</i>' : '') +
             '<i class="hud-follow on" data-cact="initview" title="' + (portrait ? '切换到简化先攻条' : '切换到带立绘的先攻条') + '">' + (portrait ? '≡' : '🖼') + '</i></div>');

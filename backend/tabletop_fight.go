@@ -557,6 +557,32 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		e.Text = "🔮 " + label + " 的预兆：" + strings.Join(txt, "、") + "（每回合可以用一个替换你或看得见的生物的 d20 检定）"
 		room.addLog(e)
 
+	case "fight.surge": // 狂野魔法浪涌：check = 先掷 d20，20 才掷浪涌表；table = 直接掷浪涌表。结果写进记录，所有人可见
+		if !mine {
+			return http.StatusForbidden, "只能替自己的棋子掷浪涌"
+		}
+		hidden := ttConcealed(it)
+		if req.Mode == "check" {
+			r, err := RollTabletopDice("1d20")
+			if err != nil {
+				return http.StatusBadRequest, err.Error()
+			}
+			e := newLogEntry("roll", u.name)
+			e.Label = ttCleanName("🌀 狂野魔法浪涌检定·"+label, 50, "狂野魔法浪涌检定")
+			e.Roll = r
+			e.Hidden = hidden
+			if r.Total != 20 {
+				e.Text = "没掷出 20，这次没有浪涌"
+				room.addLog(e)
+				break
+			}
+			e.Text = "掷出 20：在狂野魔法浪涌表上掷 d100！"
+			room.addLog(e)
+		} else if req.Mode != "table" {
+			return http.StatusBadRequest, "无效的浪涌操作"
+		}
+		return room.rollSurge(u, label, ttCleanName(req.Text, 20, ""), hidden)
+
 	case "fight.dot":
 		if !mine {
 			return http.StatusForbidden, "只能替自己的棋子结算"

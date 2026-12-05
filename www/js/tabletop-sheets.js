@@ -90,6 +90,13 @@ function onSheetPaneClick(e) {
     if (onCocClick(b, sh, e)) return; // COC 人物卡（tabletop-coc.js）
     var id = b.dataset.id;
     if (onSummonClick(b, sh)) return;
+    if (/^cx-(wz|so)-/.test(b.dataset.act || '')) { // 角色卡上的预兆 / 狂野魔法按钮：和属性面板的同一套（作用在这张卡的棋子上）
+        var raw0 = sheets[sh.id] || sh, tk0 = (sheetView.tokenId && scene.items[sheetView.tokenId]) || x2Tok(raw0);
+        if (b.dataset.act === 'cx-so-wmtable') surgeTableDialog(raw0);
+        else if (tk0) { cxSelAct(b.dataset.act, [tk0.id]); setTimeout(renderSheets, 800); }
+        else notice('先把角色放到地图上', true);
+        return;
+    }
     switch (b.dataset.act) {
     case 'back': sheetView = sheetView.back || { mode: 'list' }; renderSheets(); break;
     case 'open': openSheet(id, ''); break;
@@ -119,6 +126,8 @@ function onSheetPaneClick(e) {
     case 'slot': changeSlot(sh, parseInt(b.dataset.idx, 10), parseInt(b.dataset.delta, 10)); break;
     case 'res': changeResource(sh, parseInt(b.dataset.idx, 10), parseInt(b.dataset.delta, 10)); break;
     case 'cast': e.preventDefault(); castFromSheet(sh, b.dataset); break;
+    case 'wedit': weaponEditDialog(sheets[sh.id] || sh, parseInt(b.dataset.idx, 10)); break;
+    case 'wadd': weaponEditDialog(sheets[sh.id] || sh, -1); break;
     case 'multi': e.preventDefault(); openMultiattack(sh, +b.dataset.sec, +b.dataset.idx); break;
     case 'search': runLookup(); break;
     case 'deploy': deployMonster(b.dataset.key, b); break;
@@ -195,6 +204,86 @@ function syncSlotRes(sh, level, cur) {
         if (ch) patches.push({ id: t.id, res: res });
     });
     if (patches.length) patchItems(patches);
+}
+
+// ===== 武器：改名 / 改数值 / 新增 / 删除（玩家改自己的卡，GM 改所有卡）=====
+var WEAPON_FIELDS = [['name', '名称', '如：长剑 +1', 40], ['atk', '命中加值', '如：+7', 12], ['damage', '伤害', '如：1d8+4（多段用 + 连起来：1d8+4+1d6）', 60],
+    ['type', '伤害类型', '如：挥砍', 20], ['range', '射程', '如：80/320（近战留空）', 20], ['props', '武器属性', '如：灵巧、轻型、投掷', 80], ['mastery', '精通', '如：削弱', 12]];
+function weaponEditDialog(sh, idx) {
+    if (!sh || !canEditSheet(sh)) return;
+    var cur = idx >= 0 ? (sh.attacks || [])[idx] : {};
+    if (idx >= 0 && !cur) return;
+    if (askCur) askCur(null);
+    var el = document.createElement('div');
+    el.className = 'roll-dialog ask-dialog';
+    el.innerHTML = '<div class="roll-box ask-box"><div class="rd-who">' + (idx >= 0 ? '编辑武器：' + escapeHtml(cur.name || '') : '添加武器') + '</div>' +
+        WEAPON_FIELDS.map(function(f) {
+            return '<label class="wpn-row"><span>' + f[1] + '</span><input class="tt-input" data-wf="' + f[0] + '" maxlength="' + f[3] + '" placeholder="' + escapeHtml(f[2]) + '" value="' + escapeHtml(cur[f[0]] == null ? '' : String(cur[f[0]])) + '"></label>';
+        }).join('') +
+        '<div class="tt-hint" style="margin:4px 0 8px;">命中写加值（+7），伤害写骰子公式。改了命中 / 伤害后，这把武器之前「保存的判定」会清掉，按新数值来。</div>' +
+        '<div class="rd-btns">' + (idx >= 0 ? '<button class="tt-btn danger" data-wa="del" style="margin-right:auto;">删除</button>' : '') +
+        '<button class="tt-btn" data-wa="x">取消</button><button class="tt-btn primary" data-wa="ok">保存</button></div></div>';
+    document.body.appendChild(el);
+    var close = function() { if (askCur === close) askCur = null; el.remove(); };
+    askCur = close;
+    var save = function() {
+        var real = sheets[sh.id] || sh, list = JSON.parse(JSON.stringify(real.attacks || [])), w = idx >= 0 ? list[idx] : {};
+        if (!w) { close(); return; }
+        var old = { name: w.name, atk: w.atk, damage: w.damage, type: w.type };
+        WEAPON_FIELDS.forEach(function(f) {
+            var v = el.querySelector('[data-wf="' + f[0] + '"]').value.trim();
+            if (v) w[f[0]] = v; else delete w[f[0]];
+        });
+        if (!w.name) { notice('武器要有名称', true); return; }
+        if (w.atk && w.atk !== old.atk && /^\d/.test(w.atk)) w.atk = '+' + w.atk;
+        if (w.atk && w.atk !== old.atk && !/^[+-]?\d+$/.test(w.atk)) { notice('命中加值只写数字，如 +7', true); return; }
+        if (w.damage && w.damage !== old.damage && !/^[0-9dD+\-\s()]+$/.test(w.damage)) { notice('伤害写骰子公式，如 1d8+4', true); return; }
+        if (list.some(function(x, i) { return i !== idx && x.name === w.name; })) { notice('已经有一把叫「' + w.name + '」的武器了，换个名字', true); return; }
+        if (idx < 0) list.push(w);
+        var upd = { id: real.id, attacks: list }, saves = real.actSaves ? JSON.parse(JSON.stringify(real.actSaves)) : null, sk = 'atk|' + old.name, cleared = false;
+        if (saves && idx >= 0 && saves[sk]) { // 这把武器保存过判定：只改名就跟着改名，改了数值就清掉
+            var k = saves[sk];
+            delete saves[sk];
+            if (old.atk === w.atk && old.damage === w.damage && old.type === w.type) saves['atk|' + w.name] = k; else cleared = true;
+            upd.actSaves = Object.keys(saves).length ? saves : null;
+        }
+        real.attacks = list;
+        if ('actSaves' in upd) real.actSaves = upd.actSaves;
+        op({ op: 'sheet', sheet: upd });
+        close();
+        renderSheets();
+        notice((idx < 0 ? '添加了武器「' : '已保存武器「') + w.name + '」' + (cleared ? '（之前保存的判定已清掉）' : ''));
+    };
+    el.addEventListener('click', function(e) {
+        var b = e.target.closest('[data-wa]');
+        if (!b) return;
+        if (b.dataset.wa === 'x') close();
+        else if (b.dataset.wa === 'ok') save();
+        else if (b.dataset.wa === 'del') {
+            close();
+            ttAsk({ title: '删除武器', text: '从角色卡上删除「' + (cur.name || '') + '」？', ok: '删除', danger: true }).then(function(ok) {
+                if (!ok) return;
+                var real = sheets[sh.id] || sh, list = JSON.parse(JSON.stringify(real.attacks || []));
+                list.splice(idx, 1);
+                var upd = { id: real.id, attacks: list };
+                if (real.actSaves && real.actSaves['atk|' + cur.name]) {
+                    var s2 = JSON.parse(JSON.stringify(real.actSaves));
+                    delete s2['atk|' + cur.name];
+                    upd.actSaves = Object.keys(s2).length ? s2 : null;
+                    real.actSaves = upd.actSaves;
+                }
+                real.attacks = list;
+                op({ op: 'sheet', sheet: upd });
+                renderSheets();
+            });
+        }
+    });
+    el.addEventListener('keydown', function(e) {
+        e.stopPropagation();
+        if (e.key === 'Escape') close();
+        else if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); save(); }
+    });
+    setTimeout(function() { var f = el.querySelector('[data-wf="name"]'); if (f) { f.focus(); f.select(); } }, 0);
 }
 
 function changeResource(sh, idx, delta) {
@@ -288,7 +377,7 @@ function sheetHtml(sh, preview) {
             (tok ? '<span class="tt-hint">正在查看棋子「' + escapeHtml(tok.label || '') + '」</span>' : '') + '</div>';
     }
 
-    if (!preview) h += summonHeadHtml(sh, edit) + classHeadHtml(sh, edit);
+    if (!preview) h += summonHeadHtml(sh, edit) + classHeadHtml(sh, edit) + classToolsHtml(sh, edit);
     if (!preview && edit && sheetView.edit && isSummonSheet(sh)) h += summonEditHtml(sh);
 
     if (sh.kind === 'item') {
@@ -333,9 +422,10 @@ function sheetHtml(sh, preview) {
         }).join('') + '</div></div>';
     }
 
-    if (sh.attacks && sh.attacks.length) {
-        h += '<div class="side-section"><h5>武器攻击</h5>' + sh.attacks.map(function(a, ai) {
+    if ((sh.attacks && sh.attacks.length) || (edit && sh.kind === 'pc')) {
+        h += '<div class="side-section"><h5>武器攻击' + (edit ? ' <button class="tt-btn small" data-act="wadd" title="添加一把武器（名称、命中、伤害……）" style="float:right;">＋ 武器</button>' : '') + '</h5>' + (sh.attacks || []).map(function(a, ai) {
             return '<div class="attack-row"><div class="name">' + escapeHtml(a.name) + '</div>' +
+                (edit ? '<button class="tt-btn small" data-act="wedit" data-idx="' + ai + '" title="改名 / 调整命中、伤害等数值 / 删除">✏</button>' : '') +
                 (a.atk || a.damage ? '<button class="tt-btn small cast-btn" data-act="cast" data-kind="atk" data-idx="' + ai + '" title="选择目标、显示射程并自动结算命中与伤害">⚡</button>' : '') +
                 (a.atk ? '<button class="roll-btn" data-d20="' + escapeHtml(a.atk) + '" data-atk="1" data-range="' + escapeHtml((a.props || '') + ' ' + (a.range || '')) +
                     '" data-label="' + escapeHtml(a.name + ' 命中') + '">命中 ' + escapeHtml(a.atk) + '</button>' : '') +

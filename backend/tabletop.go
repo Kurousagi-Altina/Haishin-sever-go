@@ -695,6 +695,7 @@ func (room *TTRoom) stateMsg(sub *ttSub) []byte {
 		"sheets":   room.sheetsFor(sub),
 		"handouts": room.handoutsFor(sub),
 		"tables":   room.tablesFor(sub),
+		"surge":    room.surgeMsg(), // 狂野魔法浪涌表：所有人可看（tabletop_surge.go）
 	})
 }
 
@@ -976,7 +977,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		room.checkTriggers(sc, moved)
 		room.logHPChanges(u, sc, hpChanges)
 
-	case "fight.save", "fight.dot", "oa.hint", "fight.escape", "fight.counter", "fight.portent": // 战斗提示（tabletop_fight.go）
+	case "fight.save", "fight.dot", "oa.hint", "fight.escape", "fight.counter", "fight.portent", "fight.surge": // 战斗提示（tabletop_fight.go）
 		if st, msg := room.applyFight(u, gm, req); st != 0 {
 			return st, msg
 		}

@@ -139,9 +139,65 @@ function spMax(sh) { return sorLv(sh) >= 2 ? sorLv(sh) : 0; }
 function isWildMagic(sh) { return hasSub(sh, RE_WILDMAGIC); }
 function knownMeta(sh) { return METAMAGIC.filter(function(m) { return sheetHasEntry(sh, m.re); }); }
 
+// ===== 狂野魔法浪涌表：服务器发来（GM 在随机表里建了「狂野魔法浪涌表」就用 GM 的，否则用内置的）=====
+var surgeTable = { rows: '', custom: false };
+function onSurgeMsg(m) { surgeTable = { rows: m.rows || '', custom: !!m.custom }; }
+function surgeRowsList() {
+    return String(surgeTable.rows || '').split('\n').map(function(l) {
+        var m = l.trim().match(/^(\d{1,4})\s*(?:[-–—~～至]\s*(\d{1,4}))?\s*[.:：、)）|]?\s+(.+)$/);
+        return m ? { lo: m[1], hi: m[2] || '', text: m[3] } : (l.trim() ? { lo: '', hi: '', text: l.trim() } : null);
+    }).filter(Boolean);
+}
+function surgeBtns(tok, sh, edit) {
+    var b = ['<span class="tt-hint" title="狂野魔法浪涌：一回合一次，用法术位施放术士法术后掷 d20，掷出 20 就在浪涌表上掷 d100。结果由服务器掷，记录里所有人可见">🌀 狂野魔法</span>',
+        cxBtn('cx-so-wmtable', '📜 浪涌表', '查看完整的狂野魔法浪涌表')];
+    if (tok && edit) {
+        b.push(cxBtn('cx-so-wmcheck', '🎲 浪涌检定', '掷 d20：掷出 20 就在浪涌表上掷 d100。由服务器掷，结果公示给所有人（用法术位施放术士法术后、开着职业自动化时会自动掷）'));
+        b.push(cxBtn('cx-so-wmroll', '🌀 掷浪涌表', '直接在浪涌表上掷 d100（如混乱之潮恢复、GM 要求），效果公示给所有人'));
+    }
+    return b;
+}
+function surgeTableDialog(sh) {
+    var rows = surgeRowsList();
+    if (askCur) askCur(null);
+    var el = document.createElement('div');
+    el.className = 'roll-dialog ask-dialog';
+    el.innerHTML = '<div class="roll-box ask-box surge-box"><div class="rd-who">📜 狂野魔法浪涌表（d100）</div>' +
+        '<div class="tt-hint" style="margin-bottom:6px;">' + (surgeTable.custom ? '这是 GM 在「随机表」里设置的「狂野魔法浪涌表」。' : '内置表（按 2024 规则整理的效果摘要，以规则书为准）。GM 可以在「📌 线索 → 随机表」里新建同名表替换。') +
+        '括号里的骰子会在掷到这一条时自动掷。</div>' +
+        '<div class="surge-list">' + (rows.length ? rows.map(function(r) {
+            return '<div class="surge-row"><b>' + escapeHtml(r.lo ? (r.hi ? pad2(r.lo) + '–' + pad2(r.hi) : pad2(r.lo)) : '·') + '</b><span>' + escapeHtml(r.text.replace(/\[\[([^\[\]]+)\]\]/g, '$1')) + '</span></div>';
+        }).join('') : '<div class="tt-hint">浪涌表还没加载，稍后再试</div>') + '</div>' +
+        '<div class="rd-btns">' + (me.gm && !surgeTable.custom && rows.length ? '<button class="tt-btn" data-sa="copy" style="margin-right:auto;" title="复制成房间的随机表「狂野魔法浪涌表」，之后在随机表里改，掷浪涌就按改过的来">改成自定义表</button>' : '') +
+        '<button class="tt-btn primary" data-sa="x">关闭</button></div></div>';
+    document.body.appendChild(el);
+    var close = function() { if (askCur === close) askCur = null; el.remove(); };
+    askCur = close;
+    el.addEventListener('click', function(e) {
+        var b = e.target.closest('[data-sa]');
+        if (!b && e.target === el) { close(); return; }
+        if (!b) return;
+        if (b.dataset.sa === 'copy') {
+            op({ op: 'table', table: { name: '狂野魔法浪涌表', dice: '1d100', rows: surgeTable.rows } }).then(function(ok) {
+                if (ok) notice('已复制成随机表「狂野魔法浪涌表」：在「📌 线索 → 随机表」里修改，掷浪涌就按改过的来', false, 6000);
+            });
+        }
+        close();
+    });
+    el.addEventListener('keydown', function(e) { e.stopPropagation(); if (e.key === 'Escape') close(); });
+}
+function pad2(v) { v = String(v); return v.length < 2 ? '0' + v : v; }
+// 浪涌结果：所有人弹一条提示（记录里也有）
+function surgeOnLog(entry) {
+    if (!entry || entry.kind !== 'roll' || !/^🌀 狂野魔法浪涌表/.test(entry.label || '') || !entry.text) return;
+    notice(entry.label.replace(/^🌀 狂野魔法浪涌表·?/, '🌀 ') + ' 掷出 ' + (entry.roll ? entry.roll.total : '') + '：' + entry.text, false, 10000);
+}
+
 function sorPanelBtns(it, sh) {
     var b = [], lv = sorLv(sh);
-    if (!lv || !clsOn('hcSorcerer')) return b;
+    if (!lv) return b;
+    if (isWildMagic(sh)) b = b.concat(surgeBtns(it, sh, true)); // 浪涌表：查看 / 手动掷，不看职业自动化开关
+    if (!clsOn('hcSorcerer')) return b;
     if (sheetHasEntry(sh, RE_INNATE))
         b.push(hasStatus(it, 'innate') ? cxBtn('cx-so-innateend', '结束先天术法', '结束先天术法') :
             cxBtn('cx-so-innate', '✨ 先天术法（' + cxLeft(it, RE_INNATE, '先天术法', 2) + '）', '先天术法（附赠动作，1 分钟）：术士法术豁免 DC +1（行动框自动加），术士法术的攻击检定具有优势（自动）'));
@@ -202,6 +258,15 @@ function sorSelAct(act0, it, sh) {
         var g = cxGain(it, RE_SP, '术法点', max, Math.floor(lv / 2));
         notice('术法复苏：恢复 ' + g + ' 点术法点');
         break;
+    case 'cx-so-wmtable':
+        surgeTableDialog(sh);
+        break;
+    case 'cx-so-wmcheck':
+        op({ op: 'fight.surge', ids: [it.id], mode: 'check' });
+        break;
+    case 'cx-so-wmroll':
+        op({ op: 'fight.surge', ids: [it.id], mode: 'table' });
+        break;
     case 'cx-so-tides':
         if (!cxSpend(it, RE_TIDES, '混乱之潮', 1)) break;
         addStatusTo(it, { id: 'lucky', name: '混乱之潮', icon: '🌀', color: '#ab47bc' });
@@ -220,14 +285,15 @@ function sorAfterSlot(a, sh) {
     var tok = x2Tok(sh);
     if (tok && sheetHasEntry(sh, RE_TIDES) && cxCur(tok, RE_TIDES, '混乱之潮', 1) <= 0) {
         cxGain(tok, RE_TIDES, '混乱之潮', 1, 1);
-        sheetRoll(sh, '狂野魔法浪涌表（混乱之潮恢复）', '1d100');
-        notice('混乱之潮已恢复；自动在狂野魔法浪涌表上掷了 d100', false, 6000);
+        op({ op: 'fight.surge', ids: [tok.id], mode: 'table', text: '混乱之潮恢复' });
+        notice('混乱之潮已恢复；自动在狂野魔法浪涌表上掷了 d100（结果所有人可见）', false, 6000);
         return;
     }
     var k = sh.id + '|' + (turnKey() || '');
     if (turnKey() && surgeTurn[k]) return;
     surgeTurn[k] = true;
-    sheetRoll(sh, '狂野魔法浪涌（掷出 20 再掷 1d100 查浪涌表）', '1d20');
+    if (tok) op({ op: 'fight.surge', ids: [tok.id], mode: 'check' }); // 服务器掷 d20，20 就接着掷浪涌表并公示
+    else sheetRoll(sh, '狂野魔法浪涌（掷出 20 再掷 1d100 查浪涌表）', '1d20');
 }
 
 // ===== 魔契师 + 咒剑 =====
@@ -588,6 +654,7 @@ function x2AfterAction(a, caster) {
 // 记录到达时：自己出手的攻击里服务器用了凶蛮打手（真的命中了）→ 记下本回合已用
 function x2OnLog(entry) {
     fmOnLog(entry); // 专长模块（tabletop-feats.js）
+    surgeOnLog(entry); // 狂野魔法浪涌：所有人弹提示
     var r = entry && entry.act;
     if (!r || r.kind !== 'attack' || !r.casterId || entry.who !== me.name) return;
     if (!(r.targets || []).some(function(t) { return /凶蛮打手/.test(t.note || ''); })) return;
