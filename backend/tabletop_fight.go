@@ -670,12 +670,8 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 			return http.StatusBadRequest, "看不到施法者，请 GM 手动处理（撤销这次结算即可）"
 		}
 		dc := 0
-		if cs := ttSheetList(sh, "casting"); len(cs) > 0 {
-			v, _ := ttNum(strings.TrimSpace(ttStr(cs[0]["dc"])))
-			if v == 0 {
-				v, _ = ttNum(cs[0]["dc"])
-			}
-			dc = int(v)
+		if c := ttCastPick(sh); c != nil {
+			dc = ttCastDC(c)
 		}
 		if dc <= 0 {
 			return http.StatusBadRequest, "角色卡上没有法术豁免 DC"
@@ -806,4 +802,63 @@ func (room *TTRoom) expireBySource(sc *TTScene, src, when string) {
 	if len(changed) > 0 {
 		room.broadcastItems(changed)
 	}
+}
+
+// 主施法属性（和客户端 castPick 一致）：角色卡上手动选的 castAbility → 按职业猜 → DC 最高的一行
+var ttCastByClass = []struct {
+	re *regexp.Regexp
+	ab string
+}{
+	{regexp.MustCompile(`(?i)魔契师|术士|吟游诗人|圣武士|warlock|sorcerer|bard|paladin`), "魅力"},
+	{regexp.MustCompile(`(?i)牧师|德鲁伊|游侠|cleric|druid|ranger`), "感知"},
+	{regexp.MustCompile(`(?i)法师|奇械师|wizard|artificer`), "智力"},
+}
+var ttAbilCN = map[string]string{"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
+
+func ttCastDC(c map[string]interface{}) int {
+	v, _ := ttNum(strings.TrimSpace(ttStr(c["dc"])))
+	if v == 0 {
+		v, _ = ttNum(c["dc"])
+	}
+	return int(v)
+}
+
+func ttCastPick(sh map[string]interface{}) map[string]interface{} {
+	cs := ttSheetList(sh, "casting")
+	if len(cs) == 0 {
+		return nil
+	}
+	by := func(ab string) map[string]interface{} {
+		if ab == "" {
+			return nil
+		}
+		if cn, ok := ttAbilCN[ab]; ok {
+			ab = cn
+		}
+		for _, c := range cs {
+			if ttStr(c["ability"]) == ab {
+				return c
+			}
+		}
+		return nil
+	}
+	if c := by(ttStr(sh["castAbility"])); c != nil {
+		return c
+	}
+	cls, guess, at := ttStr(sh["class"]), "", -1
+	for _, x := range ttCastByClass {
+		if loc := x.re.FindStringIndex(cls); loc != nil && (at < 0 || loc[0] < at) {
+			at, guess = loc[0], x.ab
+		}
+	}
+	if c := by(guess); c != nil {
+		return c
+	}
+	best := cs[0]
+	for _, c := range cs[1:] {
+		if ttCastDC(c) > ttCastDC(best) {
+			best = c
+		}
+	}
+	return best
 }

@@ -348,8 +348,14 @@ function sheetHtml(sh, preview) {
 
     if ((sh.casting && sh.casting.length) || (sh.slots && sh.slots.length) || (sh.spells && sh.spells.length)) {
         h += '<div class="side-section"><h5>施法</h5>';
+        var castMain = castPick(sh), castMany = (sh.casting || []).length > 1;
+        if (castMany) h += '<div class="lobby-row" style="gap:6px;margin:2px 0 6px;"><span class="tt-hint">主施法属性</span>' + (edit ?
+            '<select class="tt-select" data-castab style="flex:1;min-width:0;" title="施法时的法术攻击、法术 DC、「+施法属性调整值」都按这一行算"><option value="">自动（按职业：' + escapeHtml(castGuess(sh) || '取 DC 最高') + '）</option>' +
+            sh.casting.map(function(c) { return '<option value="' + escapeHtml(c.ability) + '"' + (sh.castAbility === c.ability ? ' selected' : '') + '>' + escapeHtml(c.ability) + '</option>'; }).join('') + '</select>' :
+            '<b>' + escapeHtml(castMain ? castMain.ability : '') + '</b>') + '</div>';
         (sh.casting || []).forEach(function(c) {
-            h += '<div class="attack-row"><div class="name">' + escapeHtml(c.ability) + '</div><span class="tt-hint">DC ' + escapeHtml(c.dc) + '</span>' +
+            var main = castMany && c === castMain;
+            h += '<div class="attack-row"' + (castMany && !main ? ' style="opacity:.55;"' : '') + '><div class="name">' + escapeHtml(c.ability) + (main ? ' <span class="tt-hint" style="color:#ffd54f;">★ 主</span>' : '') + '</div><span class="tt-hint">DC ' + escapeHtml(c.dc) + '</span>' +
                 '<button class="roll-btn" data-d20="' + escapeHtml(c.atk || '') + '" data-atk="1" data-label="' + escapeHtml(c.ability + '法术攻击') + '">法术攻击 ' +
                 escapeHtml(normBonus(c.atk) || '+0') + '</button></div>';
         });
@@ -1014,16 +1020,34 @@ function findSpell(name, level) {
         return null;
     };
     var exact = function(e) { return spellKey(e.name) === key || spellKey(e.en) === key; };
-    return SPELL_SOURCES.reduce(function(prev, src) {
-        return prev.then(function(found) {
-            if (found) return found;
-            return Promise.all(levels.map(function(l) { return spellEntries(src(l)); })).then(function(pages) {
-                pages.forEach(function(list) { seen = seen.concat(list); });
-                return scan(exact);
-            });
+    // 先问本地规则库（data/5e）：它记着法术在不全书的哪一页，只拉那一页就行
+    return ruleSpell(name).then(function(rule) {
+        if (!rule || !rule.path) return null;
+        return spellEntries(rule.path).then(function(list) {
+            var rk = spellKey(rule.name), re = spellKey(rule.en);
+            return list.filter(function(e) { return spellKey(e.name) === rk || (re && spellKey(e.en) === re); })[0] || null;
         });
-    }, Promise.resolve(null)).then(function(found) {
-        return found || scan(function(e) { return spellNear(spellKey(e.name), key); });
+    }).then(function(hit) {
+        if (hit) return hit;
+        // 规则库里没有：三本书同时查（环阶未知时 0–9 环都查），再找完全同名、近似名
+        var paths = [];
+        SPELL_SOURCES.forEach(function(src) { levels.forEach(function(l) { paths.push(src(l)); }); });
+        return Promise.all(paths.map(spellEntries)).then(function(pages) {
+            pages.forEach(function(list) { seen = seen.concat(list); });
+            return scan(exact) || scan(function(e) { return spellNear(spellKey(e.name), key); });
+        });
+    });
+}
+
+// 本地规则库里的法术：先按名字精确找，找不到再模糊搜（弹射 → 弹射术）
+function ruleSpell(name) {
+    if (typeof ruleLookup !== 'function') return Promise.resolve(null);
+    return ruleLookup('法术', name).then(function(r) {
+        if (r) return r;
+        return api('/api/tabletop/5e/rules?type=' + enc('法术') + '&q=' + enc(String(name).trim()) + '&limit=8', 'GET').then(function(d) {
+            var k = spellKey(name);
+            return (d && d.entries || []).filter(function(e) { return spellKey(e.name) === k || spellNear(spellKey(e.name), k); })[0] || null;
+        }).catch(function() { return null; });
     });
 }
 
@@ -1271,6 +1295,16 @@ function parseItems(doc, path) {
 }
 
 function initSheets() {
+    $('sheetPane').addEventListener('change', function(e) { // 主施法属性
+        if (!e.target.matches || !e.target.matches('[data-castab]')) return;
+        var sh = currentSheet();
+        if (!sh || !canEditSheet(sh)) return;
+        sh.castAbility = e.target.value || null;
+        op({ op: 'sheet', sheet: { id: sh.id, castAbility: e.target.value || null } });
+        var c = castPick(sh);
+        notice('主施法属性：' + (c ? c.ability + '（法术攻击 ' + (normBonus(c.atk) || '+0') + '，DC ' + c.dc + '）' : '无') + '。已保存过判定的法术请在行动框点「按当前属性重算」', false, 6000);
+        renderSheets();
+    });
     $('sheetPane').addEventListener('click', onSheetPaneClick);
     $('sheetPane').addEventListener('change', function(e) {
         if (cocOnChange(e)) return;

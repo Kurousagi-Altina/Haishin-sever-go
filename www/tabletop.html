@@ -6,7 +6,7 @@
     <title>跑团桌面</title>
     <link rel="icon" href="./icon.png" type="image/png">
     <link rel="stylesheet" href="css/common.css">
-    <link rel="stylesheet" href="css/tabletop.css?v=2026120503">
+    <link rel="stylesheet" href="css/tabletop.css?v=2026120601">
 </head>
 <body class="tt-body">
 
@@ -593,6 +593,10 @@
             <div class="rd-row"><span class="rd-key"></span><label><input type="checkbox" id="acConc"> 施放者进入专注</label>
                 <label title="魔法武器 / 法术 / 魔法效应：无视「非魔法攻击」的抗性，并触发魔法抗性（法术总是魔法）"><input type="checkbox" id="acMagic"> 魔法</label>
                 <label title="只有你和 GM 能看到结果"><input type="checkbox" id="acHidden"> 暗骰</label></div>
+            <div class="rd-row" id="acKeepRow" style="display:none;"><span class="rd-key">判定</span>
+                <button class="tt-btn small" id="acKeep" onclick="actKeepSave()" title="把框里现在的数值（攻击加值、伤害、豁免 DC、射程、范围、附加状态……）记到角色卡上，以后打开这一项都直接用它">💾 保存当前判定</button>
+                <button class="tt-btn small" id="acRecalc" onclick="actRecalc()" title="按角色卡现在的属性 / 主施法属性重新算一遍，替换框里的数值；保存过的话也一起替换，以后打开就是新的">🔄 按当前属性重算</button>
+                <span class="tt-hint" id="acKeepHint"></span></div>
             <div class="tt-hint">攻击：命中才造成伤害 / 状态；豁免：失败受全额伤害并获得状态，成功减半或无效；自动结算抗性、免疫、易伤与专注豁免。</div>
             <div class="rd-btns">
                 <button class="tt-btn" onclick="closeActionDialog()">取消</button>
@@ -649,28 +653,28 @@
     </div>
 
     <script src="js/utils.js"></script>
-    <script src="js/tabletop-sheets.js?v=2026120503"></script>
-    <script src="js/tabletop-combat.js?v=2026120503"></script>
-    <script src="js/tabletop-status.js?v=2026120503"></script>
-    <script src="js/tabletop-action.js?v=2026120503"></script>
-    <script src="js/tabletop-extra.js?v=2026120503"></script>
-    <script src="js/tabletop-autowall.js?v=2026120503"></script>
-    <script src="js/tabletop-prep.js?v=2026120503"></script>
-    <script src="js/tabletop-maps.js?v=2026120503"></script>
-    <script src="js/tabletop-dm.js?v=2026120503"></script>
-    <script src="js/tabletop-fight.js?v=2026120503"></script>
-    <script src="js/tabletop-summon.js?v=2026120503"></script>
-    <script src="js/tabletop-class.js?v=2026120503"></script>
-    <script src="js/tabletop-class2.js?v=2026120503"></script>
-    <script src="js/tabletop-avatar.js?v=2026120503"></script>
-    <script src="js/tabletop-feats.js?v=2026120503"></script>
-    <script src="js/feats/feats-combat.js?v=2026120503"></script>
-    <script src="js/feats/feats-defense.js?v=2026120503"></script>
-    <script src="js/feats/feats-magic.js?v=2026120503"></script>
-    <script src="js/tabletop-portal.js?v=2026120503"></script>
-    <script src="js/tabletop-light.js?v=2026120503"></script>
-    <script src="js/tabletop-group.js?v=2026120503"></script>
-    <script src="js/tabletop-coc.js?v=2026120503"></script>
-    <script src="js/tabletop.js?v=2026120503"></script>
+    <script src="js/tabletop-sheets.js?v=2026120601"></script>
+    <script src="js/tabletop-combat.js?v=2026120601"></script>
+    <script src="js/tabletop-status.js?v=2026120601"></script>
+    <script src="js/tabletop-action.js?v=2026120601"></script>
+    <script src="js/tabletop-extra.js?v=2026120601"></script>
+    <script src="js/tabletop-autowall.js?v=2026120601"></script>
+    <script src="js/tabletop-prep.js?v=2026120601"></script>
+    <script src="js/tabletop-maps.js?v=2026120601"></script>
+    <script src="js/tabletop-dm.js?v=2026120601"></script>
+    <script src="js/tabletop-fight.js?v=2026120601"></script>
+    <script src="js/tabletop-summon.js?v=2026120601"></script>
+    <script src="js/tabletop-class.js?v=2026120601"></script>
+    <script src="js/tabletop-class2.js?v=2026120601"></script>
+    <script src="js/tabletop-avatar.js?v=2026120601"></script>
+    <script src="js/tabletop-feats.js?v=2026120601"></script>
+    <script src="js/feats/feats-combat.js?v=2026120601"></script>
+    <script src="js/feats/feats-defense.js?v=2026120601"></script>
+    <script src="js/feats/feats-magic.js?v=2026120601"></script>
+    <script src="js/tabletop-portal.js?v=2026120601"></script>
+    <script src="js/tabletop-light.js?v=2026120601"></script>
+    <script src="js/tabletop-group.js?v=2026120601"></script>
+    <script src="js/tabletop-coc.js?v=2026120601"></script>
+    <script src="js/tabletop.js?v=2026120601"></script>
 </body>
 </html>

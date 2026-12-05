@@ -13,7 +13,7 @@ function masterSheet(sh) { return sh && sh.master && sh.master !== sh.id && shee
 
 // 主控的某个数值：{ v, s }（s = 写成带正负号的加值）
 function summonVal(m, key) {
-    var c = m.casting && m.casting[0];
+    var c = sheetCasting(m);
     if (key === '法术攻击') return c ? { v: num(String(c.atk || '0').replace('+', ''), 0), s: true } : null;
     if (key === '法术DC' || key === '法术豁免DC' || key === 'DC') return c ? { v: parseInt(c.dc, 10) || 0, s: false } : null;
     if (key === '熟练' || key === '熟练加值') return { v: sheetProf(m), s: true };
@@ -98,7 +98,7 @@ function summonHeadHtml(sh, edit) {
                 : '<b>' + escapeHtml(m ? m.name : '（未设置）') + '</b>') +
             (edit ? '<button class="tt-btn small" data-act="smedit" data-id="' + escapeHtml(sh.id) + '">' + (sheetView.edit ? '完成编辑' : '✏ 编辑') + '</button>' : '') + '</div>';
         if (m) {
-            var c = m.casting && m.casting[0];
+            var c = sheetCasting(m);
             h += '<div class="tt-hint">跟随主控：' + [c ? '法术攻击 ' + (normBonus(c.atk) || '+0') : '', c ? '法术 DC ' + escapeHtml(c.dc) : '', '熟练 +' + sheetProf(m),
                 c ? '施法属性 ' + (castingMod(m) >= 0 ? '+' : '') + castingMod(m) : ''].filter(Boolean).join(' · ') + (c ? '' : '（主控卡上没有施法数据）') + '</div>';
         } else h += '<div class="tt-hint">还没有设置主控：卡上的【…】数值和法术攻击 / DC 无法换算。</div>';
