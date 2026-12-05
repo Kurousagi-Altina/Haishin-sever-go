@@ -122,6 +122,7 @@ type TTRoom struct {
 	// GM undo of resolved actions: log entry id → the targets' HP / status before (memory only)
 	actUndo      map[string][]ttUndoRec
 	actUndoOrder []string
+	syncing      bool // 角色卡 ↔ 棋子同步进行中（tabletop_sync.go），防止来回触发
 }
 
 type ttSub struct {
@@ -781,6 +782,7 @@ func (room *TTRoom) broadcastItems(items []map[string]interface{}) {
 			room.send(sub, m)
 		}
 	}
+	room.syncFromTokens(items) // 玩家卡的棋子变了：写回角色卡、同步同一张卡的其他棋子（tabletop_sync.go）
 	// the acting token was hidden / un-hidden: players' view of the turn changes too
 	sc := room.activeScene()
 	if c, _ := sc.Props["combat"].(map[string]interface{}); c != nil {
@@ -916,9 +918,15 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		}
 		var moved []ttMove
 		var hpChanges []ttHPChange
+		var adopt []map[string]interface{} // 新放的 / 刚关联角色卡的棋子：跟角色卡对齐，而不是拿棋子上的旧数反推给卡
 		for _, patch := range req.Items {
 			id := patch["id"].(string)
 			item := sc.Items[id]
+			isNew := item == nil
+			oldSheet := ""
+			if item != nil {
+				oldSheet, _ = item["sheet"].(string)
+			}
 			if _, hasHP := patch["hp"]; hasHP && item != nil && item["kind"] == "token" {
 				before, ok := ttNum(item["hp"])
 				if !ok {
@@ -970,7 +978,24 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			if item["kind"] == "note" || item["kind"] == "trigger" { // GM 的房间笔记 / 触发区域：永远不发给玩家
 				item["hidden"] = true
 			}
+			if ns, _ := item["sheet"].(string); item["kind"] == "token" && ns != "" && (isNew || ns != oldSheet) {
+				adopt = append(adopt, item)
+			}
 			changed = append(changed, item)
+		}
+		for _, it := range adopt { // tabletop_sync.go
+			sh := room.Sheets[it["sheet"].(string)]
+			if mode := room.syncMode(sh); mode != "" {
+				if mode == "pc" { // 先拿同一张卡已有棋子的状态（资源计数器等），再按卡对齐
+					for _, st := range room.sheetTokens(it["sheet"].(string)) {
+						if st.it["id"] != it["id"] {
+							copyTokenState(st.it, it)
+							break
+						}
+					}
+				}
+				sheetToToken(sh, it, mode)
+			}
 		}
 		changed = append(changed, sc.moveFollowers(moved, inBatch)...)
 		room.broadcastItems(changed)
@@ -1272,6 +1297,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		}
 		room.Sheets[id] = sh
 		room.broadcastSheet(sh)
+		room.syncToTokens(sh) // 卡上的 HP / AC / 法术位 / 资源推给棋子（tabletop_sync.go）
 		if created && sh["kind"] == "pc" {
 			if n := room.linkPCTokens(sh, gm); n > 0 && !gm {
 				e := newLogEntry("sys", u.name)

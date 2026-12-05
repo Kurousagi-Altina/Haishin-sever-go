@@ -708,22 +708,11 @@ function classLevel(sh, cn) {
     return cls.indexOf(cn) >= 0 ? (parseInt(sh.level, 10) || 1) : 0;
 }
 
-// 棋子资源：按名字找（比如「回气」），没有就按等级表新建；返回 { res, r } 或 null
-function featRes(tok, name, max) {
-    var res = JSON.parse(JSON.stringify(tok.res || [])), r = res.filter(function(x) { return String(x.name || '').indexOf(name) >= 0; })[0];
-    if (!r && max > 0) { r = { id: genId(), name: name, type: 'count', cur: max, max: max, icon: 'gem' }; res.push(r); }
-    return r ? { res: res, r: r } : null;
-}
-function spendFeat(tok, name, max) {
-    var fr = featRes(tok, name, max);
-    if (!fr) return true;
-    if (num(fr.r.cur, 0) <= 0) { notice('「' + name + '」已经用完了（可以在棋子资源里改次数）', true); return false; }
-    fr.r.cur = num(fr.r.cur, 0) - 1;
-    patchItems([{ id: tok.id, res: fr.res }]);
-    notice(name + '：剩 ' + fr.r.cur + '/' + fr.r.max);
-    return true;
-}
-function featLeft(tok, name, max) { var fr = featRes(tok, name, max); return fr ? num(fr.r.cur, 0) + '/' + num(fr.r.max, 0) : ''; }
+// 棋子资源：按名字找（比如「回气」，名字里包含就算），没有就按等级表新建——和 cxRes（tabletop-class.js，按正则找）是同一套
+function featNameRe(name) { return new RegExp(String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); }
+function featRes(tok, name, max) { return cxRes(tok, featNameRe(name), name, max); }
+function spendFeat(tok, name, max) { return cxSpend(tok, featNameRe(name), name, max); }
+function featLeft(tok, name, max) { return cxLeft(tok, featNameRe(name), name, max); }
 
 function classRowHtml(it) {
     var sh = it.sheet && sheets[it.sheet];
