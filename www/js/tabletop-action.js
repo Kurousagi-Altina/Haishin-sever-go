@@ -1577,7 +1577,8 @@ function actionLogHtml(e) {
         var parts = [];
         if (t.attack) {
             var HIT = { hit: ['命中', 'hit'], miss: ['未命中', 'miss'], crit: ['重击！', 'crit'], fumble: ['大失败', 'miss'] }[t.hit] || ['', ''];
-            parts.push(rollBreak(t.attack) + ' <span class="hit-tag ' + HIT[1] + '">' + HIT[0] + '</span>');
+            var tok0 = t.id && scene.items[t.id], seeAC = t.ac && (me.gm || (tok0 && tok0.owner && tok0.owner === me.name)); // 目标的 AC 只给 GM 和目标的玩家看
+            parts.push(rollBreak(t.attack) + ' <span class="hit-tag ' + HIT[1] + '">' + HIT[0] + '</span>' + (seeAC ? '<span class="tt-hint">对 AC ' + t.ac + '（≥ 即命中）</span>' : ''));
         }
         if (t.saved === 'pending') parts.push('<span class="hit-tag">待掷豁免</span>'); // 手动豁免：等玩家掷
         else if (t.saved) parts.push(t.saved === 'auto' ? '<span class="hit-tag hit">豁免自动失败</span>' :

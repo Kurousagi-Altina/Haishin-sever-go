@@ -21,9 +21,9 @@ type TTActionTarget struct {
 	// per-target extra damage on a hit (咒剑诅咒 +熟练加值, 脆弱诅咒 1d6 黯蚀), doubled on a crit; at most 2
 	Bonus  []TTDamagePart `json:"bonus"`
 	CritOn int            `json:"critOn"` // a natural d20 of at least this is a crit (咒剑诅咒: 19)
-	Extra    string `json:"extra"`    // attacker's +1d4 (bless) / -1d4 (bane)
-	Adj      int    `json:"adj"`      // attacker's flat adjustment (exhaustion)
-	Note     string `json:"note"`     // judgement notes from the client (神射手 ignoring cover etc.)
+	Extra  string         `json:"extra"`  // attacker's +1d4 (bless) / -1d4 (bane)
+	Adj    int            `json:"adj"`    // attacker's flat adjustment (exhaustion)
+	Note   string         `json:"note"`   // judgement notes from the client (神射手 ignoring cover etc.)
 	// set by the server only (手动豁免结算): "yes" / "no" = the player's own roll, "roll" = roll it now even if the token saves manually
 	Forced string `json:"-"`
 }
@@ -78,6 +78,7 @@ type TTActionHit struct {
 	Parts  []*TTDiceResult `json:"parts,omitempty"` // extra damage components (attack rolls)
 	Phys   bool            `json:"phys,omitempty"`  // the damage included 钝击 / 穿刺 / 挥砍 (Deflect Attacks)
 	Cover  int             `json:"cover,omitempty"` // cover bonus used against the attack (Shield re-check)
+	AC     int             `json:"ac,omitempty"`    // effective AC the attack was compared against (base + statuses + modifiers + cover); hit = total >= AC
 	Amount int             `json:"amount"`          // HP change actually applied (−damage / +healing / temp HP)
 	Note   string          `json:"note,omitempty"`
 	Status string          `json:"status,omitempty"`
@@ -566,6 +567,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			ac, hasAC := ttNum(it["ac"])
 			if hasAC && conds["hasted"] {
 				ac += 2
+				addNote("加速 AC +2")
 			}
 			if hasAC && conds["slowspell"] { // 缓慢术：AC −2
 				ac -= 2
@@ -580,6 +582,14 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				cover = t.Cover
 			}
 			h.Cover = cover
+			if cover == 2 {
+				addNote("半身掩护 AC +2")
+			} else if cover == 5 {
+				addNote("四分之三掩护 AC +5")
+			}
+			if hasAC && ac > 0 {
+				h.AC = int(ac) + cover
+			}
 			switch {
 			case nat == 20:
 				h.Hit = "crit"
@@ -676,6 +686,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			sb := room.saveBonus(it, ab)
 			if ab == "dex" && (t.Cover == 2 || t.Cover == 5) {
 				sb += t.Cover
+				addNote(map[int]string{2: "半身掩护", 5: "四分之三掩护"}[t.Cover] + " 敏捷豁免 +" + strconv.Itoa(t.Cover))
 			}
 			if ab == "dex" && conds["slowspell"] { // 缓慢术：敏捷豁免 −2
 				sb -= 2

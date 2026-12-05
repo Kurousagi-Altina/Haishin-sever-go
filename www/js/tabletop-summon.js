@@ -144,12 +144,12 @@ var CANNON_KINDS = {
     ballista: { name: '力场弩炮', icon: '🎯', brief: function(lv) { return '120 尺法术攻击，' + (lv >= 9 ? '3d8' : '2d8') + ' 力场，推离 5 尺'; },
         entry: { name: '力场弩炮', text: '主控的附赠动作。从炮台对 120 尺内一个生物或物体进行一次远程法术攻击，射程 120 尺，命中【法术攻击】，命中后目标受到 ' + CANNON_DMG + ' 点力场伤害；目标是生物时被推离炮台至多 5 尺。' } },
     protector: { name: '护卫', icon: '🛡', brief: function(lv) { return '10 尺内选定生物 ' + (lv >= 9 ? '2d8' : '1d8') + '+智力 临时生命'; },
-        entry: { name: '护卫', text: '主控的附赠动作。炮台和它 10 尺内任意数量主控选择的生物获得临时生命值：【奇械师9级：2d8｜1d8】+【智力≥1】（已有的临时生命值取较高者，不叠加）。' } }
+        entry: { name: '护卫', text: '主控的附赠动作。炮台和它周围 10 尺内任意数量主控选择的生物获得 【奇械师9级：2d8｜1d8】+【智力≥1】 点临时生命值（已有临时生命值时取较高者，不叠加）。' } }
 };
-function cannonMake(kind) {
-    var k = CANNON_KINDS[kind];
-    return Object.assign(JSON.parse(JSON.stringify(CANNON_COMMON)), { name: '魔能炮台·' + k.name, cannonKind: kind, abilities: tplAbilities(),
-        sections: [{ title: '激活（主控在 60 尺内用附赠动作，可顺带让炮台移动 15 尺）', entries: [k.entry,
+// 一门炮台、三种模式：每次激活（主控的附赠动作）选喷火器 / 力场弩炮 / 护卫之一
+function cannonMake() {
+    return Object.assign(JSON.parse(JSON.stringify(CANNON_COMMON)), { name: '魔能炮台', cannon: true, abilities: tplAbilities(),
+        sections: [{ title: '激活（主控在 60 尺内用附赠动作，三种模式选一种；可顺带让炮台移动 15 尺）', entries: [CANNON_KINDS.flame.entry, CANNON_KINDS.ballista.entry, CANNON_KINDS.protector.entry,
             { name: '引爆（奇械师 9 级起）', text: '炮台受到伤害时，主控（60 尺内）可以用反应让它引爆：炮台摧毁，20 尺半径内每个生物进行一次敏捷豁免，DC【法术DC】，失败受到 3d10 点力场伤害，成功减半。' }] }] });
 }
 
@@ -176,9 +176,7 @@ function homunculusMake(m, L) {
 
 // make(m, L)：m = 主控角色卡，L = 法术环阶（askLevel 的模板）
 var SUMMON_TEMPLATES = {
-    cannon_flame: { label: '魔能炮台·喷火器（奇械师·魔炮师）', make: function() { return cannonMake('flame'); } },
-    cannon_ballista: { label: '魔能炮台·力场弩炮（奇械师·魔炮师）', make: function() { return cannonMake('ballista'); } },
-    cannon_protector: { label: '魔能炮台·护卫（奇械师·魔炮师）', make: function() { return cannonMake('protector'); } },
+    cannon: { label: '魔能炮台（奇械师·魔炮师：喷火器 / 力场弩炮 / 护卫）', make: function() { return cannonMake(); } },
     homunculus: { label: '人工生命仆从（奇械师，按法术环阶）', askLevel: true, make: function(m, L) { return homunculusMake(m, L); } },
     blank: { label: '空白随从（自己填）', make: function() {
         return { name: '随从', meta: '召唤物', ac: '10', hpRule: '10', speed: '30 尺', abilities: tplAbilities(),
@@ -187,6 +185,13 @@ var SUMMON_TEMPLATES = {
             ] }] };
     } }
 };
+
+// 这张角色卡的魔能炮台（随从卡），当前场景里有棋子的优先
+function cannonsOf(m) {
+    var list = Object.keys(sheets).map(function(id) { return sheets[id]; }).filter(function(x) { return x.kind === 'summon' && x.master === m.id && (x.cannon || /魔能炮台|eldritch\s*cannon/i.test(x.name || '')); });
+    var onMap = function(x) { return sortedItems().some(function(t) { return t.kind === 'token' && t.sheet === x.id; }); };
+    return list.sort(function(a, b) { return onMap(b) - onMap(a); });
+}
 
 // 选法术环阶（人工生命仆从）：仪式（2 环，不扣法术位）或用某一环的法术位；返回 Promise<{ L, slot }>
 function askSummonLevel(m, title) {
@@ -228,7 +233,7 @@ function applySummonTemplate(raw, key, L) {
     var hm = summonHpMax(Object.assign({}, raw, { hpRule: t.hpRule })) || parseInt(t.hpRule, 10) || 10;
     var patch = { id: raw.id, meta: t.meta, ac: t.ac, hpRule: t.hpRule, speed: t.speed, abilities: t.abilities, props: t.props || null,
         sections: t.sections, features: (t.features || []).concat(keep), attacks: null, casting: null, skills: raw.skills || null,
-        slotLv: t.slotLv || null, cannonKind: t.cannonKind || null, hp: { max: hm, cur: Math.min(hm, num(raw.hp && raw.hp.cur, hm)), temp: raw.hp && raw.hp.temp || 0 } };
+        slotLv: t.slotLv || null, cannon: t.cannon || null, hp: { max: hm, cur: Math.min(hm, num(raw.hp && raw.hp.cur, hm)), temp: raw.hp && raw.hp.temp || 0 } };
     if (!raw.size && t.size) patch.size = t.size;
     op({ op: 'sheet', sheet: patch }).then(function(ok) {
         if (!ok) return;
