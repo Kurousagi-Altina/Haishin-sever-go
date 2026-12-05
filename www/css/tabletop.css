@@ -321,6 +321,13 @@ details.feature summary { cursor: pointer; font-size: 13px; }
 .asset-card .asset-badge.cur { background: rgba(129,199,132,0.92); }
 .ask-text { color: #ddd; line-height: 1.6; margin: 4px 0 12px; white-space: pre-wrap; word-break: break-word; }
 .ask-input { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+.surge-box { width: min(620px, calc(100vw - 32px)); }
+.surge-list { max-height: min(60vh, 520px); overflow-y: auto; margin-bottom: 8px; }
+.surge-row { display: flex; gap: 10px; padding: 5px 2px; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 13px; line-height: 1.5; }
+.surge-row > b { flex: none; width: 52px; color: #ce93d8; }
+.wpn-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.wpn-row > span { width: 64px; flex: none; font-size: 12px; opacity: .8; }
+.wpn-row > input { flex: 1; min-width: 0; }
 textarea.ask-input { resize: vertical; min-height: 80px; }
 .ask-choices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .ask-choices .tt-btn { text-align: left; }

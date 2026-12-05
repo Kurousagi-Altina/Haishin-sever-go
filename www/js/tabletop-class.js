@@ -616,6 +616,28 @@ function starryStatus(sh, form) {
 var RE_DIVINER = /预言师|预言学派|diviner|school\s*of\s*divination|预兆|portent/i, RE_AREC = /奥术回想|arcane\s*recovery/i, RE_EYE = /天眼通|third\s*eye/i, RE_SIG = /招牌法术|signature\s*spells/i;
 function wizLv(sh) { return clsLv(sh, '法师'); }
 function isDiviner(sh) { return hasSub(sh, RE_DIVINER); }
+// 有预兆：法师 3 级以上的预言师（职业等级读不出来时，卡上有「预兆」条目也算）。掷 / 记 / 用预兆是手动工具，不看职业自动化开关
+function hasPortent(sh) { var wl = wizLv(sh); return !!sh && (wl >= 3 || (!wl && sheetHasEntry(sh, /预兆|portent/i))) && (isDiviner(sh) || sheetHasEntry(sh, /预兆|portent/i)); }
+function portentCount(sh) { return wizLv(sh) >= 14 ? 3 : 2; }
+function portentBtns(it, sh) {
+    var pv = (it.portent || []).map(function(v) { return num(v, 0); }), b = [];
+    b.push('<span class="tt-hint" title="预兆：长休后掷 ' + portentCount(sh) + ' 枚 d20 记下来；每回合可以用一个替换你或看得见的生物的 d20 检定（服务器掷的豁免 / 攻击在记录里点「预兆 N」）">🔮 预兆' + (pv.length ? '' : '：还没掷') + '</span>');
+    pv.forEach(function(v, i) { b.push(cxBtn('cx-wz-use-' + i, '用 ' + v, '把这个预兆用在一次自己掷的检定上（从预兆里去掉，并在记录里写一句）')); });
+    b.push(cxBtn('cx-wz-portent', pv.length ? '重掷预兆' : '🎲 掷预兆', '预兆（长休后）：掷 ' + portentCount(sh) + ' 枚 d20 记在棋子上，由服务器掷，记录里所有人可见'));
+    b.push(cxBtn('cx-wz-ptedit', '✏ 手动记', '用实体骰掷的、或要改数值：手动填写预兆骰（空格分开，如 17 4）'));
+    return b;
+}
+// 手动填写预兆骰（1–20，空格 / 逗号分开；清空 = 没有预兆）
+function portentManual(it, sh) {
+    ttAsk({ title: '🔮 手动记录预兆', text: '填写预兆骰的点数（1–20），空格或逗号分开。清空表示没有预兆。', input: { value: (it.portent || []).join(' '), placeholder: '如 17 4', maxlength: 40 } }).then(function(v) {
+        if (v == null) return;
+        var vals = String(v).split(/[\s,，、]+/).filter(Boolean).map(function(x) { return parseInt(x, 10); });
+        if (vals.some(function(x) { return !(x >= 1 && x <= 20); })) { notice('预兆骰只能是 1–20 的整数', true); return; }
+        if (vals.length > portentCount(sh)) { notice('最多 ' + portentCount(sh) + ' 枚预兆骰', true); return; }
+        patchItems([{ id: it.id, portent: vals.length ? vals : null }]);
+        op({ op: 'chat', text: '🔮 ' + (it.label || '') + (vals.length ? ' 手动记录预兆：' + vals.join('、') : ' 清空了预兆') });
+    });
+}
 
 // ===== 奇械师（艾伯伦：奇械锻炉）+ 魔炮师 =====
 var RE_ARTILLERIST = /魔炮师|artillerist|魔能炮台|eldritch\s*cannon/i, RE_FLASH = /灵光一闪|flash\s*of\s*genius/i;
@@ -679,13 +701,8 @@ function casterPanelBtns(it, sh) {
     // 法师
     var wl = wizLv(sh);
     if (WZ && wl >= 1 && sheetHasEntry(sh, RE_AREC)) b.push(cxBtn('cx-wz-recover', '📖 奥术回想（' + cxLeft(it, RE_AREC, '奥术回想', 1) + '）', '奥术回想（短休时，每长休一次）：恢复总环阶不超过 ' + Math.ceil(wl / 2) + ' 的法术位（不能恢复六环或更高）。点了按从高到低自动恢复，可以在角色卡上调整'));
+    if (hasPortent(sh)) b = b.concat(portentBtns(it, sh)); // 预兆：不看职业自动化开关
     if (WZ && wl >= 3 && isDiviner(sh)) {
-        var pv = (it.portent || []).map(function(v) { return num(v, 0); });
-        if (pv.length) {
-            b.push('<span class="tt-hint" title="预兆：每回合可以用一个替换你或看得见的生物的 d20 检定（服务器掷的豁免 / 攻击在记录里点「预兆 N」）">🔮 预兆</span>');
-            pv.forEach(function(v, i) { b.push(cxBtn('cx-wz-use-' + i, '用 ' + v, '把这个预兆用在一次自己掷的检定上（从预兆里去掉，并在记录里写一句）')); });
-        }
-        b.push(cxBtn('cx-wz-portent', pv.length ? '重掷预兆' : '🔮 掷预兆', '预兆（长休后）：掷 ' + (wl >= 14 ? 3 : 2) + ' 枚 d20 记下来，由服务器掷'));
         if (wl >= 10 && hasStatus(it, 'thirdeye')) b.push(cxBtn('cx-end-thirdeye', '结束天眼通', '结束天眼通'));
         if (wl >= 10 && !hasStatus(it, 'thirdeye')) b.push(cxBtn('cx-wz-eye', '天眼通（' + cxLeft(it, RE_EYE, '天眼通', 1) + '）', '天眼通（附赠动作，直到休息）：120 尺黑暗视觉 / 读懂任何语言 / 看见隐形，三选一'));
     }
@@ -828,7 +845,12 @@ function casterSelAct(act0, it, sh) {
         notice(got.length ? '奥术回想：恢复了 ' + got.join('、') + '（可以在角色卡上调整）' : '没有可以恢复的法术位（用掉的都高于预算）', !got.length, 5000);
         break;
     case 'cx-wz-portent':
-        op({ op: 'fight.portent', ids: [it.id] });
+        if ((it.portent || []).length) {
+            ttAsk({ title: '🔮 重掷预兆', text: '现有预兆 ' + it.portent.join('、') + ' 会被换掉（通常长休后才重掷）。继续？', ok: '重掷' }).then(function(ok) { if (ok) op({ op: 'fight.portent', ids: [it.id] }); });
+        } else op({ op: 'fight.portent', ids: [it.id] });
+        break;
+    case 'cx-wz-ptedit':
+        portentManual(it, sh);
         break;
     case 'cx-wz-eye':
         if (!cxSpend(it, RE_EYE, '天眼通', 1)) break;
@@ -1088,6 +1110,19 @@ function gwfApply(a) {
 }
 
 // ===== 角色卡：子职 =====
+// 角色卡上的职业工具：预兆骰（掷 / 记 / 用，存在棋子上）、狂野魔法浪涌表（查看 / 掷）
+function classToolsHtml(sh, edit) {
+    var raw = sheets[sh.id] || sh, h = '';
+    if (raw.kind !== 'pc') return '';
+    var tok = (sheetView.tokenId && scene.items[sheetView.tokenId]) || x2Tok(raw);
+    if (hasPortent(raw)) {
+        h += '<div class="lobby-row" style="gap:6px;flex-wrap:wrap;">' + (tok ? portentBtns(tok, raw).join('') :
+            '<span class="tt-hint">🔮 预兆：' + (edit ? '先把角色放到地图上，再在这里掷 / 记预兆骰（预兆骰记在棋子上）' : '在地图棋子上') + '</span>') + '</div>';
+    }
+    if (isWildMagic(raw) && sorLv(raw)) h += '<div class="lobby-row" style="gap:6px;flex-wrap:wrap;">' + surgeBtns(tok, raw, edit).join('') + '</div>';
+    return h;
+}
+
 function classHeadHtml(sh, edit) {
     var raw = sheets[sh.id] || sh;
     if (raw.kind !== 'pc' || !edit) return '';
