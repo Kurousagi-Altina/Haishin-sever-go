@@ -344,3 +344,48 @@ function wsLogClick(d, ent, c, csh, tgt, el) {
     }
     return false;
 }
+
+// ===== 免费施法：有免费次数时优先用（星图·光导箭、游侠宿敌·猎人印记、精类之触·迷踪步、影触·隐形术）=====
+// 角色卡施法时自动不扣法术位、结算时扣免费次数；想升环就在行动框里勾「消耗法术位」，这次就不扣免费次数
+var FREE_CASTS = [
+    { spell: /光导箭|guiding\s*bolt/i, label: '星图', re: /免费光导箭|星图/i, name: '免费光导箭',
+        ok: function(sh) { return druidLv(sh) >= 3 && isStars(sh); }, max: function(sh) { return Math.max(1, abilMod(sh, 'wis')); } },
+    { spell: /猎人印记|hunter'?s\s*mark/i, label: '宿敌', re: /宿敌|favored\s*enemy/i, name: '宿敌',
+        ok: function(sh) { return clsLv(sh, '游侠') >= 1 && sheetHasEntry(sh, /宿敌|favored\s*enemy/i); },
+        max: function(sh) { var lv = Math.min(20, clsLv(sh, '游侠')); return lv >= 17 ? 6 : lv >= 13 ? 5 : lv >= 9 ? 4 : lv >= 5 ? 3 : 2; } },
+    { spell: /迷踪步|misty\s*step/i, label: '精类之触', re: /精类之触|fey\s*touched/i, name: '精类之触·迷踪步',
+        ok: function(sh) { return sheetHasEntry(sh, /精类之触|fey\s*touched/i); }, max: function() { return 1; } },
+    { spell: /^隐形术$|^invisibility$/i, label: '影触', re: /影触|shadow\s*touched/i, name: '影触·隐形术',
+        ok: function(sh) { return sheetHasEntry(sh, /影触|shadow\s*touched/i); }, max: function() { return 1; } }
+];
+function freeCastFor(sh, name) {
+    for (var i = 0; i < FREE_CASTS.length; i++) if (FREE_CASTS[i].spell.test(String(name || '').trim()) && FREE_CASTS[i].ok(sh)) return i;
+    return -1;
+}
+function wsFreeCast(a, sh, sp, caster) {
+    if (!a || !caster || !sh || !(a.spellLevel > 0) || (sp && sp.gear != null)) return;
+    var pre = actPreset && actPreset.noSlot && actPreset.at && Date.now() - actPreset.at < 180000; // 已经从职业按钮扣过免费次数
+    if (pre) return;
+    var i = freeCastFor(sh, sp && sp.name || a.name);
+    if (i < 0) return;
+    var d = FREE_CASTS[i], mx = d.max(sh);
+    if (!cxHas(caster, d.re, d.name, mx)) return; // 用完了：照常扣法术位
+    applySlotLevel(a, a.spellLevel);
+    a.useSlot = false;
+    a.freeUse = { i: i, tok: caster.id, sheet: sh.id };
+    a.scaleNote = ['「' + d.label + '」免费施放（剩 ' + cxLeft(caster, d.re, d.name, mx) + '），不扣法术位；想升环就勾「消耗法术位」（这次不扣免费次数）', a.scaleNote].filter(Boolean).join(' · ');
+}
+// 结算时扣免费次数（consumeSlot 调用）
+function wsFreeSpend(a) {
+    var f = a && a.freeUse;
+    if (!f || a.useSlot) return;
+    var d = FREE_CASTS[f.i], tok = scene.items[f.tok], sh = sheets[f.sheet];
+    if (!d || !tok || !sh || !canEdit(tok)) return;
+    var left = num(String(cxLeft(tok, d.re, d.name, d.max(sh))).split('/')[0], 1) - 1;
+    if (cxSpend(tok, d.re, d.name, d.max(sh))) notice('「' + d.label + '」免费施放：用掉 1 次（剩 ' + Math.max(0, left) + '）', false, 4000);
+}
+// 施法行动框打开前的统一处理：装备上的法术（扣充能）、免费次数
+function spellPost(a, sh, sp, caster) {
+    if (typeof gearSpell === 'function') gearSpell(a, sh, sp);
+    wsFreeCast(a, sh, sp, caster);
+}

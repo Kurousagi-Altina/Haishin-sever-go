@@ -1379,6 +1379,7 @@ function drawToken(it) {
     if (it.rot) ctx.rotate(it.rot * Math.PI / 180);
     if (it.flipX) ctx.scale(-1, 1);
     var r = Math.min(w, h) / 2;
+    if (hasStatus(it, 'wildshape')) drawShapeGlow(r); // 德鲁伊荒野变形：发光（变形结束才消失）
     if (it.circle || !img) {
         ctx.save();
         ctx.beginPath();
@@ -1448,6 +1449,31 @@ function drawToken(it) {
         ctx.strokeRect(x, y, w, h);
         ctx.restore();
     }
+}
+
+// 荒野变形的光晕：绿色柔光一呼一吸，只要还有「荒野变形」状态就一直画（状态去掉才没有）
+var shapeGlowTimer = null;
+function drawShapeGlow(r) {
+    var t = Date.now() / 1000, k = 0.55 + 0.45 * Math.sin(t * 2.4);
+    var outer = r * (1.45 + 0.12 * k);
+    var gr = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, outer);
+    gr.addColorStop(0, 'rgba(129,199,132,' + (0.55 + 0.25 * k).toFixed(3) + ')');
+    gr.addColorStop(0.55, 'rgba(165,214,167,' + (0.28 + 0.2 * k).toFixed(3) + ')');
+    gr.addColorStop(1, 'rgba(165,214,167,0)');
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, outer, 0, Math.PI * 2);
+    ctx.fillStyle = gr;
+    ctx.fill();
+    for (var i = 0; i < 6; i++) { // 飘动的光点
+        var ang = t * 0.9 + i * Math.PI / 3, rr = r * (1.05 + 0.25 * Math.sin(t * 1.7 + i));
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * rr, Math.sin(ang) * rr, Math.max(1.2 / view.s, r * 0.05), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(220,255,220,' + (0.5 + 0.4 * Math.sin(t * 3 + i)).toFixed(3) + ')';
+        ctx.fill();
+    }
+    ctx.restore();
+    if (!shapeGlowTimer) shapeGlowTimer = setTimeout(function() { shapeGlowTimer = null; requestRender(); }, 60); // 继续动
 }
 
 // 屏幕尺寸固定的文字标签；below=true 时画在点的下方

@@ -325,6 +325,16 @@ details.feature summary { cursor: pointer; font-size: 13px; }
 .surge-list { max-height: min(60vh, 520px); overflow-y: auto; margin-bottom: 8px; }
 .surge-row { display: flex; gap: 10px; padding: 5px 2px; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 13px; line-height: 1.5; }
 .surge-row > b { flex: none; width: 52px; color: #ce93d8; }
+.gear-wrap { overflow-x: auto; margin: 4px 0 6px; border: 1px solid rgba(255,255,255,.12); border-radius: 6px; }
+.gear-tbl { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.gear-tbl th { position: sticky; top: 0; background: #2a2d34; font-weight: normal; opacity: .85; padding: 3px 4px; border-bottom: 1px solid rgba(255,255,255,.15); text-align: left; cursor: help; }
+.gear-tbl td { padding: 1px 2px; border-bottom: 1px solid rgba(255,255,255,.06); border-right: 1px solid rgba(255,255,255,.06); }
+.gear-tbl td.gear-no { opacity: .6; text-align: center; padding: 0 4px; }
+.gear-tbl td.gear-ops { white-space: nowrap; }
+.gear-cell { width: 100%; box-sizing: border-box; background: transparent; border: 1px solid transparent; color: inherit; font: inherit; padding: 3px 4px; border-radius: 3px; }
+.gear-cell:hover { border-color: rgba(255,255,255,.2); }
+.gear-cell:focus { outline: none; border-color: #64b5f6; background: rgba(100,181,246,.12); }
+select.gear-cell option { background: #2a2d34; }
 .wpn-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .wpn-row > span { width: 64px; flex: none; font-size: 12px; opacity: .8; }
 .wpn-row > input { flex: 1; min-width: 0; }
