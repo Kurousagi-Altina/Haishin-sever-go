@@ -192,9 +192,26 @@ func (room *TTRoom) tokenSheet(it map[string]interface{}) map[string]interface{}
 	return nil
 }
 
+// abilSheet: 属性检定 / 豁免读哪张卡——魔能炮台（随从卡 cannon / abilFollow，或名字含「魔能炮台」）用主控的（和客户端 abilSheet 一致）
+func (room *TTRoom) abilSheet(sh map[string]interface{}) map[string]interface{} {
+	if sh == nil || sh["kind"] != "summon" {
+		return sh
+	}
+	name, _ := sh["name"].(string)
+	if !ttBool(sh["abilFollow"]) && !ttBool(sh["cannon"]) && !strings.Contains(name, "魔能炮台") {
+		return sh
+	}
+	if mid, _ := sh["master"].(string); mid != "" {
+		if m := room.Sheets[mid]; m != nil {
+			return m
+		}
+	}
+	return sh
+}
+
 // saveBonus: the linked sheet's saving throw for the ability (else its modifier).
 func (room *TTRoom) saveBonus(it map[string]interface{}, ability string) int {
-	sh := room.tokenSheet(it)
+	sh := room.abilSheet(room.tokenSheet(it))
 	if sh == nil {
 		return 0
 	}
@@ -524,6 +541,10 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			ptypes = append(ptypes, p.Type)
 		}
 		res.Targets = append(res.Targets, h)
+		if room.isDeadToken(it) && !(a.Kind == "heal" && ttReviveRe.MatchString(a.Name)) { // 死亡的角色不参与判定（复活类法术除外）
+			h.Note = "已经死亡，不参与判定"
+			continue
+		}
 		conds := ttStatusIDs(it)
 		tr := room.traitsOf(it)
 		addNote := func(s string) {

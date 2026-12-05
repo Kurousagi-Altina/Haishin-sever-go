@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -782,7 +783,7 @@ func (room *TTRoom) companionsOf(sc *TTScene, it map[string]interface{}) []map[s
 			continue
 		}
 		sh := room.tokenSheet(o)
-		if sh == nil || sh["kind"] != "summon" || sh["master"] != mid || sh["initMode"] == "own" {
+		if sh == nil || sh["kind"] != "summon" || sh["master"] != mid || sh["initMode"] == "own" || room.isDeadToken(o) { // 倒下的随从：没有回合效果
 			continue
 		}
 		out = append(out, o)
@@ -808,6 +809,25 @@ func (room *TTRoom) partyToken(it map[string]interface{}) bool {
 	}
 	return false
 }
+
+// isDeadToken: 死亡状态，或不是玩家角色、生命值归零（和客户端 isDeadToken 一致）——不参与任何判定
+func (room *TTRoom) isDeadToken(it map[string]interface{}) bool {
+	if ttStatusIDs(it)["dead"] {
+		return true
+	}
+	if room.isPC(it) {
+		return false
+	}
+	max, _ := ttNum(it["hpMax"])
+	if max <= 0 {
+		return false
+	}
+	hp, ok := ttNum(it["hp"])
+	return ok && hp <= 0
+}
+
+// ttReviveRe: 复活类法术可以对死亡的角色结算
+var ttReviveRe = regexp.MustCompile(`(?i)复活|复生|起死回生|祈愿|revivify|raise\s*dead|resurrection|reincarnat|wish`)
 
 func (room *TTRoom) isPC(it map[string]interface{}) bool {
 	// 随从 / 召唤物（kind summon）倒下就是摧毁，没有死亡豁免

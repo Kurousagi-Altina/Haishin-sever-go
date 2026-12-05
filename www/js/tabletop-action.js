@@ -1050,6 +1050,10 @@ function removeTargetOnce(id) {
 function actionPointerDown(w, e) {
     var m = actionMode, a = m.act;
     var hit = actionHitAt(w);
+    if (hit && isDeadToken(hit) && !m.targets[hit.id] && !reviveAction(a)) { // 死亡的角色不参与判定（复活类法术除外）
+        if (!a.area.shape || m.locked) { notice('「' + (hit.label || '') + '」已经死亡，不能作为目标（复活类法术除外）', true); return; }
+        hit = null;
+    }
     if (isPathShape(a.area)) {
         if (m.locked && hit) { // 已放好：点生物切换是否包含
             if (m.targets[hit.id]) delete m.targets[hit.id]; else m.targets[hit.id] = true;

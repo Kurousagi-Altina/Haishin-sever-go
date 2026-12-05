@@ -884,7 +884,7 @@ function casterTargetBtns(e, t, r) {
     // 导引打击：失手（不是天然 1），出手的是战争牧师自己或 30 尺内的生物；征服之誓的神助打击只能给自己用
     if (r.kind === 'attack' && t.hit === 'miss' && c) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
-        if (!osh || !mineTok(o) || !cdHas(o, osh) || cxRefUsed(e.id + ':' + t.id + ':gs')) return;
+        if (!osh || !mineTok(o) || isDeadToken(o) || !cdHas(o, osh) || cxRefUsed(e.id + ':' + t.id + ':gs')) return;
         var war = clsOn('hcCleric') && clericLv(osh) >= 3 && isWarDomain(osh), conq = clsOn('hcPaladin') && palLv(osh) >= 3 && isConquest(osh) && o.id === c.id;
         if (!war && !conq) return;
         if (conq && !war) { h += btn('ccguide', '神助打击 +10', '征服之誓·神助打击（1 次引导神力）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':gs') + '"'); return; }
@@ -896,7 +896,7 @@ function casterTargetBtns(e, t, r) {
     var roll = r.kind === 'save' ? t.save : r.kind === 'attack' ? t.attack : null;
     if (clsOn('hcWizard') && roll && tok && !cxRefUsed(e.id + ':' + t.id + ':pt')) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
-        if (!osh || !mineTok(o) || !(o.portent || []).length || wizLv(osh) < 3 || !isDiviner(osh) || onceBtnUsed(o, 'ptKey')) return;
+        if (!osh || !mineTok(o) || isDeadToken(o) || !(o.portent || []).length || wizLv(osh) < 3 || !isDiviner(osh) || onceBtnUsed(o, 'ptKey')) return;
         (o.portent || []).forEach(function(v, i) {
             h += btn('ccportent', '预兆 ' + num(v, 0), '预兆（每回合一次）：用 ' + num(v, 0) + ' 替换这次' + (r.kind === 'save' ? '豁免' : '攻击') + '的 d20，由服务器重新判定（成功 / 命中变化时自动重新结算）', ' data-by="' + escapeHtml(o.id) + '" data-pi="' + i + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':pt') + '"');
         });
@@ -1004,7 +1004,7 @@ function fortifiedCover(att, tgt) {
     var found = sortedItems().some(function(o) {
         var sh = o.kind === 'token' && o.sheet && sheets[o.sheet], m = sh && sh.kind === 'summon' && masterSheet(sh);
         return !!m && /魔能炮台|eldritch\s*cannon/i.test(sh.name || '') && artLv(m) >= 15 && tokenSide(o) === tokenSide(tgt) && tokenSide(att) !== tokenSide(tgt) &&
-            !hasStatus(o, 'dead') && creatureDist(o, tgt) <= 10;
+            !isDeadToken(o) && creatureDist(o, tgt) <= 10;
     });
     return found ? '要塞阵地：魔能炮台 10 尺内，半身掩护' : '';
 }
@@ -1022,7 +1022,7 @@ function saveModeRowHtml(it) {
         (hints.length ? '<span class="tt-hint">' + hints.join('；') + '</span>' : '') + '</div>';
 }
 function saveBonusOf(tok, ab) {
-    var sh = tok && tok.sheet && sheets[tok.sheet];
+    var sh = abilSheet(tok && tok.sheet && sheets[tok.sheet]); // 魔能炮台：用主控的
     var a = sh && (sh.abilities || []).filter(function(x) { return x.key === ab || x.name === ABILITY_NAMES[ab]; })[0];
     return a ? normBonus(a.save || a.mod) || '+0' : '+0';
 }

@@ -372,7 +372,7 @@ function coverInfo(att, tgt) {
     var by = '';
     if (level >= 0 && level < 2) {
         sortedItems().some(function(t) {
-            if (t.kind !== 'token' || t.id === att.id || t.id === tgt.id || (t.hidden && !me.gm) || !isCreature(t) || !visibleToMe(t)) return false;
+            if (t.kind !== 'token' || t.id === att.id || t.id === tgt.id || (t.hidden && !me.gm) || !isCreature(t) || isDeadToken(t) || !visibleToMe(t)) return false; // 尸体不提供掩护
             var c = tokenCenter(t);
             if (distToSeg(c.x, c.y, a.x, a.y, b.x, b.y) < hitPx(t)) { by = t.label || '其他生物'; return true; }
             return false;
@@ -1096,7 +1096,7 @@ function sideName(s) { var o = SIDE_OPTS.filter(function(x) { return x[0] === s;
 
 // ===== 属性面板「检定」：属性检定 / 豁免 / 技能一键掷（怪物卡、角色卡都行；弹出普通 / 优势 / 劣势确认框，Shift 直接掷）=====
 function quickCheckRowHtml(it, row) {
-    var sh = it.sheet && sheets[it.sheet];
+    var sh = abilSheet(it.sheet && sheets[it.sheet]); // 魔能炮台：属性检定 / 豁免用主控的
     if (!sh || !canEdit(it) || !(sh.abilities || []).length || isCoc()) return '';
     var o = '<option value="">选择…</option><optgroup label="豁免">' + sh.abilities.map(function(a, i) {
         return '<option value="s' + i + '">' + escapeHtml((a.name || ABILITY_NAMES[a.key] || a.key) + '豁免 ' + (normBonus(a.save || a.mod) || '+0')) + '</option>';
@@ -1108,7 +1108,7 @@ function quickCheckRowHtml(it, row) {
     return row('检定', '<select class="tt-select" data-qcheck style="flex:1;min-width:0;" title="选一项就弹出掷骰框（普通 / 优势 / 劣势、调整值、暗骰）">' + o + '</select>');
 }
 function quickCheckRoll(it, v) {
-    var sh = it && it.sheet && sheets[it.sheet];
+    var sh = abilSheet(it && it.sheet && sheets[it.sheet]);
     if (!sh || !v) return;
     var i = parseInt(v.slice(1), 10), req = null;
     if (v[0] === 's' && sh.abilities[i]) { var a = sh.abilities[i]; req = { label: (a.name || ABILITY_NAMES[a.key]) + '豁免', bonus: a.save || a.mod || '+0' }; }

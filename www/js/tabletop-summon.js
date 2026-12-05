@@ -9,6 +9,9 @@
 // 依赖 tabletop.js / tabletop-sheets.js / tabletop-action.js / tabletop-fight.js 的全局状态与函数
 
 function isSummonSheet(sh) { return !!sh && sh.kind === 'summon'; }
+// 属性检定 / 豁免跟随主控的随从（魔能炮台：卡上 cannon / abilFollow，或名字含「魔能炮台」的旧卡）
+function abilFollows(sh) { return isSummonSheet(sh) && !!(sh.abilFollow || sh.cannon || /魔能炮台|eldritch\s*cannon/i.test(sh.name || '')) && !!masterSheet(sh); }
+function abilSheet(sh) { return sh && abilFollows(sh) ? masterSheet(sh) : sh; }
 function masterSheet(sh) { return sh && sh.master && sh.master !== sh.id && sheets[sh.master] || null; }
 
 // 主控的某个数值：{ v, s }（s = 写成带正负号的加值）
@@ -57,6 +60,7 @@ function viewSheet(sh) {
     (c.props || []).forEach(function(p) { p.value = f(p.value); });
     (c.attacks || []).forEach(function(a) { a.atk = f(a.atk); a.damage = f(a.damage); a.props = f(a.props); });
     c.ac = f(c.ac);
+    if (abilFollows(sh)) c.abilities = JSON.parse(JSON.stringify(masterSheet(sh).abilities || [])); // 魔能炮台：属性跟随主控
     var hm = summonHpMax(sh);
     if (hm > 0) { c.hp = c.hp || {}; c.hp.max = hm; if (c.hp.cur == null || num(c.hp.cur, hm) > hm) c.hp.cur = hm; }
     return c;
@@ -135,7 +139,7 @@ function setSummonMaster(id, mid) {
 var CANNON_COMMON = {
     meta: '小型或微型 魔法物品 · 奇械师（魔炮师）', ac: '18', hpRule: '【奇械师等级×5】', speed: '15 尺（有腿时，可攀爬）',
     props: [{ label: '伤害免疫', value: '毒素、心灵' }, { label: '状态免疫', value: '所有状态' },
-        { label: '说明', value: '属性检定和豁免都按 10（+0）。被修复术修理时恢复 2d6 生命值。生命值降到 0 或 1 小时后消失；主控可以用魔法动作提前解散。15 级起可以同时有两门。' }]
+        { label: '说明', value: '属性检定和豁免用主控的属性和豁免加值。被修复术修理时恢复 2d6 生命值。生命值降到 0 或 1 小时后消失；主控可以用魔法动作提前解散。15 级起可以同时有两门。' }]
 };
 var CANNON_DMG = '【奇械师9级：3d8｜2d8】';
 var CANNON_KINDS = {
