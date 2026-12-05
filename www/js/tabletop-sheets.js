@@ -113,6 +113,9 @@ function onSheetPaneClick(e) {
     case 'bkpick': pickBook(b.dataset.src); break;
     case 'bkrun': runBookImport(); break;
     case 'bkstop': bookImp.stop = true; break;
+    case 'bkretry': runBookImport(true); break;
+    case 'dndget': dndResLoad('start'); break;
+    case 'dndstop': dndResLoad('stop'); break;
     case 'bklist': if (!bookImp.running) { bookImp.src = ''; renderSheets(); } break;
     case 'spell':
         var own = sh && (sh.spells || []).filter(function(x) { return x.name === b.dataset.name && x.text; })[0];
@@ -948,6 +951,43 @@ function deployMonster(key, btn) {
 // 房间里已有同一只（sheet.source = 'bestiary/<key>'）的跳过。
 var bookImp = { books: null, loading: false, more: false, filter: '', src: '', list: null, running: false, stop: false, done: 0, total: 0, made: 0, skipped: 0, failed: [], cur: '' };
 
+// ===== 服务器上的 DnD 资源文件夹（管理员）：大小、一次全部下载（backend/dnd_mirror.go） =====
+var dndRes = { st: null, loading: false, timer: null };
+function dndResHtml() {
+    if (!currentUser || currentUser.role !== 'admin') return '';
+    var s = dndRes.st, h = '<div class="side-section" id="dndRes"><h5>📦 服务器资源 <span class="tt-hint">（只有管理员看得到）</span></h5>';
+    if (!s) { if (!dndRes.loading) dndResLoad(); return h + '<div class="tt-hint">读取中…</div></div>'; }
+    var sz = s.sizes || {}, row = function(k, label) {
+        var x = sz[k] || {};
+        return '<div class="tt-hint">' + label + '：' + formatSize(x.bytes || 0) + '（' + (x.files || 0) + ' 个文件）</div>';
+    };
+    h += '<div class="tt-hint" style="margin-bottom:4px;">跑团用到的 DnD 资源都存在服务器的 <code>' + escapeHtml(String(s.dir || 'dnd').split(/[\\/]/).pop()) + '/</code> 文件夹里，用过一次就留下，原站打不开也照样能用。</div>' +
+        row('rules', '规则库 rules/') + row('5etools', '怪物数据、头像、立绘 5etools/') + row('bqs', '不全书页面 bqs/') +
+        (s.disk ? '<div class="tt-hint">服务器磁盘剩余 ' + formatSize(s.disk.free || 0) + ' / ' + formatSize(s.disk.total || 0) + '</div>' : '');
+    if (s.running) {
+        h += '<div class="bk-progress" style="margin-top:6px;"><div class="bar" style="width:' + Math.round((s.done || 0) / Math.max(1, s.total || 0) * 100) + '%"></div></div>' +
+            '<div class="tt-hint">' + escapeHtml(s.phase || '') + ' ' + (s.done || 0) + ' / ' + (s.total || 0) + (s.tokens ? '（头像 ' + s.tokens + ' 个、立绘 ' + s.arts + ' 张）' : '') + ' · 新下载 ' + (s.got || 0) + '（' + formatSize(s.bytes || 0) + '）· 已有 ' + (s.have || 0) + (s.fail ? ' · 失败 ' + s.fail : '') + '</div>' +
+            '<button class="tt-btn small danger" data-act="dndstop">停止</button>';
+    } else {
+        if (s.finished && s.started && String(s.finished) > String(s.started))
+            h += '<div class="tt-hint" style="margin-top:6px;">上次：' + escapeHtml(s.phase || '') + (s.err ? '（' + escapeHtml(s.err) + '）' : '') + ' · 新下载 ' + (s.got || 0) + '（' + formatSize(s.bytes || 0) + '）· 已有 ' + (s.have || 0) + (s.fail ? ' · 失败 ' + s.fail + '：' + escapeHtml((s.failed || []).slice(0, 5).join('、')) : '') + '</div>';
+        h += '<button class="tt-btn small" data-act="dndget" style="margin-top:6px;" title="把 5etools 镜像里所有书的怪物数据、棋子头像、立绘下载到服务器：先下数据和头像，再下立绘；全部约 1 GB 多（头像就占大半）；已经有的跳过，随时可以停，下次接着下">⬇ 怪物资源全部下载到服务器</button>' +
+            '<div class="tt-hint">顺序：怪物数据 → 头像 → 立绘。立绘比较大，中途停下也不影响已经下好的。</div>';
+    }
+    return h + '</div>';
+}
+function dndResLoad(action) {
+    if (!currentUser || currentUser.role !== 'admin') return;
+    dndRes.loading = true;
+    clearTimeout(dndRes.timer);
+    (action ? api('/api/tabletop/5e/mirror', 'POST', { action: action }) : api('/api/tabletop/5e/mirror', 'GET')).then(function(d) {
+        dndRes.st = d;
+        var el = $('dndRes');
+        if (el) el.outerHTML = dndResHtml();
+        if (d.running && sheetView.mode === 'books') dndRes.timer = setTimeout(function() { if ($('dndRes')) dndResLoad(); }, 1500);
+    }).catch(apiError).then(function() { dndRes.loading = false; });
+}
+
 function openBooks() {
     sheetView = { mode: 'books', back: sheetView };
     if (!bookImp.books && !bookImp.loading) {
@@ -998,7 +1038,7 @@ function booksHtml() {
         if (bookImp.loading || !bookImp.books) return h + '<div class="tt-hint">正在读取书目…</div>';
         h += '<input class="tt-input" id="bkFilter" placeholder="搜书名，如 破碎方尖碑、凡戴尔、施特拉德、PaBTSO" value="' + escapeHtml(bookImp.filter) + '" style="width:100%;margin-bottom:6px;">';
         if (bookImp.more) h += '<div class="tt-hint">部分书目还在后台加载，怪物数量可能暂时显示不出来；选中后会现读这本书</div>';
-        return h + '<div class="side-section" id="bkList">' + bookListRows() + '</div>';
+        return h + '<div class="side-section" id="bkList">' + bookListRows() + '</div>' + dndResHtml();
     }
     var book = (bookImp.books || []).filter(function(b) { return b.source === bookImp.src; })[0] || { name: bookImp.src, source: bookImp.src };
     h += '<div class="side-section"><h5>' + escapeHtml(book.name) + ' <span class="tt-hint">' + escapeHtml(book.source) + '</span></h5>';
@@ -1010,7 +1050,8 @@ function booksHtml() {
             '<button class="tt-btn small danger" data-act="bkstop">停止</button>';
     } else {
         if (bookImp.total) h += '<div class="tt-hint" style="margin-bottom:6px;">' + (bookImp.stop ? '已停止。' : '导入完成。') + '新建 ' + bookImp.made + ' 张怪物卡' +
-            (bookImp.skipped ? '，跳过已有的 ' + bookImp.skipped + ' 张' : '') + (bookImp.failed.length ? '，失败 ' + bookImp.failed.length + ' 个：' + escapeHtml(bookImp.failed.join('、')) : '') + '</div>';
+            (bookImp.skipped ? '，跳过已有的 ' + bookImp.skipped + ' 张' : '') + (bookImp.failed.length ? '，失败 ' + bookImp.failed.length + ' 个：' + escapeHtml(bookImp.failed.map(function(f) { return f.name + (f.why ? '（' + f.why + '）' : ''); }).join('、')) : '') + '</div>' +
+            (bookImp.failed.length ? '<button class="tt-btn small" data-act="bkretry" style="margin-bottom:6px;">重试失败的 ' + bookImp.failed.length + ' 个</button>' : '');
         h += '<div class="lobby-row" style="gap:6px;"><button class="tt-btn primary" data-act="bkrun"' + (have >= list.length ? ' disabled' : '') + '>导入全部（' + (list.length - have) + ' 个）</button>' +
             '<button class="tt-btn small" data-act="bklist">换一本</button></div>' +
             '<div class="tt-hint">共 ' + list.length + ' 个' + (have ? '，房间里已有 ' + have + ' 个（会跳过）' : '') + '。导入只建怪物卡，不放到地图上；每个要下载头像和立绘，几十个大约要一两分钟。</div>';
@@ -1022,14 +1063,26 @@ function booksHtml() {
     return h;
 }
 
-function runBookImport() {
+// 失败的会在最后自动再试一次（下载超时之类偶发问题）；还失败的列出原因，可以点「重试失败的」
+function runBookImport(retryOnly) {
     if (!me.gm || bookImp.running || !bookImp.list) return;
-    var todo = bookImp.list.filter(function(m) { return !bookHave(m.key); });
+    var again = retryOnly ? bookImp.failed.map(function(f) { return f.key; }) : null;
+    var todo = bookImp.list.filter(function(m) { return !bookHave(m.key) && (!again || again.indexOf(m.key) >= 0); });
+    var retried = {};
     bookImp.running = true; bookImp.stop = false;
-    bookImp.done = 0; bookImp.total = todo.length; bookImp.made = 0; bookImp.failed = [];
-    bookImp.skipped = bookImp.list.length - todo.length;
+    bookImp.done = 0; bookImp.total = todo.length; bookImp.made = retryOnly ? bookImp.made : 0; bookImp.failed = [];
+    bookImp.skipped = retryOnly ? bookImp.skipped : bookImp.list.length - todo.length;
     var src = bookImp.src;
     var next = function(i) {
+        if (i >= todo.length && !bookImp.stop && bookImp.src === src && bookImp.failed.length) { // 失败的再试一次
+            var more = bookImp.list.filter(function(m) { return !retried[m.key] && bookImp.failed.some(function(f) { return f.key === m.key; }); });
+            if (more.length) {
+                more.forEach(function(m) { retried[m.key] = true; });
+                bookImp.failed = bookImp.failed.filter(function(f) { return !retried[f.key]; });
+                bookImp.total += more.length;
+                todo = todo.concat(more);
+            }
+        }
         if (i >= todo.length || bookImp.stop || bookImp.src !== src) {
             bookImp.running = false; bookImp.cur = '';
             renderSheets();
@@ -1050,7 +1103,7 @@ function runBookImport() {
                 if (!sheets[sh.id] || !(sheets[sh.id].abilities || []).length) sheets[sh.id] = sh;
                 bookImp.made++;
             });
-        }).catch(function() { bookImp.failed.push(m.name); }).then(function() {
+        }).catch(function(e) { bookImp.failed.push({ key: m.key, name: m.name, why: String((e && e.message) || e || '').slice(0, 40) }); }).then(function() {
             bookImp.done++;
             next(i + 1);
         });
