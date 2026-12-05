@@ -3272,7 +3272,9 @@ function longRest(ids) {
             if (sh.slots) upd.slots = sh.slots.map(function(s) { return { level: s.level, cur: s.max, max: s.max }; });
             if (sh.resources) upd.resources = sh.resources.map(function(r) { var c = JSON.parse(JSON.stringify(r)); c.cur = r.max; return c; });
             if (sh.hp) upd.hp = { cur: sh.hp.max, max: sh.hp.max, temp: '0', formula: sh.hp.formula };
-            op({ op: 'sheet', sheet: upd });
+            var hd = String(sh.hd || '').match(/^\s*\d+\s*\/\s*(\d+)(.*)$/); // 2024：长休恢复全部生命骰
+            if (hd) upd.hd = hd[1] + '/' + hd[1] + hd[2];
+            op({ op: 'sheet', sheet: upd }); // 同一张卡的其他棋子由服务器同步（backend/tabletop_sync.go）
         }
     });
     if (!patches.length) return;

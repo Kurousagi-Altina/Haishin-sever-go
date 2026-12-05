@@ -192,21 +192,8 @@ function changeSlot(sh, idx, delta) {
     if (!s) return;
     s.cur = String(Math.max(0, Math.min(num(s.max, 0), num(s.cur, 0) + delta)));
     sh.slots = slots;
-    op({ op: 'sheet', sheet: { id: sh.id, slots: slots } });
+    op({ op: 'sheet', sheet: { id: sh.id, slots: slots } }); // 棋子上的「N环法术位」由服务器同步（backend/tabletop_sync.go）
     renderSheets();
-    syncSlotRes(sh, s.level, num(s.cur, 0));
-}
-
-// 放棋子时复制到棋子资源里的「N环法术位」跟着角色卡变
-function syncSlotRes(sh, level, cur) {
-    var name = level + '环法术位', patches = [];
-    sortedItems().forEach(function(t) {
-        if (t.kind !== 'token' || t.sheet !== sh.id || !canEdit(t) || !t.res) return;
-        var res = JSON.parse(JSON.stringify(t.res)), ch = false;
-        res.forEach(function(r) { if (r.name === name && num(r.cur, -1) !== cur) { r.cur = cur; ch = true; } });
-        if (ch) patches.push({ id: t.id, res: res });
-    });
-    if (patches.length) patchItems(patches);
 }
 
 // ===== 武器：改名 / 改数值 / 新增 / 删除（玩家改自己的卡，GM 改所有卡）=====
@@ -400,7 +387,8 @@ function sheetHtml(sh, preview) {
             (canHp ? '<div><button class="tt-btn small" data-act="hp" data-delta="-5">-5</button><button class="tt-btn small" data-act="hp" data-delta="-1">-1</button>' +
                 '<button class="tt-btn small" data-act="hp" data-delta="1">+1</button><button class="tt-btn small" data-act="hp" data-delta="5">+5</button></div>' +
                 '<div>临时 <input class="tt-input narrow" data-temp type="number" min="0" value="' + (hpTemp || '') + '" placeholder="0" title="临时生命值：受到伤害时先扣除"></div>' : '') +
-            (sh.hp && sh.hp.formula ? '<div>' + rollBtn('roll', sh.hp.formula.replace(/\s/g, ''), '生命值', sh.hp.formula) + '</div>' : '') + '</div>' : '') +
+            (sh.hp && sh.hp.formula ? '<div>' + rollBtn('roll', sh.hp.formula.replace(/\s/g, ''), '生命值', sh.hp.formula) + '</div>' : '') +
+            (sh.hd ? '<div class="tt-hint" title="短休时花费，长休全部恢复">生命骰 ' + escapeHtml(String(sh.hd)) + '</div>' : '') + '</div>' : '') +
         chip('速度', escapeHtml(sh.speed || '')) +
         (sh.init != null && sh.init !== '' ? '<div class="stat-chip"><span>先攻</span>' + rollBtn('d20', sh.init, '先攻', normBonus(sh.init) || '+0') + '</div>' : '') +
         chip('熟练', escapeHtml(sh.prof || '')) + chip('被动察觉', escapeHtml(sh.passive || '')) + chip('CR', escapeHtml(sh.cr || '')) +

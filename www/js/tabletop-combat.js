@@ -1033,9 +1033,7 @@ function onCombatPanelClick(b, it) {
         var res = JSON.parse(JSON.stringify(it.res || [])), r = res[parseInt(b.dataset.res, 10)];
         if (!r) return true;
         r.cur = Math.max(0, Math.min(num(r.max, 0) || Infinity, num(r.cur, 0) + parseInt(b.dataset.delta, 10)));
-        patchItems([{ id: it.id, res: res }]);
-        var sl = /^(\d)环法术位$/.exec(r.name || ''), ssh = sl && it.sheet && sheets[it.sheet], so = ssh && slotOf(ssh, +sl[1]);
-        if (so && so.cur !== r.cur) changeSlot(ssh, so.idx, r.cur - so.cur); // 棋子上改法术位 → 角色卡同步
+        patchItems([{ id: it.id, res: res }]); // 法术位 / 资源写回角色卡由服务器做（backend/tabletop_sync.go）
         return true;
     }
     if (b.dataset.resdel != null) {

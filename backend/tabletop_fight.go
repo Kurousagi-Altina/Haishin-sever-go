@@ -795,6 +795,7 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 							if cur < max {
 								sl["cur"] = strconv.Itoa(int(cur) + 1)
 								room.broadcastSheet(csh)
+								room.syncToTokens(csh) // 棋子上的「N环法术位」也退回
 								le.Text += "，" + strconv.Itoa(lv) + " 环法术位已退回"
 							}
 						}
