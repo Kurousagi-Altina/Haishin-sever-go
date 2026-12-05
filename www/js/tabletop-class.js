@@ -819,7 +819,9 @@ function casterSelAct(act0, it, sh) {
         openSheetPreset(it, sh, { noSlot: true }, '招牌法术：在角色卡上以三环施放你的招牌法术，不扣法术位');
         break;
     case 'cx-ar-cannon':
-        openNewSummon(sh, 'cannon', '魔能炮台：每长休一次，或花一个一环以上的法术位再造一门');
+        ttAsk({ title: '魔能炮台', text: '选炮台类型（魔法动作；每长休一次，或花一个一环以上的法术位再造一门' + (artLv(sh) >= 15 ? '；15 级起可以同时有两门' : '') + '）',
+            cancel: '取消', choices: Object.keys(CANNON_KINDS).map(function(k) { var c = CANNON_KINDS[k]; return { label: c.icon + ' ' + c.name + '：' + c.brief(artLv(sh)), value: k }; }) })
+            .then(function(k) { if (k) createSummonFor(sheets[sh.id] || sh, 'cannon_' + k); });
         break;
     case 'cx-ar-flash':
         if (!cxSpend(it, RE_FLASH, '灵光一闪', Math.max(1, abilMod(sh, 'int')))) break;

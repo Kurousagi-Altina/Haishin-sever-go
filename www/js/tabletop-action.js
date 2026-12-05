@@ -456,6 +456,15 @@ function castFromSheet(sh, ds, opts) {
     }
     if (ds.kind === 'spell') {
         var sp = sh.spells[+ds.idx];
+        if (/人工生命仆从|homunculus\s*servant/i.test(sp.name || '') && typeof askSummonLevel === 'function' && !isSummonSheet(sh)) { // 召唤法术：直接建随从卡
+            var msh = sheets[sh.id] || sh;
+            askSummonLevel(msh).then(function(r) {
+                if (!r) return;
+                if (r.slot) { var sl = slotOf(msh, r.slot); if (sl && canEditSheet(msh)) changeSlot(msh, sl.idx, -1); }
+                createSummonFor(msh, 'homunculus', r.L);
+            });
+            return;
+        }
         // 本地规则库（data/5e）里有这道法术：直接用结构化数据，不用联网，也不靠文字猜
         (typeof ruleSpell === 'function' ? ruleSpell(sp.name) : ruleLookup('法术', sp.name)).then(function(rule) { // 名字差一个字（弹射 / 弹射术）也认
             if (!rule) { castSpellFromText(sh, sp, caster, function(a) { tag(a, 'spell|' + sp.name); }, done); return; }
