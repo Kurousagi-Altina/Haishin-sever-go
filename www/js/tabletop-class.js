@@ -692,13 +692,35 @@ function casterPanelBtns(it, sh) {
     if (WZ && wl >= 20) b.push(cxBtn('cx-wz-sig', '招牌法术（' + cxLeft(it, RE_SIG, '招牌法术', 2) + '）', '招牌法术：两道三环法术各可免费以三环施放一次（短休恢复）。点了打开角色卡，下一次施法不扣法术位'));
     // 奇械师
     var al = artLv(sh);
-    if (AR && al >= 3 && isArtillerist(sh)) b.push(cxBtn('cx-ar-cannon', '🔧 魔能炮台', '魔能炮台（魔法动作，每长休一次或花一个法术位）：打开「新建随从」，模板选好魔能炮台、主控是你'));
+    if (AR && al >= 3 && isArtillerist(sh)) {
+        var cn = cannonsOf(sheets[sh.id] || sh);
+        b.push(cxBtn('cx-ar-cannon', cn.length ? '🔧 再造炮台' : '🔧 魔能炮台', '魔能炮台（魔法动作，每长休一次或花一个一环以上的法术位）：直接建好炮台的随从卡（主控是你），再「放置棋子」' + (cn.length ? '。已经有炮台：' + cn.map(function(x) { return x.name; }).join('、') : '')));
+        if (cn.length) Object.keys(CANNON_KINDS).forEach(function(k, i) { // 炮台三种模式：从炮台的位置打开行动框（主控的附赠动作）
+            var c = CANNON_KINDS[k];
+            b.push(cxBtn('cx-ar-cm-' + i, c.icon + ' ' + c.name, '激活魔能炮台（附赠动作）：' + c.brief(al) + '。从炮台的位置结算'));
+        });
+    }
     if (AR && al >= 7) b.push(cxBtn('cx-ar-flash', '💡 灵光一闪（' + cxLeft(it, RE_FLASH, '灵光一闪', Math.max(1, abilMod(sh, 'int'))) + '）', '灵光一闪（反应）：你或 30 尺内看得见的生物属性检定或豁免失败时，加上你的智力调整值 ' + signed(Math.max(1, abilMod(sh, 'int'))) + '。服务器掷的豁免请点记录里的按钮；这里给自己掷的检定用'));
     return b;
 }
 
 function casterSelAct(act0, it, sh) {
     if (!/^cx-(cl|db|dr|wz|ar)-/.test(act0)) return false;
+    var cmm = act0.match(/^cx-ar-cm-(\d)$/);
+    if (cmm) { // 魔能炮台的三种模式：用炮台的随从卡、从炮台棋子的位置结算（消耗记在主控身上）
+        var cs = cannonsOf(sheets[sh.id] || sh)[0];
+        if (!cs) { notice('还没有魔能炮台：先点「🔧 魔能炮台」建一门并放到地图上', true); return true; }
+        var ct = sortedItems().filter(function(t) { return t.kind === 'token' && t.sheet === cs.id; })[0];
+        if (!ct) notice('炮台还没放到地图上：会从你的位置结算（在炮台卡上点「放置棋子」更准）', false, 5000);
+        actPreset = { caster: ct || it, cost: 'b', at: Date.now() };
+        castFromSheet(cs, { kind: 'entry', sec: '0', idx: cmm[1] }, { caster: ct || it });
+        if (cmm[1] === '2' && act && act.a && act.a.kind === 'temp') { // 护卫：炮台周围 10 尺，范围里的生物都选上（可以再点掉不想给的）
+            act.a.area = { shape: 'circle', size: 10, width: 5, self: true };
+            $('acShape').value = 'circle'; $('acSize').value = 10; $('acSelf').checked = true;
+            syncActionDialog();
+        }
+        return true;
+    }
     var pb = sheetProf(sh), wis = abilMod(sh, 'wis'), cl = clericLv(sh), dl = druidLv(sh), wl = wizLv(sh);
     var star = function(form) {
         if (!cxSpend(it, RE_WS, '荒野变形', wsMax(sh))) return;
@@ -819,7 +841,7 @@ function casterSelAct(act0, it, sh) {
         openSheetPreset(it, sh, { noSlot: true }, '招牌法术：在角色卡上以三环施放你的招牌法术，不扣法术位');
         break;
     case 'cx-ar-cannon':
-        openNewSummon(sh, 'cannon', '魔能炮台：每长休一次，或花一个一环以上的法术位再造一门');
+        createSummonFor(sheets[sh.id] || sh, 'cannon');
         break;
     case 'cx-ar-flash':
         if (!cxSpend(it, RE_FLASH, '灵光一闪', Math.max(1, abilMod(sh, 'int')))) break;

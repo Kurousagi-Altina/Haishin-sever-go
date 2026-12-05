@@ -108,7 +108,7 @@ function summonHeadHtml(sh, edit) {
                 '<option value="own"' + (raw.initMode === 'own' ? ' selected' : '') + '>独立先攻（自己的回合）</option></select>'
                 : '<b>' + (raw.initMode === 'own' ? '独立先攻' : '跟随主控') + '</b>') + '</div>';
         h += summonIconHtml(raw, edit);
-    } else if (me.gm && raw.kind === 'monster') {
+    } else if (me.gm && (raw.kind === 'monster' || (raw.kind === 'pc' && !String(raw.class || '').trim()))) { // 怪物卡；没有职业的玩家卡（伙伴、人工生命体）
         h += '<div class="lobby-row" style="gap:6px;"><span class="tt-hint">设为随从，主控</span><select class="tt-select" data-summonmaster="' + escapeHtml(sh.id) + '">' +
             masterOptions('') + '</select></div>';
     }
@@ -132,20 +132,52 @@ function setSummonMaster(id, mid) {
 }
 
 // ===== 模板 =====
+var CANNON_COMMON = {
+    meta: '小型或微型 魔法物品 · 奇械师（魔炮师）', ac: '18', hpRule: '【奇械师等级×5】', speed: '15 尺（有腿时，可攀爬）',
+    props: [{ label: '伤害免疫', value: '毒素、心灵' }, { label: '状态免疫', value: '所有状态' },
+        { label: '说明', value: '属性检定和豁免都按 10（+0）。被修复术修理时恢复 2d6 生命值。生命值降到 0 或 1 小时后消失；主控可以用魔法动作提前解散。15 级起可以同时有两门。' }]
+};
+var CANNON_DMG = '【奇械师9级：3d8｜2d8】';
+var CANNON_KINDS = {
+    flame: { name: '喷火器', icon: '🔥', brief: function(lv) { return '15 尺锥形，敏捷豁免，' + (lv >= 9 ? '3d8' : '2d8') + ' 火焰'; },
+        entry: { name: '火焰喷射', text: '主控的附赠动作。炮台向相邻的 15 尺锥形区域喷火，区域内每个生物进行一次敏捷豁免，DC【法术DC】，失败受到 ' + CANNON_DMG + ' 点火焰伤害，成功减半。区域内未被穿戴或携带的易燃物被点燃。' } },
+    ballista: { name: '力场弩炮', icon: '🎯', brief: function(lv) { return '120 尺法术攻击，' + (lv >= 9 ? '3d8' : '2d8') + ' 力场，推离 5 尺'; },
+        entry: { name: '力场弩炮', text: '主控的附赠动作。从炮台对 120 尺内一个生物或物体进行一次远程法术攻击，射程 120 尺，命中【法术攻击】，命中后目标受到 ' + CANNON_DMG + ' 点力场伤害；目标是生物时被推离炮台至多 5 尺。' } },
+    protector: { name: '护卫', icon: '🛡', brief: function(lv) { return '10 尺内选定生物 ' + (lv >= 9 ? '2d8' : '1d8') + '+智力 临时生命'; },
+        entry: { name: '护卫', text: '主控的附赠动作。炮台和它周围 10 尺内任意数量主控选择的生物获得 【奇械师9级：2d8｜1d8】+【智力≥1】 点临时生命值（已有临时生命值时取较高者，不叠加）。' } }
+};
+// 一门炮台、三种模式：每次激活（主控的附赠动作）选喷火器 / 力场弩炮 / 护卫之一
+function cannonMake() {
+    return Object.assign(JSON.parse(JSON.stringify(CANNON_COMMON)), { name: '魔能炮台', cannon: true, abilities: tplAbilities(),
+        sections: [{ title: '激活（主控在 60 尺内用附赠动作，三种模式选一种；可顺带让炮台移动 15 尺）', entries: [CANNON_KINDS.flame.entry, CANNON_KINDS.ballista.entry, CANNON_KINDS.protector.entry,
+            { name: '引爆（奇械师 9 级起）', text: '炮台受到伤害时，主控（60 尺内）可以用反应让它引爆：炮台摧毁，20 尺半径内每个生物进行一次敏捷豁免，DC【法术DC】，失败受到 3d10 点力场伤害，成功减半。' }] }] });
+}
+
+// 人工生命仆从（艾伯伦：奇械锻炉，二环法术）：数据按施放的法术环阶 L；豁免已加上主人的熟练加值（魔法连结）
+function homunculusMake(m, L) {
+    L = Math.max(2, Math.min(9, parseInt(L, 10) || 2));
+    var pb = m ? sheetProf(m) : 2, sc = { str: 4, dex: 15, con: 12, int: 10, wis: 10, cha: 7 };
+    var sg = function(n) { return (n >= 0 ? '+' : '') + n; };
+    return { name: '人工生命仆从', meta: '微型构装 · 奇械师（' + L + ' 环施放）', ac: '13', hpRule: String(5 + 5 * L), speed: '20 尺，飞行 30 尺', size: '微型', slotLv: L,
+        abilities: ['str', 'dex', 'con', 'int', 'wis', 'cha'].map(function(k) {
+            var mod = Math.floor((sc[k] - 10) / 2);
+            return { key: k, name: ABILITY_NAMES[k], score: String(sc[k]), mod: sg(mod), save: sg(mod + pb), saveProf: true };
+        }),
+        props: [{ label: '免疫', value: '毒素；力竭、中毒' }, { label: '感官', value: '黑暗视觉 60 尺，被动察觉 10' }, { label: '语言', value: '心灵感应 1 里（只与主人）' },
+            { label: '说明', value: '战斗中用主人的先攻，在主人回合结束后立即行动；服从主人的命令（不用主人的动作），没有命令时采取回避动作并避开危险。豁免已加上主人的熟练加值 +' + pb + '（魔法连结），属性检定请自己加上；主人熟练加值变了请重新「套用模板」。' }],
+        features: [
+            { name: '反射闪避', text: '当人工生命体受到一个允许其进行敏捷豁免来只承受一半伤害的效应影响时，其豁免成功时不受伤害，豁免失败时只承受一半伤害。其无法在失能期间使用此特性。' },
+            { name: '魔法连结', text: '将主人的熟练加值（【熟练】）加入人工生命体进行的任何属性检定与豁免检定。' }],
+        sections: [{ title: '动作', entries: [
+            { name: '力场打击', text: '近战或远程法术攻击，触及 5 尺或射程 30 尺，命中【法术攻击】，命中后目标受到 1d6+' + L + ' 点力场伤害。' }] },
+        { title: '反应', entries: [
+            { name: '传递法术', noCast: true, text: '触发：人工生命体位于你 120 尺内期间，你施展了一道施法距离为触碰的法术。响应：人工生命体通过其触碰传递法术。' }] }] };
+}
+
+// make(m, L)：m = 主控角色卡，L = 法术环阶（askLevel 的模板）
 var SUMMON_TEMPLATES = {
-    cannon: { label: '魔能炮台（奇械师·魔炮师）', make: function() {
-        var dmg = '【奇械师9级：3d8｜2d8】';
-        return { name: '魔能炮台', meta: '小型或微型 魔法物品 · 奇械师（魔炮师）', ac: '18', hpRule: '【奇械师等级×5】', speed: '15 尺（有腿时，可攀爬）',
-            abilities: tplAbilities(),
-            props: [{ label: '伤害免疫', value: '毒素、心灵' }, { label: '状态免疫', value: '所有状态' },
-                { label: '说明', value: '属性检定和豁免都按 10（+0）。被修复术修理时恢复 2d6 生命值。生命值降到 0 或 1 小时后消失；主控可以用魔法动作提前解散。' }],
-            sections: [{ title: '激活（主控在 60 尺内用附赠动作，可顺带让炮台移动 15 尺）', entries: [
-                { name: '火焰喷射', text: '主控的附赠动作。炮台向相邻的 15 尺锥形区域喷火，区域内每个生物进行一次敏捷豁免，DC【法术DC】，失败受到 ' + dmg + ' 点火焰伤害，成功减半。区域内未被穿戴或携带的易燃物被点燃。' },
-                { name: '力场弩炮', text: '主控的附赠动作。从炮台对 120 尺内一个生物或物体进行一次远程法术攻击，射程 120 尺，命中【法术攻击】，命中后目标受到 ' + dmg + ' 点力场伤害；目标是生物时被推离炮台至多 5 尺。' },
-                { name: '护卫', noCast: true, text: '主控的附赠动作。炮台和它 10 尺内任意数量主控选择的生物获得临时生命值：【奇械师9级：2d8｜1d8】+【智力≥1】。只掷骰，不自动加，按房规自己调整后手动填。' },
-                { name: '引爆（奇械师 9 级起）', text: '炮台受到伤害时，主控（60 尺内）可以用反应让它引爆：炮台摧毁，20 尺半径内每个生物进行一次敏捷豁免，DC【法术DC】，失败受到 3d10 点力场伤害，成功减半。' }
-            ] }] };
-    } },
+    cannon: { label: '魔能炮台（奇械师·魔炮师：喷火器 / 力场弩炮 / 护卫）', make: function() { return cannonMake(); } },
+    homunculus: { label: '人工生命仆从（奇械师，按法术环阶）', askLevel: true, make: function(m, L) { return homunculusMake(m, L); } },
     blank: { label: '空白随从（自己填）', make: function() {
         return { name: '随从', meta: '召唤物', ac: '10', hpRule: '10', speed: '30 尺', abilities: tplAbilities(),
             sections: [{ title: '动作', entries: [
@@ -153,6 +185,66 @@ var SUMMON_TEMPLATES = {
             ] }] };
     } }
 };
+
+// 这张角色卡的魔能炮台（随从卡），当前场景里有棋子的优先
+function cannonsOf(m) {
+    var list = Object.keys(sheets).map(function(id) { return sheets[id]; }).filter(function(x) { return x.kind === 'summon' && x.master === m.id && (x.cannon || /魔能炮台|eldritch\s*cannon/i.test(x.name || '')); });
+    var onMap = function(x) { return sortedItems().some(function(t) { return t.kind === 'token' && t.sheet === x.id; }); };
+    return list.sort(function(a, b) { return onMap(b) - onMap(a); });
+}
+
+// 选法术环阶（人工生命仆从）：仪式（2 环，不扣法术位）或用某一环的法术位；返回 Promise<{ L, slot }>
+function askSummonLevel(m, title) {
+    var choices = [{ label: '仪式施放（2 环，不扣法术位）', value: 'r' }];
+    for (var lv = 2; lv <= 5; lv++) {
+        var s = m && typeof slotOf === 'function' ? slotOf(m, lv) : null;
+        if (!m || !(m.slots || []).length || s) choices.push({ label: lv + ' 环法术位' + (s ? '（剩 ' + s.cur + '/' + s.max + '）' : ''), value: String(lv) });
+    }
+    return ttAsk({ title: title || '人工生命仆从', text: '用几环施放？数据按环阶算：生命值 5 + 5×环阶，力场打击 1d6 + 环阶', choices: choices, cancel: '取消' }).then(function(v) {
+        if (!v) return null;
+        return v === 'r' ? { L: 2, slot: 0 } : { L: +v, slot: +v };
+    });
+}
+
+// 直接给某张角色卡建随从（炮台按钮、施放人工生命仆从）
+function createSummonFor(m, key, L) {
+    var tpl = SUMMON_TEMPLATES[key];
+    if (!tpl || !m) return;
+    var sh = tpl.make(m, L);
+    sh.id = genId();
+    sh.kind = 'summon';
+    sh.master = m.id;
+    if (m.owner) sh.owner = m.owner;
+    var hm = summonHpMax(Object.assign({}, sh));
+    sh.hp = { max: hm > 0 ? hm : 10, cur: hm > 0 ? hm : 10 };
+    sheetView = { mode: 'list' };
+    switchPane('sheets');
+    importSheet(sh);
+    notice('已建好「' + sh.name + '」（主控：' + m.name + '）：在角色卡上点「放置棋子」放到地图上，会放在主控旁边', false, 7000);
+}
+
+// 已有的随从卡套用模板：换掉 AC、生命值、属性、动作，保留名字、头像、体型和模板里没有的特性（如背景描述）
+function applySummonTemplate(raw, key, L) {
+    var tpl = SUMMON_TEMPLATES[key], m = masterSheet(raw);
+    if (!tpl) return;
+    var t = tpl.make(m, L), names = {};
+    (t.features || []).forEach(function(f) { names[f.name] = 1; });
+    var keep = (raw.features || []).filter(function(f) { return f && f.name && !names[f.name]; });
+    var hm = summonHpMax(Object.assign({}, raw, { hpRule: t.hpRule })) || parseInt(t.hpRule, 10) || 10;
+    var patch = { id: raw.id, meta: t.meta, ac: t.ac, hpRule: t.hpRule, speed: t.speed, abilities: t.abilities, props: t.props || null,
+        sections: t.sections, features: (t.features || []).concat(keep), attacks: null, casting: null, skills: raw.skills || null,
+        slotLv: t.slotLv || null, cannon: t.cannon || null, hp: { max: hm, cur: Math.min(hm, num(raw.hp && raw.hp.cur, hm)), temp: raw.hp && raw.hp.temp || 0 } };
+    if (!raw.size && t.size) patch.size = t.size;
+    op({ op: 'sheet', sheet: patch }).then(function(ok) {
+        if (!ok) return;
+        Object.assign(sheets[raw.id], patch);
+        var toks = sortedItems().filter(function(x) { return x.kind === 'token' && x.sheet === raw.id && canEdit(x); });
+        if (toks.length) patchItems(toks.map(function(x) { return { id: x.id, ac: parseFloat(viewSheet(sheets[raw.id]).ac) || num(x.ac, 0), hpMax: hm, hp: Math.min(hm, num(x.hp, hm)) }; }));
+        sheetView.edit = false;
+        notice('「' + raw.name + '」已套用「' + tpl.label + '」' + (L ? '（' + L + ' 环）' : '') + '：名字、头像和其他特性保留', false, 6000);
+        renderSheets();
+    });
+}
 
 function tplAbilities() {
     return ['str', 'dex', 'con', 'int', 'wis', 'cha'].map(function(k) { return { key: k, name: ABILITY_NAMES[k], score: '10', mod: '+0', save: '+0' }; });
@@ -170,9 +262,10 @@ function newSummonHtml() {
         '随从卡可以自己编辑，文字里的【法术攻击】【法术DC】【智力】【奇械师等级×5】之类会按主控实时换算。</div></div>';
 }
 
-function createSummon() {
-    var tpl = SUMMON_TEMPLATES[$('smTpl').value] || SUMMON_TEMPLATES.blank, mid = $('smMaster').value;
-    var sh = tpl.make();
+function createSummon(L) {
+    var key = $('smTpl').value, tpl = SUMMON_TEMPLATES[key] || SUMMON_TEMPLATES.blank, mid = $('smMaster').value;
+    if (tpl.askLevel && L == null) { askSummonLevel(mid && sheets[mid]).then(function(r) { if (r) createSummon(r.L); }); return; }
+    var sh = tpl.make(mid && sheets[mid], L);
     sh.id = genId();
     sh.kind = 'summon';
     if (mid) sh.master = mid;
@@ -190,6 +283,9 @@ function summonEditHtml(sh) {
     var row = function(label, key, val, ph) {
         return '<div class="rd-row"><span class="rd-key">' + label + '</span><input class="tt-input" data-smf="' + key + '" value="' + escapeHtml(val == null ? '' : val) + '" placeholder="' + escapeHtml(ph || '') + '"></div>';
     };
+    h += '<div class="rd-row"><span class="rd-key">套用模板</span><select class="tt-select" id="smApplyTpl" style="flex:1;min-width:0;"><option value="">（不套用）</option>' +
+        Object.keys(SUMMON_TEMPLATES).filter(function(k) { return k !== 'blank'; }).map(function(k) { return '<option value="' + k + '">' + escapeHtml(SUMMON_TEMPLATES[k].label) + '</option>'; }).join('') +
+        '</select><button class="tt-btn small" data-act="smapply" data-id="' + escapeHtml(raw.id) + '" title="换掉 AC、生命值、属性、动作，保留名字、头像和模板里没有的特性">套用</button></div>';
     h += row('名字', 'name', raw.name) + row('描述', 'meta', raw.meta) + row('AC', 'ac', raw.ac, '18 或【…】') +
         row('生命上限', 'hpRule', raw.hpRule || (raw.hp && raw.hp.max), '数字或【奇械师等级×5】') + row('速度', 'speed', raw.speed);
     (raw.sections || []).forEach(function(sec, si) {
@@ -248,6 +344,17 @@ function onSummonClick(b, sh) {
     case 'mksummon': createSummon(); return true;
     case 'smedit': sheetView.edit = !sheetView.edit; renderSheets(); return true;
     case 'smsave': saveSummonEdit(sheets[b.dataset.id]); return true;
+    case 'smapply': {
+        var raw = sheets[b.dataset.id], key = $('smApplyTpl') && $('smApplyTpl').value, tp = SUMMON_TEMPLATES[key];
+        if (!raw || !tp) { notice('先选一个模板', true); return true; }
+        var go = function(L) {
+            ttAsk({ title: '套用模板', text: '「' + raw.name + '」会换成「' + tp.label + '」' + (L ? '（' + L + ' 环）' : '') + '的 AC、生命值、属性和动作；名字、头像、体型和其他特性描述保留。', ok: '套用' })
+                .then(function(v) { if (v) applySummonTemplate(raw, key, L); });
+        };
+        if (tp.askLevel) askSummonLevel(masterSheet(raw), '套用：' + tp.label).then(function(r) { if (r) go(r.L); });
+        else go(null);
+        return true;
+    }
     case 'smadd': if (sh && sheets[sh.id]) saveSummonEdit(sheets[sh.id], +b.dataset.sec); return true;
     case 'smdel': if (sh && sheets[sh.id]) saveSummonEdit(sheets[sh.id], null, { sec: +b.dataset.sec, idx: +b.dataset.idx }); return true;
     case 'smiconup': uploadSummonIcon(b.dataset.id); return true;

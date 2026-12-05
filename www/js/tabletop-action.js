@@ -456,6 +456,15 @@ function castFromSheet(sh, ds, opts) {
     }
     if (ds.kind === 'spell') {
         var sp = sh.spells[+ds.idx];
+        if (/人工生命仆从|homunculus\s*servant/i.test(sp.name || '') && typeof askSummonLevel === 'function' && !isSummonSheet(sh)) { // 召唤法术：直接建随从卡
+            var msh = sheets[sh.id] || sh;
+            askSummonLevel(msh).then(function(r) {
+                if (!r) return;
+                if (r.slot) { var sl = slotOf(msh, r.slot); if (sl && canEditSheet(msh)) changeSlot(msh, sl.idx, -1); }
+                createSummonFor(msh, 'homunculus', r.L);
+            });
+            return;
+        }
         // 本地规则库（data/5e）里有这道法术：直接用结构化数据，不用联网，也不靠文字猜
         (typeof ruleSpell === 'function' ? ruleSpell(sp.name) : ruleLookup('法术', sp.name)).then(function(rule) { // 名字差一个字（弹射 / 弹射术）也认
             if (!rule) { castSpellFromText(sh, sp, caster, function(a) { tag(a, 'spell|' + sp.name); }, done); return; }
@@ -1568,7 +1577,8 @@ function actionLogHtml(e) {
         var parts = [];
         if (t.attack) {
             var HIT = { hit: ['命中', 'hit'], miss: ['未命中', 'miss'], crit: ['重击！', 'crit'], fumble: ['大失败', 'miss'] }[t.hit] || ['', ''];
-            parts.push(rollBreak(t.attack) + ' <span class="hit-tag ' + HIT[1] + '">' + HIT[0] + '</span>');
+            var tok0 = t.id && scene.items[t.id], seeAC = t.ac && (me.gm || (tok0 && tok0.owner && tok0.owner === me.name)); // 目标的 AC 只给 GM 和目标的玩家看
+            parts.push(rollBreak(t.attack) + ' <span class="hit-tag ' + HIT[1] + '">' + HIT[0] + '</span>' + (seeAC ? '<span class="tt-hint">对 AC ' + t.ac + '（≥ 即命中）</span>' : ''));
         }
         if (t.saved === 'pending') parts.push('<span class="hit-tag">待掷豁免</span>'); // 手动豁免：等玩家掷
         else if (t.saved) parts.push(t.saved === 'auto' ? '<span class="hit-tag hit">豁免自动失败</span>' :
