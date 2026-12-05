@@ -187,10 +187,75 @@ function surgeTableDialog(sh) {
     el.addEventListener('keydown', function(e) { e.stopPropagation(); if (e.key === 'Escape') close(); });
 }
 function pad2(v) { v = String(v); return v.length < 2 ? '0' + v : v; }
-// 浪涌结果：所有人弹一条提示（记录里也有）
+// 浪涌结果：所有收到这条记录的人都播一段「抽卡」动画——浪涌表一行行滚过去、越来越慢，停在掷到的那一条上，
+// 再把效果（行内骰子已由服务器掷好）亮出来；整段不超过 3 秒，完了再弹一条提示（记录里也有）。点一下 / Esc 可以跳过。
+// 只对实时到达的记录播（进房间读历史不播）；连着触发几次就排队一个个播
 function surgeOnLog(entry) {
     if (!entry || entry.kind !== 'roll' || !/^🌀 狂野魔法浪涌表/.test(entry.label || '') || !entry.text) return;
+    surgeSpinQ.push(entry);
+    if (surgeSpinQ.length === 1) surgeSpinNext();
+}
+var surgeSpinQ = [];
+function surgeNotice(entry) {
     notice(entry.label.replace(/^🌀 狂野魔法浪涌表·?/, '🌀 ') + ' 掷出 ' + (entry.roll ? entry.roll.total : '') + '：' + entry.text, false, 10000);
+}
+function surgeSpinNext() {
+    var entry = surgeSpinQ[0];
+    if (!entry) return;
+    var done = function() { surgeSpinQ.shift(); surgeNotice(entry); setTimeout(surgeSpinNext, 250); };
+    if (document.hidden) { done(); return; } // 页面在后台：只留提示
+    surgeSpin(entry, done);
+}
+function surgeSpin(entry, done) {
+    var total = entry.roll ? num(entry.roll.total, 0) : 0, rows = surgeRowsList(), H = 38, VIS = 5;
+    var hit = rows.findIndex(function(r) { var lo = num(r.lo, -1), hi = r.hi ? num(r.hi, lo) : lo; return total >= lo && total <= hi; });
+    if (!rows.length || hit < 0) { rows = [{ lo: String(total), hi: '', text: entry.text }]; hit = 0; }
+    var n = rows.length, reps = Math.max(3, Math.ceil(30 / n) + 2), target = (reps - 2) * n + hit; // 3 秒内滚过约 30 行
+    var label = function(r) { return r.lo ? (r.hi ? pad2(r.lo) + '–' + pad2(r.hi) : pad2(r.lo)) : '·'; };
+    var cells = [];
+    for (var k = 0; k < reps; k++) rows.forEach(function(r, i) {
+        var win = k * n + i === target;
+        cells.push('<div class="ss-row' + (win ? ' ss-win' : '') + '"><b>' + escapeHtml(label(r)) + '</b><span>' +
+            escapeHtml((win ? entry.text : r.text).replace(/\[\[([^\[\]]+)\]\]/g, '$1')) + '</span></div>');
+    });
+    var who = entry.label.replace(/^🌀 狂野魔法浪涌表·?/, '') || entry.who || '';
+    var el = document.createElement('div');
+    el.className = 'surge-spin';
+    el.innerHTML = '<div class="ss-box"><div class="ss-title">🌀 狂野魔法浪涌</div><div class="ss-who">' + escapeHtml(who) + '</div>' +
+        '<div class="ss-reel" style="height:' + (H * VIS) + 'px;"><div class="ss-track">' + cells.join('') + '</div><div class="ss-band" style="top:' + (H * 2) + 'px;height:' + H + 'px;"></div></div>' +
+        '<div class="ss-num">🎲 d100 = <b>…</b></div><div class="ss-res"></div><div class="ss-skip">点一下跳过</div></div>';
+    document.body.appendChild(el);
+    var track = el.querySelector('.ss-track'), numEl = el.querySelector('.ss-num b');
+    var start = performance.now(), dur = 1900, end = (target - 2) * H, finished = false, closeT = null, last = -1;
+    var finish = function() {
+        if (finished) return;
+        finished = true;
+        track.style.transform = 'translateY(' + (-end) + 'px)';
+        numEl.textContent = total;
+        el.classList.add('ss-done');
+        el.querySelector('.ss-res').textContent = entry.text;
+                closeT = setTimeout(close, 700); // 整段（淡入 + 滚动 + 停留 + 淡出）不超过 3 秒；效果文字之后还在提示和记录里
+    };
+    var close = function() {
+        if (!el.parentNode) return;
+        clearTimeout(closeT);
+        document.removeEventListener('keydown', onKey, true);
+        el.classList.add('ss-out');
+        setTimeout(function() { el.remove(); done(); }, 250);
+    };
+    var onKey = function(e) { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finished ? close() : finish(); } };
+    document.addEventListener('keydown', onKey, true);
+    el.addEventListener('click', function() { finished ? close() : finish(); });
+    var step = function(now) {
+        if (finished) return;
+        var x = Math.min(1, (now - start) / dur), p = 1 - Math.pow(1 - x, 4); // 先快后慢
+        var y = end * p;
+        track.style.transform = 'translateY(' + (-y) + 'px)';
+        var cur = Math.round(y / H) + 2;
+        if (cur !== last) { last = cur; var r = rows[cur % n]; numEl.textContent = r ? label(r) : '…'; }
+        if (x < 1) requestAnimationFrame(step); else finish();
+    };
+    requestAnimationFrame(step);
 }
 
 function sorPanelBtns(it, sh) {
