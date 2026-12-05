@@ -515,7 +515,7 @@ func (room *TTRoom) resolveAttack(e *TTLogEntry, gm bool, req *ttOpRequest) {
 	case 5:
 		e.Cover = "四分之三掩护"
 	}
-	ac, ok := ttNum(it["ac"])
+	ac, ok := room.tokenBaseAC(it)
 	if !ok || ac <= 0 || e.Roll == nil {
 		return
 	}

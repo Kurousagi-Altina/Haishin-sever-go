@@ -564,7 +564,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 			h.Attack = r
 			nat := ttNaturalD20(r)
-			ac, hasAC := ttNum(it["ac"])
+			ac, hasAC := room.tokenBaseAC(it)
 			if hasAC && conds["hasted"] {
 				ac += 2
 				addNote("加速 AC +2")
