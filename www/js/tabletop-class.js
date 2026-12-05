@@ -201,7 +201,7 @@ function giantRestore(it, endStatus) {
 // 被打的一方：不屈（服务器掷的豁免失败）
 // 旁边的符文骑士：符文之盾（让攻击者重掷）、云雾符文（把命中改给别人）
 function cxTargetBtns(e, t, r) {
-    if (!t.id || !e.id || !hintOn('hintClass')) return '';
+    if (!t.id || !e.id) return ''; // 各职业各自看 clsOn（含总开关）；专长的按钮（盾击、副手攻击）看「专长」开关，不受职业总开关影响
     var h = '', tok = scene.items[t.id], c = r.casterId && scene.items[r.casterId], csh = c && c.sheet && sheets[c.sheet];
     var hit = t.hit === 'hit' || t.hit === 'crit', mine = me.gm || e.who === me.name;
     var btn = function(kind, label, title, attrs) {

@@ -597,14 +597,66 @@ function x2OnLog(entry) {
 
 // ===== 通用特性：没有专门适配的特性也能「用一次」 =====
 // 已自动化（职业按钮 / 判定修正 / 行动框）和纯被动、数值已经算在卡上的特性，不出「使用」按钮
-var AUTOMATED_FEATS = /额外攻击|回气|动作如潮|不屈|战术思维|战术转进|究明攻击|巨人之力|符文|化兽|迅捷|狂暴|偷袭|诗人激励|功力|武艺|疾风连击|坚强防御|疾步如风|拨挡|震慑拳|圆融自在|元素同调|四象|运转周天|自我修复|神圣火花|驱散亡灵|神圣打击|强力施法|神圣干预|战争祭司|导引打击|战神祝福|战争化身|吐息武器|龙族飞翼|荒野变形|荒野伙伴|荒野复苏|原力蛮击|星图|星耀形态|宇宙预兆|奥术回想|招牌法术|预兆|专业预言|天眼通|灵光一闪|魔能炮台|奥法火器|要塞阵地|圣疗|至圣斩|圣武斩|引导神力|神圣感知|征服|守望|信实坐骑|守护灵光|勇气灵光|术法点|魔力泉涌|先天术法|超魔法|强效法术|瞬发法术|升阶法术|双生法术|谨慎法术|远程法术|延效法术|精微法术|追踪法术|转化法术|术法复苏|狂野魔法浪涌|混乱之潮|咒剑诅咒|饥渴魔刃|刃之魔契|邪魔活力|苦痛魔爆|秘法回流|巨武器|长柄武器大师|哨兵|神射手|强弩专家|擒抱者|战地施法者|幸运|防御式决斗|拦截|盾牌大师|酒馆斗殴者|徒手战斗|凶蛮打手|双持客|双武器战斗|紫龙新兵|元素掌控|武器精通|武器大师|反射闪避|魔法抗性|危机感应|侏儒狡黠|矮人体魄|精类血统|妖精血统|勇气|构装坚韧|伤害抗性|抗性$|吐息|法术反制|吸收元素|炼狱叱喝/;
+// 已自动化的特性，按管它的房间开关分组（docs/战斗规则.md 第 13 节）：开关关着、或玩家在专长栏停用了，就当「需手动」，
+// 退回属性面板「其他特性」（下拉里「使用」、次数变成一键扣次数的按钮），不会直接消失。按顺序取第一个匹配的组。
+var AUTO_SWITCH = [
+    [/额外攻击/, null], // 一直生效
+    [/反射闪避|魔法抗性|危机感应|侏儒狡黠|矮人体魄|精类血统|妖精血统|勇气|构装坚韧|伤害抗性|抗性$|守护灵光|勇气灵光|战争化身/, 'autoTraits'],
+    [/法术反制|吸收元素|炼狱叱喝/, 'hintReact'],
+    [/武器精通/, 'hintMastery'],
+    [/化兽|迅捷|吐息/, 'hintRace'],
+    [/引导神力/, ['hcCleric', 'hcPaladin']],
+    [/回气|动作如潮|不屈|战术思维|战术转进|究明攻击|巨人之力|符文/, 'hcFighter'],
+    [/功力|武艺|疾风连击|坚强防御|疾步如风|拨挡|震慑拳|圆融自在|元素同调|四象|运转周天/, 'hcMonk'],
+    [/神圣火花|驱散亡灵|神圣打击|强力施法|神圣干预|战争祭司|导引打击|战神祝福/, 'hcCleric'],
+    [/荒野变形|荒野伙伴|荒野复苏|原力蛮击|星图|星耀形态|宇宙预兆/, 'hcDruid'],
+    [/奥术回想|招牌法术|预兆|专业预言|天眼通/, 'hcWizard'],
+    [/自我修复|灵光一闪|魔能炮台|奥法火器|要塞阵地/, 'hcArtificer'],
+    [/圣疗|至圣斩|圣武斩|神圣感知|征服|守望|信实坐骑/, 'hcPaladin'],
+    [/术法点|魔力泉涌|先天术法|超魔法|强效法术|瞬发法术|升阶法术|双生法术|谨慎法术|远程法术|延效法术|精微法术|追踪法术|转化法术|术法复苏|狂野魔法浪涌|混乱之潮/, 'hcSorcerer'],
+    [/咒剑诅咒|饥渴魔刃|刃之魔契|邪魔活力|苦痛魔爆|秘法回流/, 'hcWarlock'],
+    [/狂暴|偷袭|诗人激励/, 'hcOther'],
+    [/巨武器|长柄武器大师|哨兵|神射手|强弩专家|擒抱者|战地施法者|幸运|防御式决斗|拦截|盾牌大师|酒馆斗殴者|徒手战斗|凶蛮打手|双持客|双武器战斗|紫龙新兵|元素掌控|武器大师/, 'hintFeat']
+];
+function autoSwitchOn(key) {
+    if (!key) return true;
+    if (Array.isArray(key)) return key.some(autoSwitchOn);
+    return /^hc/.test(key) ? clsOn(key) : hintOn(key);
+}
+// 名字属于哪个自动化组：null = 不是自动化的特性；否则 true / false = 现在开着 / 关着
+function autoGroupOn(n) {
+    var g = AUTO_SWITCH.filter(function(x) { return x[0].test(n); })[0];
+    return g ? autoSwitchOn(g[1]) : null;
+}
 var PASSIVE_FEATS = /^(生物种类|体型|速度|技能|豁免熟练|技能熟练|武器熟练|工具熟练|护甲受训|起始装备|施法|契约魔法|法术位|准备法术|施法属性|施法法器|戏法|改变(你的)?准备法术|黑暗视觉|属性值提升|语言|出神|敏锐感官|精灵血系|高等精灵|木精灵|适应力|多才多艺|法术书|仪式学家|学者|已知形态|野兽形态|变形时的规则|使用次数|必备工具|方案数量|已造物品|仿制魔法物品|无甲防御|龙族体魄|龙族血统|警戒|对决|箭术|防御|战斗风格|内嵌防护|哨兵之憩|特化设计|不知疲倦|德鲁伊语|工艺魔法|魔能祈唤|魔法学徒|医疗师|巫咒战士|圣职|记忆法术|扩展与替换法术书|将一道法术抄写到法术书中|替换法术书|准备一环或以上的法术|魔法连结|兽性本能)$|子职|法术$|法术表|扩展法术|行业工具|魔法物品方案|原初职能|^领袖之证$/;
-function featKind(name) {
+// 开着的效果在房间关掉对应开关后，「结束」按钮仍然留在属性面板「职业」一行（有开始就要有结束）
+var END_WHEN_OFF = [
+    ['giantmight', 'cx-giantend', '结束巨人之力', 'hcFighter'], ['frostrune', 'cx-end-frostrune', '结束寒霜符文', 'hcFighter'],
+    ['hillrune', 'cx-end-hillrune', '结束山丘符文', 'hcFighter'], ['stormrune', 'cx-end-stormrune', '结束风暴符文', 'hcFighter'],
+    ['superior', 'cx-end-superior', '结束无懈可击', 'hcMonk'], ['attuned', 'cx-mk-attuneend', '结束元素同调', 'hcMonk'],
+    ['wildshape', 'cx-dr-wsend', '结束荒野变形', 'hcDruid'], ['starry', 'cx-dr-starend', '结束星耀形态', 'hcDruid'],
+    ['thirdeye', 'cx-end-thirdeye', '结束天眼通', 'hcWizard'], ['innate', 'cx-so-innateend', '结束先天术法', 'hcSorcerer'],
+    ['raging', 'cf-rageend', '结束狂暴', 'hcOther'], ['shifted', 'cx-end-shifted', '结束化兽', 'hintRace'], ['dflight', 'cx-end-dflight', '收起龙翼', 'hintRace']
+];
+function endBtnsWhenOff(it) {
+    var b = END_WHEN_OFF.filter(function(x) { return !autoSwitchOn(x[3]) && hasStatus(it, x[0]); }).map(function(x) {
+        return cxBtn(x[1], x[2], x[2] + '（这项自动化在房间设置里关着，但效果还开着，可以在这里结束）');
+    });
+    if (!autoSwitchOn('hcFighter') && !hasStatus(it, 'giantmight') && it.gmSize) b.push(cxBtn('cx-giantsize', '恢复原体型', '巨人之力已经结束：把棋子缩回原来的大小'));
+    return b;
+}
+// sh：哪张卡（玩家在专长栏停用的专长按「需手动」算）
+function featKind(name, sh) {
     var n = String(name || '').replace(/\s/g, '').replace(/。$/, '');
     if (/圣誓法术|扩展法术|法术表|^原初之一的教习$/.test(n)) return 'passive'; // 始终准备的法术列表、给专长的祈唤
     var fm = typeof featByName === 'function' && featByName(n); // 专长模块登记过的
-    if (fm) return fm.passive ? 'passive' : 'auto';
-    if (AUTOMATED_FEATS.test(n)) return 'auto';
+    if (fm) {
+        if (fm.passive) return 'passive';
+        var off = sh && featOffList(sh).some(function(o) { return fm.names.indexOf(o) >= 0; });
+        return hintOn('hintFeat') && !off ? 'auto' : 'manual';
+    }
+    var on = autoGroupOn(n);
+    if (on !== null) return on ? 'auto' : 'manual';
     if (PASSIVE_FEATS.test(n)) return 'passive';
     return 'manual';
 }
@@ -612,7 +664,7 @@ function genericFeats(sh) {
     var seen = {};
     return (sh && sh.features || []).map(function(f, i) { return { f: f, i: i }; }).filter(function(x) {
         var n = String(x.f.name || '').trim();
-        if (!n || seen[n] || featKind(n) !== 'manual') return false;
+        if (!n || seen[n] || featKind(n, sh) !== 'manual') return false;
         seen[n] = true;
         return true;
     });
@@ -621,7 +673,7 @@ function genericFeats(sh) {
 function genericRes(it, sh) {
     return (it.res || []).filter(function(r) {
         var n = String(r.name || '');
-        return !/环法术位$/.test(n) && !AUTOMATED_FEATS.test(n) && num(r.max, 0) > 0;
+        return !/环法术位$/.test(n) && !(autoGroupOn(n) === true && featKind(n, sh) === 'auto') && num(r.max, 0) > 0; // 自动化关着 / 专长停用：退回一键扣次数
     });
 }
 function genericRowHtml(it) {
@@ -644,8 +696,9 @@ function genericUse(it, sh, what) {
         var fr = featRes(it, String(f.name).slice(0, 20), 0);
         if (fr && fr.r && num(fr.r.max, 0) > 0 && !spendFeat(it, String(fr.r.name), 0)) return;
         op({ op: 'chat', text: '🔹 ' + (it.label || sh.name) + ' 使用「' + f.name + '」' + (fr && fr.r ? '（剩 ' + Math.max(0, num(fr.r.cur, 0) - 1) + '/' + fr.r.max + '）' : '') });
-        if (entryActionable(f.text)) castFromSheet(sh, { kind: 'feat', idx: String(sh.features.indexOf(f)) });
-        else notice('「' + f.name + '」没有自动化：按特性说明手动处理（说明在角色卡「特性与专长」里）', false, 5000);
+        var cnt = fr && fr.r ? '' : '；没有记次数，需要的话在棋子「资源」里加一条「' + String(f.name).slice(0, 20) + '」，之后点「使用」会自动扣';
+        if (entryActionable(f.text)) { castFromSheet(sh, { kind: 'feat', idx: String(sh.features.indexOf(f)) }); if (cnt) notice('「' + f.name + '」' + cnt.slice(1), false, 5000); }
+        else notice('「' + f.name + '」没有自动化：按特性说明手动处理（说明在角色卡「特性与专长」里）' + cnt, false, 6000);
         return;
     }
     if (what.indexOf('r:') === 0) {
@@ -668,7 +721,7 @@ function autoStatusHtml(sh) {
         var n = String(f.name || '').replace(/。$/, '').trim();
         if (!n || seen[n]) return;
         seen[n] = true;
-        var k = featKind(n);
+        var k = featKind(n, sh);
         if (k === 'auto') auto.push(n); else if (k === 'manual') manual.push(n);
     });
     if (!auto.length && !manual.length) return '';
@@ -707,7 +760,7 @@ function sheetReimportSync(old, sh) {
     var oldNames = {};
     (old.features || []).forEach(function(f) { oldNames[f.name] = 1; });
     var added = (sh.features || []).filter(function(f) { return f.name && !oldNames[f.name]; }).map(function(f) { return f.name; });
-    var manual = added.filter(function(n) { return featKind(n) === 'manual'; });
+    var manual = added.filter(function(n) { return featKind(n, sh) === 'manual'; });
     var msg = '已用新卡更新「' + sh.name + '」' + (sh.class ? '：' + sh.class + (sh.subclass ? '·' + sh.subclass : '') + ' ' + (sh.level || '') + ' 级' : '') +
         (patches.length ? '；' + patches.length + ' 个棋子的血量上限 / AC / 资源跟着更新' : '') +
         (added.length ? '；新增特性 ' + added.length + ' 个' + (manual.length ? '，其中需要手动处理：' + manual.join('、') : '（都已自动化或是被动）') : '');
@@ -720,7 +773,7 @@ var FEAT_ROUTES = [[/咒剑诅咒|hexblade'?s\s*curse/i, 'cx-wl-curse'], [/^圣�
 function featRoute(sh, name, caster) {
     var n = String(name || '').replace(/\s|。$/g, '');
     var r = FEAT_ROUTES.filter(function(x) { return x[0].test(n); })[0];
-    if (!r || !caster || !canEdit(caster)) return false;
+    if (!r || !caster || !canEdit(caster) || featKind(n, sh) !== 'auto') return false; // 自动化关着：按普通特性处理
     x2SelAct(r[1], caster, sh);
     return true;
 }

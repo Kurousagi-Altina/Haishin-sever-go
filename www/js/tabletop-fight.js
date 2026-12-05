@@ -722,7 +722,7 @@ function featLeft(tok, name, max) { var fr = featRes(tok, name, max); return fr 
 
 function classRowHtml(it) {
     var sh = it.sheet && sheets[it.sheet];
-    if (!sh || !canEdit(it) || !hintOn('hintClass')) return '';
+    if (!sh || !canEdit(it)) return ''; // 每个职业各自看 clsOn（含总开关）；种族按钮、关了开关后的「结束」按钮不受职业总开关影响
     var b = [], bar = classLevel(sh, '野蛮人'), fig = classLevel(sh, '战士'), bard = classLevel(sh, '吟游诗人');
     if (clsOn('hcOther') && sheetHasEntry(sh, /狂暴|rage/i) && (bar || /狂暴/.test(JSON.stringify(sh.features || [])))) {
         var lvB = bar || parseInt(sh.level, 10) || 1;
@@ -741,7 +741,7 @@ function classRowHtml(it) {
         var lvD = bard || parseInt(sh.level, 10) || 1, cha = Math.max(1, sheetAbilityMod(sh, 'cha'));
         b.push('<button class="tt-btn small" data-act="cf-bardic" title="附赠动作：60 尺内一名其他生物获得一颗诗人激励骰（' + byLevel(CF.bardDie, lvD) + '）">🎵 诗人激励（' + featLeft(it, '诗人激励', cha) + '）</button>');
     }
-    b = b.concat(cxPanelBtns(it, sh)); // tabletop-class.js：战士 / 符文骑士 / 化兽…
+    b = b.concat(cxPanelBtns(it, sh), endBtnsWhenOff(it)); // tabletop-class.js：战士 / 符文骑士 / 化兽…；开关关了但效果还开着的「结束」按钮（tabletop-class2.js）
     return b.length ? '<div class="prop-row"><label>职业</label><span class="prop-btns" style="margin:0;">' + b.join('') + '</span></div>' : '';
 }
 

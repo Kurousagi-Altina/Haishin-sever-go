@@ -708,6 +708,7 @@ function modsHtml(sh, edit) {
     var auto = autoMods(sh), mods = Array.isArray(sh.mods) ? sh.mods : [];
     if (!auto.length && !mods.length && !edit) return '';
     var h = '<div class="side-section mods-box"><h5>判定修正 <span class="tt-hint">结算攻击 / 豁免 / 伤害时自动生效，日志里会注明</span></h5>';
+    if (auto.length && !hintOn('autoTraits')) h += '<div class="tt-hint" style="color:#ffb74d;">房间设置里「按特性名自动识别判定修正」关着：下面标「自动」的不会生效，请按特性说明手动处理（手动加的照常生效）</div>';
     auto.forEach(function(m) {
         h += '<div class="mod-row' + (m.off ? ' off' : '') + '"><span class="mod-tag auto">自动</span><b>' + escapeHtml(m.name) + '</b> <span class="tt-hint">' + escapeHtml(m.desc) + '</span>' +
             (edit && !m.fixed ? '<button class="tt-btn small" data-act="' + (m.off ? 'modon' : 'modoff') + '" data-name="' + escapeHtml(m.name) + '" title="' +

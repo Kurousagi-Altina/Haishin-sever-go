@@ -319,7 +319,11 @@ func (room *TTRoom) traitsOf(it map[string]interface{}) *ttTraits {
 			}
 		}
 		// 1. manual modifiers
-		for _, m := range append(ttSheetList(sh, "mods"), ttSheetList(sh, "featMods")...) { // 手动修正 + 专长模块同步过来的（tabletop-feats.js）
+		mods := ttSheetList(sh, "mods")
+		if room.setting("hintFeat", true) { // 专长模块同步过来的（tabletop-feats.js）；房间关了「专长」就不算
+			mods = append(mods, ttSheetList(sh, "featMods")...)
+		}
+		for _, m := range mods { // 手动修正 + 专长
 			if ttBool(m["off"]) {
 				continue
 			}

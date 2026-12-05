@@ -180,11 +180,11 @@ function featsBoxHtml(sh, edit) {
         if (onCard || added || isOff) found.push({ f: f, onCard: onCard, added: added, off: isOff });
     });
     var h = '<details class="side-section feats-box"' + (found.length ? ' open' : '') + '><summary><b>🎖 专长</b> <span class="tt-hint">识别到 ' + found.length + ' 个' +
-        (hintOn('hintFeat') ? '' : '（房间设置里「专长」自动化关着）') + '</span></summary>';
+        (hintOn('hintFeat') ? '' : '（房间设置里「专长」自动化关着：在属性面板「其他特性」里手动使用）') + '</span></summary>';
     h += found.map(function(x) {
         var f = x.f, tip = [f.summary, f.auto ? '自动：' + f.auto : '', f.manual ? '手动：' + f.manual : ''].filter(Boolean).join('\n');
         return '<div class="feat-line' + (x.off ? ' off' : '') + '" title="' + escapeHtml(tip) + '"><b>' + escapeHtml(f.name) + '</b> <span class="tt-hint">' + escapeHtml(f.cat || '') +
-            (x.added ? ' · 手动添加' : '') + (x.off ? ' · 已停用' : '') + (f.passive ? ' · 数值已在卡上' : '') + '</span>' +
+            (x.added ? ' · 手动添加' : '') + (x.off ? ' · 已停用（在属性面板「其他特性」里手动使用）' : '') + (f.passive ? ' · 数值已在卡上' : '') + '</span>' +
             (edit ? (x.added && !x.onCard ? '<button class="tt-btn small" data-featdel="' + escapeHtml(f.name) + '">移除</button>' :
                 '<button class="tt-btn small" data-feattoggle="' + escapeHtml(f.name) + '">' + (x.off ? '启用' : '停用') + '</button>') : '') +
             '<div class="tt-hint">' + escapeHtml(f.auto || f.summary || '') + (f.manual ? ' · 手动：' + escapeHtml(f.manual) : '') + '</div></div>';
@@ -196,7 +196,7 @@ function featsBoxHtml(sh, edit) {
             ['起源', '通用', '战斗风格', '传奇恩惠'].map(function(c) {
                 var fs = FEAT_MODS.filter(function(f) { return (f.cat || '通用') === c && !have[f.key]; });
                 return fs.length ? '<optgroup label="' + c + '">' + fs.map(function(f) { return '<option value="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + '</option>'; }).join('') + '</optgroup>' : '';
-            }).join('') + '</select></div><div class="tt-hint">卡上写了的专长自动识别；没写的可以在这里加，不想要自动处理的可以停用（只影响你这张卡）。</div>';
+            }).join('') + '</select></div><div class="tt-hint">卡上写了的专长自动识别；没写的可以在这里加，不想要自动处理的可以停用（只影响你这张卡，停用后在属性面板「其他特性」里手动使用）。</div>';
     }
     return h + '</details>';
 }
