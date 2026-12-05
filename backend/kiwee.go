@@ -68,6 +68,8 @@ type kiweeMon struct {
 	Size   string `json:"size"`
 	Token  bool   `json:"token"`
 	Art    bool   `json:"art"`
+	Ref    bool   `json:"ref,omitempty"` // 整本导入：冒险里用到、收在别的书里的怪
+	Old    bool   `json:"old,omitempty"` // 只有 2014 旧版
 	rank   int
 }
 
@@ -436,7 +438,7 @@ func kiweeMonster(key string, depth int) (map[string]interface{}, string, error)
 	}
 	kiwee.mu.Lock()
 	file := kiwee.files[src]
-	if file == "" && depth > 0 { // 别的书复制 2014 版怪物图鉴（MM）的怪当底稿：MM 不进索引，但底稿要读得到
+	if file == "" { // 2014 版怪物图鉴（MM）等不进索引，但别的书拿它当底稿、冒险里用到它没有 2024 版的怪时要读得到
 		file = kiwee.allFiles[src]
 	}
 	kiwee.mu.Unlock()
@@ -811,15 +813,196 @@ func kiweeHandleSource(w http.ResponseWriter, src string) {
 	}
 	kiwee.mu.Lock()
 	var out []kiweeMon
+	have := map[string]bool{}
 	for _, m := range kiwee.list {
 		if m.Source == src {
 			out = append(out, m)
+			have[strings.ToLower(m.En)] = true
 		}
 	}
 	kiwee.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	refs := kiweeAdventureRefs(src) // 冒险正文里用到、但收在怪物图鉴等别的书里的怪（地精、狼……）
+	var extra []kiweeMon
+	for _, m := range refs {
+		if !have[strings.ToLower(m.En)] {
+			have[strings.ToLower(m.En)] = true
+			extra = append(extra, m)
+		}
+	}
+	sort.Slice(extra, func(i, j int) bool { return extra[i].Name < extra[j].Name })
+	out = append(out, extra...)
 	if out == nil {
 		out = []kiweeMon{}
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"results": out})
+}
+
+// ===== 冒险里用到的怪：正文里的 {@creature 名字|书} =====
+
+var kiweeRefCache = struct {
+	sync.Mutex
+	m map[string][]kiweeMon
+}{m: map[string][]kiweeMon{}}
+
+var kiweeCreatureRe = regexp.MustCompile(`\{@creature ([^}|]+)(?:\|([^}|]*))?`)
+
+// kiweeAdventureRefs: 这本冒险（或书）正文里提到的所有怪物，换成能导入的条目——有 2024 版（XMM 等同英文名）的用
+// 2024 版，没有的用原书（如 2014 版怪物图鉴，条目带 Old = true）。这本书自己的怪也在里面，调用方去重。
+func kiweeAdventureRefs(src string) []kiweeMon {
+	kiweeRefCache.Lock()
+	if v, ok := kiweeRefCache.m[src]; ok {
+		kiweeRefCache.Unlock()
+		return v
+	}
+	kiweeRefCache.Unlock()
+	var raw []byte
+	for _, f := range []struct{ dir, name string }{{"data/adventure/", "adventure-" + strings.ToLower(src) + ".json"}, {"data/book/", "book-" + strings.ToLower(src) + ".json"}} {
+		if b, err := kiweeDataAt(f.dir, f.name, kiweeTTL); err == nil {
+			raw = b
+			break
+		}
+	}
+	var out []kiweeMon
+	if raw != nil {
+		var doc interface{}
+		json.Unmarshal(raw, &doc)
+		type ref struct{ name, src string }
+		seen := map[ref]bool{}
+		var refs []ref
+		var walk func(v interface{})
+		walk = func(v interface{}) {
+			switch x := v.(type) {
+			case string:
+				for _, m := range kiweeCreatureRe.FindAllStringSubmatch(x, -1) {
+					r := ref{strings.TrimSpace(m[1]), strings.TrimSpace(m[2])}
+					if r.src == "" {
+						r.src = "MM" // 5etools：不写出处 = 2014 版怪物图鉴
+					}
+					if r.name != "" && kiweeSourceRe.MatchString(r.src) && !seen[r] {
+						seen[r] = true
+						refs = append(refs, r)
+					}
+				}
+			case []interface{}:
+				for _, y := range x {
+					walk(y)
+				}
+			case map[string]interface{}:
+				for _, y := range x {
+					walk(y)
+				}
+			}
+		}
+		walk(doc)
+		got := map[string]bool{}
+		books := map[string]map[string]map[string]interface{}{} // 每本书只解析一次：小写名字 / 英文名 → 怪物
+		for _, r := range refs {
+			if m, ok := kiweeResolveRef(r.name, r.src, books); ok && !got[m.Key] {
+				got[m.Key] = true
+				out = append(out, m)
+			}
+		}
+	}
+	kiwee.mu.Lock()
+	loading := kiwee.loading
+	kiwee.mu.Unlock()
+	if !loading { // 后台还在加载别的书时不缓存（2024 版可能还没进索引）
+		kiweeRefCache.Lock()
+		kiweeRefCache.m[src] = out
+		kiweeRefCache.Unlock()
+	}
+	return out
+}
+
+// kiweeResolveRef: 冒险里写的「名字|书」→ 能导入的条目（优先 2024 版）
+func kiweeResolveRef(name, src string, books map[string]map[string]map[string]interface{}) (kiweeMon, bool) {
+	return kiweeResolveRefAt(name, src, books, 0)
+}
+
+func kiweeResolveRefAt(name, src string, books map[string]map[string]map[string]interface{}, depth int) (kiweeMon, bool) {
+	upper := strings.ToUpper(src)
+	kiwee.mu.Lock()
+	file := ""
+	for s, f := range kiwee.allFiles { // 出处大小写不一定一致（PaBTSO / PABTSO）
+		if strings.ToUpper(s) == upper {
+			src, file = s, f
+			break
+		}
+	}
+	kiwee.mu.Unlock()
+	if file == "" {
+		return kiweeMon{}, false
+	}
+	idx, ok := books[src]
+	if !ok {
+		idx = map[string]map[string]interface{}{}
+		if data, err := kiweeData(file); err == nil {
+			var doc struct {
+				Monster []map[string]interface{} `json:"monster"`
+			}
+			if json.Unmarshal(data, &doc) == nil {
+				for _, m := range doc.Monster {
+					for _, k := range []string{"name", "ENG_name"} {
+						if v, _ := m[k].(string); v != "" {
+							if _, dup := idx[strings.ToLower(v)]; !dup {
+								idx[strings.ToLower(v)] = m
+							}
+						}
+					}
+				}
+			}
+		}
+		books[src] = idx
+	}
+	if m := idx[strings.ToLower(name)]; m != nil {
+		ms, _ := m["source"].(string)
+		if ms == "" {
+			ms = src
+		}
+		ent := kiweeEntry(m, ms)
+		if kiweeSkip[ms] && depth == 0 { // 2014 旧书的怪：数据里写了 2024 重印版（reprintedAs，如 地精 → 地精战士）就用它
+			if arr, ok := m["reprintedAs"].([]interface{}); ok {
+				for _, x := range arr {
+					ref := ""
+					switch v := x.(type) {
+					case string:
+						ref = v
+					case map[string]interface{}:
+						ref, _ = v["uid"].(string)
+					}
+					rn, rs, _ := strings.Cut(ref, "|")
+					if rn == "" || rs == "" || kiweeSkip[rs] {
+						continue
+					}
+					if re, ok := kiweeResolveRefAt(rn, rs, books, 1); ok && !re.Old {
+						return re, true
+					}
+				}
+			}
+		}
+		if best, ok := kiweeNewest(ent.En); ok { // 同英文名有 2024 版就用 2024 版
+			best.Ref = true
+			return best, true
+		}
+		ent.Ref = true
+		ent.Old = kiweeSkip[ms]
+		return ent, true
+	}
+	return kiweeMon{}, false
+}
+
+// kiweeNewest: 同英文名的怪在索引里最好的版本（2024 怪物图鉴优先；索引里没有 2014 旧书）
+func kiweeNewest(en string) (kiweeMon, bool) {
+	key := strings.ToLower(en)
+	kiwee.mu.Lock()
+	defer kiwee.mu.Unlock()
+	var best kiweeMon
+	found := false
+	for _, m := range kiwee.list {
+		if strings.ToLower(m.En) == key && (!found || kiweeBetter(m, best)) {
+			best, found = m, true
+		}
+	}
+	return best, found
 }

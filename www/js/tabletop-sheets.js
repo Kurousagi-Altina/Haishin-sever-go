@@ -1032,6 +1032,7 @@ function booksHtml() {
     h += '<div class="side-section"><h5>' + escapeHtml(book.name) + ' <span class="tt-hint">' + escapeHtml(book.source) + '</span></h5>';
     if (!bookImp.list) return h + '<div class="tt-hint">正在读取这本书的怪物…</div></div>';
     var list = bookImp.list, have = list.filter(function(m) { return bookHave(m.key); }).length;
+    var nRef = list.filter(function(m) { return m.ref; }).length, nOld = list.filter(function(m) { return m.old; }).length; // 冒险正文里用到、收在怪物图鉴等别的书里的怪
     if (bookImp.running) {
         h += '<div class="bk-progress"><div class="bar" style="width:' + Math.round(bookImp.done / Math.max(1, bookImp.total) * 100) + '%"></div></div>' +
             '<div class="tt-hint">正在导入 ' + bookImp.done + ' / ' + bookImp.total + (bookImp.cur ? '：' + escapeHtml(bookImp.cur) : '') + '</div>' +
@@ -1042,11 +1043,12 @@ function booksHtml() {
             (bookImp.failed.length ? '<button class="tt-btn small" data-act="bkretry" style="margin-bottom:6px;">重试失败的 ' + bookImp.failed.length + ' 个</button>' : '');
         h += '<div class="lobby-row" style="gap:6px;"><button class="tt-btn primary" data-act="bkrun"' + (have >= list.length ? ' disabled' : '') + '>导入全部（' + (list.length - have) + ' 个）</button>' +
             '<button class="tt-btn small" data-act="bklist">换一本</button></div>' +
-            '<div class="tt-hint">共 ' + list.length + ' 个' + (have ? '，房间里已有 ' + have + ' 个（会跳过）' : '') + '。导入只建怪物卡，不放到地图上；每个要下载头像和立绘，几十个大约要一两分钟。</div>';
+            '<div class="tt-hint">共 ' + list.length + ' 个' + (nRef ? '（书里新增 ' + (list.length - nRef) + ' 个，冒险里用到的通用怪物 ' + nRef + ' 个' + (nOld ? '，其中 ' + nOld + ' 个没有 2024 版、用 2014 版' : '') + '）' : '') +
+            (have ? '，房间里已有 ' + have + ' 个（会跳过）' : '') + '。导入只建怪物卡，不放到地图上；每个要下载头像和立绘，几十个大约要一两分钟。</div>';
     }
     h += '<div class="bk-list">' + list.map(function(m) {
         var own = bookHave(m.key);
-        return '<div class="bk-item' + (own ? ' have' : '') + '"><span>' + escapeHtml(m.name) + '</span><span class="tt-hint">' + escapeHtml([m.cr ? 'CR ' + m.cr : '', m.type].filter(Boolean).join(' · ')) + (own ? ' · 已有' : '') + '</span></div>';
+        return '<div class="bk-item' + (own ? ' have' : '') + '"><span>' + escapeHtml(m.name) + '</span><span class="tt-hint">' + escapeHtml([m.cr ? 'CR ' + m.cr : '', m.type, m.ref ? (m.old ? '冒险里用到 · 2014 版' : '冒险里用到 · ' + m.source) : ''].filter(Boolean).join(' · ')) + (own ? ' · 已有' : '') + '</span></div>';
     }).join('') + '</div></div>';
     return h;
 }
