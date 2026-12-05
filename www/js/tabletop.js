@@ -1379,7 +1379,8 @@ function drawToken(it) {
     if (it.rot) ctx.rotate(it.rot * Math.PI / 180);
     if (it.flipX) ctx.scale(-1, 1);
     var r = Math.min(w, h) / 2;
-    if (hasStatus(it, 'wildshape')) drawShapeGlow(r); // 德鲁伊荒野变形：发光（变形结束才消失）
+    var sgk = shapeGlowKind(it);
+    if (sgk) drawShapeGlow(r, sgk); // 德鲁伊荒野变形 / 星耀形态：发光（变形结束才消失）
     if (it.circle || !img) {
         ctx.save();
         ctx.beginPath();
@@ -1451,10 +1452,31 @@ function drawToken(it) {
     }
 }
 
-// 荒野变形的光晕：绿色柔光一呼一吸，只要还有「荒野变形」状态就一直画（状态去掉才没有）
+// 变形光晕：只要还有「荒野变形」/「星耀形态」状态就一直画（状态去掉才没有）
+// 星辰结社的德鲁伊（星耀形态，或卡上是星辰结社时的荒野变形）用星光配色：深蓝紫的星云光晕 + 闪烁的四角星和星座连线；
+// 星座不同主色不同：射手 = 金色，圣杯 = 银蓝，巨龙 = 紫色。其他德鲁伊仍是绿色柔光
 var shapeGlowTimer = null;
-function drawShapeGlow(r) {
+var STAR_GLOW = { // [内圈, 外圈, 星星] 的 rgb
+    archer: ['255,202,40', '57,73,171', '255,241,118'],
+    chalice: ['144,202,249', '48,63,159', '227,242,253'],
+    dragon: ['186,104,200', '74,20,140', '243,229,245'],
+    '': ['159,168,218', '63,81,181', '232,234,246']
+};
+function shapeGlowKind(it) {
+    var st = statusList(it).filter(function(s) { return s.id === 'starry'; })[0];
+    if (st) return { star: true, form: STAR_GLOW[st.form] ? st.form : '' };
+    if (!hasStatus(it, 'wildshape')) return null;
+    var sh = it.sheet && sheets[it.sheet];
+    if (sh && typeof isStars === 'function' && isStars(sh)) return { star: true, form: '' };
+    return { star: false };
+}
+function drawShapeGlow(r, kind) {
     var t = Date.now() / 1000, k = 0.55 + 0.45 * Math.sin(t * 2.4);
+    if (kind && kind.star) drawStarGlow(r, t, k, STAR_GLOW[kind.form] || STAR_GLOW['']);
+    else drawGreenGlow(r, t, k);
+    if (!shapeGlowTimer) shapeGlowTimer = setTimeout(function() { shapeGlowTimer = null; requestRender(); }, 60); // 继续动
+}
+function drawGreenGlow(r, t, k) {
     var outer = r * (1.45 + 0.12 * k);
     var gr = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, outer);
     gr.addColorStop(0, 'rgba(129,199,132,' + (0.55 + 0.25 * k).toFixed(3) + ')');
@@ -1473,7 +1495,57 @@ function drawShapeGlow(r) {
         ctx.fill();
     }
     ctx.restore();
-    if (!shapeGlowTimer) shapeGlowTimer = setTimeout(function() { shapeGlowTimer = null; requestRender(); }, 60); // 继续动
+}
+function drawStarGlow(r, t, k, c) {
+    var outer = r * (1.55 + 0.12 * k);
+    ctx.save();
+    var gr = ctx.createRadialGradient(0, 0, r * 0.92, 0, 0, outer); // 星云：贴着棋子的一圈是星座主色，往外渐变成夜空蓝紫
+    gr.addColorStop(0, 'rgba(' + c[0] + ',' + (0.6 + 0.25 * k).toFixed(3) + ')');
+    gr.addColorStop(0.35, 'rgba(' + c[0] + ',' + (0.28 + 0.12 * k).toFixed(3) + ')');
+    gr.addColorStop(0.7, 'rgba(' + c[1] + ',' + (0.22 + 0.1 * k).toFixed(3) + ')');
+    gr.addColorStop(1, 'rgba(' + c[1] + ',0)');
+    ctx.beginPath();
+    ctx.arc(0, 0, outer, 0, Math.PI * 2);
+    ctx.fillStyle = gr;
+    ctx.fill();
+    var n = 7, pts = [];
+    for (var i = 0; i < n; i++) { // 绕着转的星座：半径错落，慢慢转
+        var ang = t * 0.35 + i * Math.PI * 2 / n, rr = r * (1.12 + 0.22 * Math.sin(i * 2.3 + t * 0.6));
+        pts.push([Math.cos(ang) * rr, Math.sin(ang) * rr, 0.5 + 0.5 * Math.sin(t * 3.1 + i * 1.7)]);
+    }
+    ctx.beginPath(); // 星座连线
+    for (var p = 0; p < n; p++) { if (p) ctx.lineTo(pts[p][0], pts[p][1]); else ctx.moveTo(pts[p][0], pts[p][1]); }
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(' + c[2] + ',' + (0.18 + 0.12 * k).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(0.8 / view.s, r * 0.02);
+    ctx.stroke();
+    for (var q = 0; q < n; q++) drawTwinkle(pts[q][0], pts[q][1], r * (0.07 + 0.05 * pts[q][2]), c[2], 0.45 + 0.55 * pts[q][2]);
+    for (var d = 0; d < 10; d++) { // 星尘：小亮点忽明忽暗
+        var a2 = d * 2.39996 - t * 0.2, r2 = r * (0.95 + 0.5 * ((d * 0.618) % 1));
+        ctx.beginPath();
+        ctx.arc(Math.cos(a2) * r2, Math.sin(a2) * r2, Math.max(0.8 / view.s, r * 0.022), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,' + Math.max(0, 0.15 + 0.6 * Math.sin(t * 2.2 + d * 1.3)).toFixed(3) + ')';
+        ctx.fill();
+    }
+    ctx.restore();
+}
+function drawTwinkle(x, y, s, rgb, a) { // 四角星 + 小光晕
+    s = Math.max(1.5 / view.s, s);
+    var g = ctx.createRadialGradient(x, y, 0, x, y, s * 1.6);
+    g.addColorStop(0, 'rgba(' + rgb + ',' + (0.55 * a).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(' + rgb + ',0)');
+    ctx.beginPath();
+    ctx.arc(x, y, s * 1.6, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.beginPath();
+    for (var i = 0; i < 8; i++) {
+        var ang = i * Math.PI / 4 - Math.PI / 2, rr = i % 2 ? s * 0.28 : s;
+        if (i) ctx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr); else ctx.moveTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,' + Math.min(1, 0.4 + 0.6 * a).toFixed(3) + ')';
+    ctx.fill();
 }
 
 // 屏幕尺寸固定的文字标签；below=true 时画在点的下方
