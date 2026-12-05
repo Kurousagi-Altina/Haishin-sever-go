@@ -392,13 +392,14 @@ function x2TargetBtns(e, t, r) {
     }
     if (!c || !csh || !mine || !tok) return h;
     var weaponHit = r.kind === 'attack' && hit && !r.spell && !/法术|戏法/.test(r.name || '');
-    // 至圣斩 / 其他斩击法术：近战武器（或徒手）命中后，附赠动作
-    if (weaponHit && r.melee && clsOn('hcPaladin') && !isDeadToken(tok)) {
-        if (hasDivineSmite(csh) && !masteryDone[e.id + ':' + t.id + ':smite'])
-            h += btn('pldsm', '✨ 至圣斩', '至圣斩（附赠动作）：2d8 光耀，每高一环 +1d8；对邪魔 / 亡灵再 +1d8。' + (t.hit === 'crit' ? '这次是重击，骰子自动翻倍。' : '') + '可以选免费（圣武斩）或花法术位');
-        if (smiteSpells(csh).length && !masteryDone[e.id + ':' + t.id + ':smite2'])
-            h += btn('plsmite', '⚡ 斩击法术', '命中后附赠动作施放卡上的斩击法术（' + smiteSpells(csh).map(function(x) { return x.s.name; }).join('、') + '），目标自动选好');
-    }
+    // 至圣斩：近战武器（或徒手）命中后，附赠动作
+    if (weaponHit && r.melee && clsOn('hcPaladin') && !isDeadToken(tok) && hasDivineSmite(csh) && !masteryDone[e.id + ':' + t.id + ':smite'])
+        h += btn('pldsm', '✨ 至圣斩', '至圣斩（附赠动作）：2d8 光耀，每高一环 +1d8；对邪魔 / 亡灵再 +1d8。' + (t.hit === 'crit' ? '这次是重击，骰子自动翻倍。' : '') + '可以选免费（圣武斩）或花法术位');
+    // 命中后施放的法术（斩击法术、捕获打击、荆棘之雨）：卡上有就出按钮，不看职业开关（tabletop-wspell.js）
+    var rlist = weaponHit && !isDeadToken(tok) ? wsRiderList(csh, r, t) : [];
+    if (rlist.length && !masteryDone[e.id + ':' + t.id + ':smite2'])
+        h += btn('plsmite', '⚡ 命中后施法', '命中后附赠动作施放：' + rlist.map(function(x) { return x.s.name; }).join('、') + '。额外伤害随这次攻击造成' + (t.hit === 'crit' ? '（这次重击，骰子自动翻倍）' : '') + '，豁免只决定状态；目标自动选好');
+    h += wsLogBtns(e, t, r, btn); // 翠炎跳跃 / 闪电溅射
     // 盾牌大师·盾击：攻击动作中的近战武器攻击命中 5 尺内的生物，每回合一次
     if (weaponHit && r.melee && hintOn('hintFeat') && sheetFeat(csh, 'shieldmaster') && !isDeadToken(tok) && creatureDist(c, tok) <= 5 && !onceBtnUsed(c, 'sbKey') && !masteryDone[e.id + ':bash'])
         h += btn('ftbash', '🛡 盾击', '盾牌大师·盾击（每回合一次，装备着盾牌）：目标力量豁免（DC ' + (8 + abilMod(csh, 'str') + sheetProf(csh)) + '），失败推离 5 尺或倒地（你选）');
@@ -434,16 +435,23 @@ function x2Click(el, d) {
         });
         break;
     case 'plsmite':
-        var list = smiteSpells(csh);
+        var list = wsRiderList(csh, r, t);
         var go = function(i) {
             masteryDone[d.log + ':' + d.tok + ':smite2'] = true;
             el.remove();
-            actPreset = { caster: c, targets: [tgt.id], cost: 'b', at: Date.now() };
+            var tg = [tgt.id], key = wsRiderName(csh.spells[i] && csh.spells[i].name);
+            if (key && WS_RIDERS[key].splash) sortedItems().forEach(function(o) { // 荆棘之雨：目标和它周围 5 尺内的每个生物
+                if (o.kind === 'token' && o.id !== tgt.id && isCreature(o) && !isDeadToken(o) && creatureDist(o, tgt) <= WS_RIDERS[key].splash) tg.push(o.id);
+            });
+            actPreset = { caster: c, targets: tg, cost: 'b', at: Date.now(), crit: crit };
             castFromSheet(csh, { kind: 'spell', idx: String(i) });
-            if (crit) notice('这次是重击：斩击法术的伤害骰请在行动框里翻倍', false, 5000);
         };
         if (list.length === 1) go(list[0].i);
         else ttAsk({ title: '⚡ 斩击法术', text: '命中后附赠动作施放：', choices: list.map(function(x) { return { label: x.s.name, value: String(x.i) }; }) }).then(function(v) { if (v != null) go(+v); });
+        break;
+    case 'wsleap':
+    case 'wssplash':
+        wsLogClick(d, ent, c, csh, tgt, el);
         break;
     case 'ftbash':
         masteryDone[d.log + ':bash'] = true;
@@ -620,6 +628,7 @@ function x2TargetMods(a, caster, tgt, o, first) {
             o.bonus = (o.bonus || []).concat([{ dice: '1d6', type: '力场' }]);
             notes.push('猎人印记：+1d6 力场');
         }
+        wbTargetMods(a, caster, tgt, o, notes); // 神恩 / 魔化武器 / 元素武器 / 十字军披风…（tabletop-wspell.js）
         if (a.isSpell && hasStatus(caster, 'innate') && csh && sorLv(csh) && clsOn('hcSorcerer')) {
             o.mode = o.mode === 'dis' ? '' : 'adv';
             notes.push('先天术法：法术攻击优势');
@@ -634,6 +643,7 @@ function x2TargetMods(a, caster, tgt, o, first) {
 function x2AfterAction(a, caster) {
     if (!caster) return;
     fmAfter(a, caster); // 专长模块（tabletop-feats.js）
+    wbAfter(a, caster); // 西风打击：用掉
     var s = caster.sheet && sheets[caster.sheet];
     if (a.metaCost && s) {
         cxSpendN(caster, RE_SP, '术法点', spMax(s), a.metaCost);

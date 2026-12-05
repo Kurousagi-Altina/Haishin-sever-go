@@ -945,10 +945,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if total < e.Act.DC {
 			note += "，仍低于 DC " + strconv.Itoa(e.Act.DC) + "：还是失败"
 		} else {
-			left := 0
-			if e.Act.Half {
-				left = taken / 2
-			}
+			left := ttSaveLeft(e.Act, taken)
 			back, after = taken-left, left
 			removeStatus = h.Status != ""
 			note += "，达到 DC " + strconv.Itoa(e.Act.DC) + "：豁免成功"
@@ -1034,10 +1031,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		name = "灵光一闪"
 		note = ttItemLabel(rx) + " 的灵光一闪：豁免 " + strconv.Itoa(h.Save.Total) + " + 智力 " + strconv.Itoa(im) + " = " + strconv.Itoa(nt)
 		if nt >= e.Act.DC {
-			left := 0
-			if e.Act.Half {
-				left = taken / 2
-			}
+			left := ttSaveLeft(e.Act, taken)
 			back, after = taken-left, left
 			removeStatus = h.Status != ""
 			note += "，达到 DC " + strconv.Itoa(e.Act.DC) + "：豁免成功"
@@ -1070,10 +1064,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			note = ttItemLabel(rx) + " 的预兆 " + strconv.Itoa(val) + " 替换 d20（" + strconv.Itoa(nat) + "）：豁免 " + strconv.Itoa(nt)
 			switch {
 			case !was && now:
-				left := 0
-				if e.Act.Half {
-					left = taken / 2
-				}
+				left := ttSaveLeft(e.Act, taken)
 				back, after = taken-left, left
 				removeStatus = h.Status != ""
 				note += "，改为成功"
@@ -1120,10 +1111,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			return http.StatusBadRequest, "传奇抗性已经用完了"
 		}
 		lr["cur"] = cur - 1
-		left := 0
-		if e.Act.Half {
-			left = taken / 2
-		}
+		left := ttSaveLeft(e.Act, taken)
 		back, after = taken-left, left
 		removeStatus = h.Status != ""
 		name = "传奇抗性"
@@ -1211,7 +1199,9 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		extra := 0
 		if e.Act.Roll != nil {
 			extra = e.Act.Roll.Total
-			if e.Act.Half {
+			if e.Act.KeepDmg { // 伤害本来就是全额：只补状态
+				extra = 0
+			} else if e.Act.Half {
 				extra -= e.Act.Roll.Total / 2
 			}
 		}
@@ -1271,7 +1261,7 @@ func (room *TTRoom) resolveManualSave(u ttUser, gm bool, logID, tokenID, mode st
 	}
 	why := map[string]string{"roll": "补掷豁免", "yes": "自己掷：成功", "no": "自己掷：失败"}[mode]
 	req := &ttOpRequest{Op: "action", Hidden: e.Hidden, Act: &TTActionReq{Name: e.Act.Name + "（" + why + "）", Kind: "save", Damage: dmg, DamageType: e.Act.DamageType,
-		Save: e.Act.Save, DC: e.Act.DC, Half: e.Act.Half, Status: e.Act.StatusDef, Caster: e.Act.CasterID, Magic: e.Act.Magic, Spell: e.Act.Spell, Parts: parts,
+		Save: e.Act.Save, DC: e.Act.DC, Half: e.Act.Half, KeepDmg: e.Act.KeepDmg, CondHP: e.Act.CondHP, Status: e.Act.StatusDef, Caster: e.Act.CasterID, Magic: e.Act.Magic, Spell: e.Act.Spell, Parts: parts,
 		School: e.Act.School, Targets: []TTActionTarget{{ID: tokenID, Forced: mode, Cover: h.Cover, Mode: h.SMode}}, Ref: ref}}
 	return room.applyAction(u, true, req)
 }
@@ -1560,4 +1550,15 @@ func (t *ttTraits) damageReduce(amt int, dtype string) (int, string) {
 		cut = amt
 	}
 	return amt - cut, src + " 减伤 " + strconv.Itoa(cut)
+}
+
+// ttSaveLeft: damage that stays after a save turns into a success (half / none; KeepDmg = the save never affected the damage)
+func ttSaveLeft(r *TTActionResult, taken int) int {
+	if r.KeepDmg {
+		return taken
+	}
+	if r.Half {
+		return taken / 2
+	}
+	return 0
 }

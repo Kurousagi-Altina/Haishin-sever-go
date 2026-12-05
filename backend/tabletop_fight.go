@@ -28,6 +28,46 @@ func ttStatusMaps(it map[string]interface{}) []map[string]interface{} {
 	return out
 }
 
+// moveDamageHints: 轰雷剑——带「mv」的棋子移动了 5 尺以上：提示控制者和 GM（是不是主动移动由他们判断），点按钮结算
+func (room *TTRoom) moveDamageHints(sc *TTScene, moved []ttMove) {
+	grid, _ := ttNum(sc.Props["gridSize"])
+	if grid <= 0 {
+		grid = 70
+	}
+	for _, m := range moved {
+		it := sc.Items[m.id]
+		if it == nil || it["kind"] != "token" {
+			continue
+		}
+		dx, dy := m.dx, m.dy
+		if dx < 0 {
+			dx = -dx
+		}
+		if dy < 0 {
+			dy = -dy
+		}
+		if dx < grid*0.9 && dy < grid*0.9 {
+			continue
+		}
+		hinted := false
+		for _, st := range ttStatusMaps(it) {
+			mv, ok := st["mv"].(map[string]interface{})
+			if !ok || ttBool(st["mvh"]) {
+				continue
+			}
+			st["mvh"] = true // 同一个效果只提示一次
+			hinted = true
+			name, _ := st["name"].(string)
+			dice, _ := mv["dice"].(string)
+			typ, _ := mv["type"].(string)
+			room.hint(it, ttItemLabel(it)+" 移动了 5 尺以上：如果是主动移动，「"+name+"」造成 "+dice+" "+typ+"伤害并结束（被推开等非自愿移动不算）", "mv:"+m.id+":"+name)
+		}
+		if hinted {
+			room.broadcastItems([]map[string]interface{}{it})
+		}
+	}
+}
+
 func ttStatusByName(it map[string]interface{}, name string) map[string]interface{} {
 	for _, m := range ttStatusMaps(it) {
 		if n, _ := m["name"].(string); n == name {
@@ -582,6 +622,22 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 			return http.StatusBadRequest, "无效的浪涌操作"
 		}
 		return room.rollSurge(u, label, ttCleanName(req.Text, 20, ""), hidden)
+
+	case "fight.mv": // 轰雷剑：主动移动后结算「mv」伤害，效果随即结束
+		if !mine {
+			return http.StatusForbidden, "只能替自己的棋子结算"
+		}
+		st := ttStatusByName(it, req.Text)
+		mv, _ := st["mv"].(map[string]interface{})
+		if mv == nil {
+			return http.StatusBadRequest, "这个效果已经结束了"
+		}
+		dice, _ := mv["dice"].(string)
+		typ, _ := mv["type"].(string)
+		ttRemoveStatusNamed(it, req.Text)
+		room.broadcastItems([]map[string]interface{}{it})
+		return room.applyAction(u, true, &ttOpRequest{Act: &TTActionReq{Name: req.Text + "（主动移动）", Kind: "auto", Damage: dice, DamageType: typ, Magic: true, Spell: true,
+			Targets: []TTActionTarget{{ID: req.IDs[0]}}}})
 
 	case "fight.dot":
 		if !mine {

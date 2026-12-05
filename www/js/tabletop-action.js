@@ -416,7 +416,7 @@ function slotOf(sh, lv) {
 function applySlotLevel(a, lv) {
     a.slotLevel = lv;
     if (!a.upcast) return;
-    var n = Math.max(0, lv - a.upcast.from);
+    var n = Math.max(0, Math.floor((lv - a.upcast.from) / (a.upcast.step || 1)));
     if (a.upcast.dice) a.damage = addDice(a.baseDamage, a.upcast.dice, n);
     else if (a.upcast.flat) a.damage = a.baseDamage;
     if (a.upcast.flat && n > 0) a.damage = addToDamage(a.damage, '+' + a.upcast.flat * n);
@@ -452,6 +452,7 @@ function castFromSheet(sh, ds, opts) {
     if (ds.kind === 'atk') {
         var at = sh.attacks[+ds.idx], aa = actionFromAttack(sh, at); aa.atkIdx = +ds.idx;
         if (opts.recalc) weaponRecalc(aa, sh, at);
+        wsAdjustWeapon(aa, sh, caster, at); // 橡棍术（tabletop-wspell.js）
         tag(aa, 'atk|' + at.name); openActionDialog(aa, caster, sh); fillMasteryFromRules(aa, sh); done(aa); return;
     }
     if (ds.kind === 'spell') {
@@ -467,6 +468,13 @@ function castFromSheet(sh, ds, opts) {
         }
         // 本地规则库（data/5e）里有这道法术：直接用结构化数据，不用联网，也不靠文字猜
         (typeof ruleSpell === 'function' ? ruleSpell(sp.name) : ruleLookup('法术', sp.name)).then(function(rule) { // 名字差一个字（弹射 / 弹射术）也认
+            if (wsCast(sp, sh, caster, rule, function(wa, key) { // 附在武器攻击上的法术（轰雷剑、斩击法术、神恩…，tabletop-wspell.js）
+                tag(wa, key || 'spell|' + sp.name);
+                pickSpellSlot(wa, sh);
+                openActionDialog(wa, caster, sh);
+                if (wa.selfOnly && act && act.a === wa && act.caster) act.presetTargets = [act.caster.id];
+                done(wa);
+            })) return;
             if (!rule) { castSpellFromText(sh, sp, caster, function(a) { tag(a, 'spell|' + sp.name); }, done); return; }
             var a = spellActionFromRule(rule, sh, sp);
             tag(a, 'spell|' + sp.name);
@@ -604,7 +612,7 @@ function spellActionFromRule(r, sh, sp) {
     }
     var up = r.upcast;
     if (a.spellLevel > 0 && up && (up.perLevelDice || up.perLevelTargets > 0 || up.perLevelFlat > 0)) {
-        a.upcast = { from: parseInt(up.from, 10) || a.spellLevel, dice: up.perLevelDice || '', extra: up.perLevelTargets > 0, flat: up.perLevelFlat || 0 };
+        a.upcast = { from: parseInt(up.from, 10) || a.spellLevel, dice: up.perLevelDice || '', extra: up.perLevelTargets > 0, flat: up.perLevelFlat || 0, step: parseInt(up.step, 10) || 1 };
     }
     a.slotLevel = a.spellLevel;
     a.baseDamage = a.damage || '';
@@ -1401,6 +1409,7 @@ function confirmActionTargeting() {
         caster: m.caster && canEdit(m.caster) ? m.caster.id : '', concentration: !!a.conc, targets: targets, spell: !!a.isSpell,
         magic: !!(a.magic || a.isSpell), school: a.school || '', parts: a.parts || [], mastery: a.kind === 'attack' ? a.mastery || '' : '', slotLevel: a.useSlot && a.slotLevel > 0 ? a.slotLevel : 0, melee: melee, onceDice: a.onceDice || '',
         savage: !!a.savage, empower: a.empower || 0, pierce: a.pierce || '',
+        keepDmg: a.kind === 'save' && !!a.keepDmg, condHp: a.kind === 'save' ? a.condHp || 0 : 0, missHalf: a.kind === 'attack' && !!a.missHalf, // 斩击法术 / 放逐斩 / 闪电箭矢（tabletop-wspell.js）
         status: def ? statusWithTurnEffects(Object.assign({ id: def.id, name: def.name, color: def.color, icon: def.icon, rounds: a.rounds || 0 }, def.adv ? { adv: def.adv } : {},
             (def.id === 'hexcurse' || def.id === 'hexed' || def.id === 'huntmark') && m.caster ? { by: m.caster.id } : {}), a) : null // 诅咒 / 印记记下施加者（只有他的攻击加伤）
     } };
