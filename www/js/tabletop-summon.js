@@ -9,6 +9,9 @@
 // 依赖 tabletop.js / tabletop-sheets.js / tabletop-action.js / tabletop-fight.js 的全局状态与函数
 
 function isSummonSheet(sh) { return !!sh && sh.kind === 'summon'; }
+// 属性检定 / 豁免跟随主控的随从（魔能炮台：卡上 cannon / abilFollow，或名字含「魔能炮台」的旧卡）
+function abilFollows(sh) { return isSummonSheet(sh) && !!(sh.abilFollow || sh.cannon || /魔能炮台|eldritch\s*cannon/i.test(sh.name || '')) && !!masterSheet(sh); }
+function abilSheet(sh) { return sh && abilFollows(sh) ? masterSheet(sh) : sh; }
 function masterSheet(sh) { return sh && sh.master && sh.master !== sh.id && sheets[sh.master] || null; }
 
 // 主控的某个数值：{ v, s }（s = 写成带正负号的加值）
@@ -57,6 +60,7 @@ function viewSheet(sh) {
     (c.props || []).forEach(function(p) { p.value = f(p.value); });
     (c.attacks || []).forEach(function(a) { a.atk = f(a.atk); a.damage = f(a.damage); a.props = f(a.props); });
     c.ac = f(c.ac);
+    if (abilFollows(sh)) c.abilities = JSON.parse(JSON.stringify(masterSheet(sh).abilities || [])); // 魔能炮台：属性跟随主控
     var hm = summonHpMax(sh);
     if (hm > 0) { c.hp = c.hp || {}; c.hp.max = hm; if (c.hp.cur == null || num(c.hp.cur, hm) > hm) c.hp.cur = hm; }
     return c;
@@ -135,7 +139,7 @@ function setSummonMaster(id, mid) {
 var CANNON_COMMON = {
     meta: '小型或微型 魔法物品 · 奇械师（魔炮师）', ac: '18', hpRule: '【奇械师等级×5】', speed: '15 尺（有腿时，可攀爬）',
     props: [{ label: '伤害免疫', value: '毒素、心灵' }, { label: '状态免疫', value: '所有状态' },
-        { label: '说明', value: '属性检定和豁免都按 10（+0）。被修复术修理时恢复 2d6 生命值。生命值降到 0 或 1 小时后消失；主控可以用魔法动作提前解散。15 级起可以同时有两门。' }]
+        { label: '说明', value: '属性检定和豁免用主控的属性和豁免加值。被修复术修理时恢复 2d6 生命值。生命值降到 0 或 1 小时后消失；主控可以用魔法动作提前解散。15 级起可以同时有两门。' }]
 };
 var CANNON_DMG = '【奇械师9级：3d8｜2d8】';
 var CANNON_KINDS = {
@@ -394,17 +398,23 @@ function summonIconHtml(raw, edit) {
         (raw.tokenImg ? '<button class="tt-btn small" data-act="smiconclr" data-id="' + escapeHtml(raw.id) + '">恢复默认</button>' : '') + '</div>';
 }
 
-// 换图标：卡上记 tokenImg（以后放置都用它），已放置的棋子一起换
+// 换图标：卡上记 tokenImg + 圆形铺满的裁剪 tokenCrop（以后放置都用它），已放置的棋子一起换；放置过的话打开头像调整
 function setSummonIcon(id, asset) {
     var sh = sheets[id];
     if (!sh) return;
-    op({ op: 'sheet', sheet: { id: id, tokenImg: asset || null } }).then(function(ok) {
+    var crop = { circle: true, color: '#43a047', iz: 1, ix: 0, iy: 0 };
+    op({ op: 'sheet', sheet: { id: id, tokenImg: asset || null, tokenCrop: asset ? crop : null } }).then(function(ok) {
         if (!ok) return;
         sh.tokenImg = asset || undefined;
+        sh.tokenCrop = asset ? crop : undefined;
         var toks = sortedItems().filter(function(t) { return t.kind === 'token' && t.sheet === id && canEdit(t); });
-        if (toks.length) patchItems(toks.map(function(t) { return asset ? { id: t.id, asset: asset, circle: false } : { id: t.id, asset: null, circle: true }; }));
-        notice(asset ? '已更换「' + sh.name + '」的棋子图标' + (toks.length ? '（已放置的 ' + toks.length + ' 个棋子一起换了）' : '') : '已恢复默认图标');
+        if (toks.length) patchItems(toks.map(function(t) { return asset ? Object.assign({ id: t.id, asset: asset }, crop) : { id: t.id, asset: null, circle: true, iz: null, ix: null, iy: null }; }));
         renderSheets();
+        if (!asset) { notice('已恢复默认图标'); return; }
+        if (toks.length && typeof openAvatarEditor === 'function') { // 直接调整位置 / 缩放（编辑器里「同时设为角色卡头像」默认勾着，存回卡上）
+            setTimeout(function() { if (scene.items[toks[0].id]) openAvatarEditor(scene.items[toks[0].id]); }, 50);
+            notice('已换成圆形头像' + (toks.length > 1 ? '（已放置的 ' + toks.length + ' 个棋子一起换了）' : '') + '：拖动图片调整位置，滚轮缩放');
+        } else notice('已换成圆形头像：放到地图上后，可以在棋子属性面板「🖼 换头像 / 调整」里调整位置和缩放', false, 6000);
     });
 }
 

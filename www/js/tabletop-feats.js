@@ -126,7 +126,7 @@ function fmLogBtnsAll(e, t, r) {
     var ctx = fmCtx(e, t, r), h = '', seen = {};
     sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
-        if (!osh || seen[osh.id]) return;
+        if (!osh || seen[osh.id] || isDeadToken(o)) return; // 死亡的角色：专长不再出按钮
         seen[osh.id] = true;
         featsOf(osh).forEach(function(f) { if (f.logBtns) h += fmTry(f, 'logBtns', function() { return f.logBtns(e, t, r, Object.assign({ owner: o, osh: osh }, ctx)); }) || ''; });
     });

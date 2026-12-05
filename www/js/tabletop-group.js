@@ -7,8 +7,8 @@ var groupOpts = { shape: 'circle' }; // circle / rect
 var groupSel = { ids: [], area: null, results: {}, label: '', hideNums: false, quiet: false };
 
 function groupHasAbilities(t) {
-    var sh = t && t.sheet && sheets[t.sheet];
-    return !!(sh && Array.isArray(sh.abilities) && sh.abilities.length);
+    var sh = abilSheet(t && t.sheet && sheets[t.sheet]);
+    return !!(sh && Array.isArray(sh.abilities) && sh.abilities.length) && !isDeadToken(t); // 死亡的不掷
 }
 
 function groupTokens() {

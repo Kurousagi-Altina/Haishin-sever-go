@@ -67,8 +67,8 @@ func (room *TTRoom) applyGroup(u ttUser, gm bool, req *ttOpRequest) (int, string
 			continue
 		}
 		seen[id] = true
-		sh := room.tokenSheet(it)
-		if sh == nil || len(ttSheetList(sh, "abilities")) == 0 {
+		sh := room.abilSheet(room.tokenSheet(it))                                        // 魔能炮台：用主控的属性
+		if sh == nil || len(ttSheetList(sh, "abilities")) == 0 || room.isDeadToken(it) { // 死亡的不掷
 			res.Skipped++
 			continue
 		}

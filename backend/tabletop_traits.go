@@ -40,8 +40,8 @@ type ttTraits struct {
 	ac         int
 	acSrc      []string
 	legendary  bool
-	ownAura    string // 自己有守护灵光（auraOfProtection 用）
-	dr         map[string]int    // 伤害类型（或 物理 / 全部）→ 每次减伤（专长模块的 dr 修正）
+	ownAura    string         // 自己有守护灵光（auraOfProtection 用）
+	dr         map[string]int // 伤害类型（或 物理 / 全部）→ 每次减伤（专长模块的 dr 修正）
 	drSrc      map[string]string
 }
 
@@ -812,7 +812,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if h.Attack == nil || ttNaturalD20(h.Attack) == 20 {
 			return http.StatusBadRequest, "天然 20 必定命中，盾牌术挡不住"
 		}
-		ac, ok := ttNum(it["ac"])
+		ac, ok := room.tokenBaseAC(it)
 		if !ok || ac <= 0 {
 			return http.StatusBadRequest, "棋子没有 AC"
 		}
@@ -837,7 +837,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if h.Attack == nil || ttNaturalD20(h.Attack) == 20 {
 			return http.StatusBadRequest, "天然 20 必定命中，招架挡不住"
 		}
-		ac, ok := ttNum(it["ac"])
+		ac, ok := room.tokenBaseAC(it)
 		if !ok || ac <= 0 {
 			return http.StatusBadRequest, "棋子没有 AC"
 		}
@@ -963,7 +963,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if h.Attack == nil {
 			return http.StatusBadRequest, "这次攻击没有命中骰"
 		}
-		ac, ok := ttNum(it["ac"])
+		ac, ok := room.tokenBaseAC(it)
 		if !ok || ac <= 0 {
 			return http.StatusBadRequest, "棋子没有 AC"
 		}
@@ -1316,9 +1316,25 @@ func (room *TTRoom) reapplyAction(u ttUser, e *TTLogEntry, id, why string, crit 
 	}
 }
 
+// tokenBaseAC: the token's own ac, else its linked PC sheet's（和客户端 tokenAC 一致：棋子上没写 AC 的玩家角色用角色卡上的，去掉括号里的说明）
+func (room *TTRoom) tokenBaseAC(it map[string]interface{}) (float64, bool) {
+	if v, ok := ttNum(it["ac"]); ok {
+		return v, true
+	}
+	sh := room.tokenSheet(it)
+	if sh == nil || sh["kind"] != "pc" {
+		return 0, false
+	}
+	s := strings.TrimSpace(ttStr(sh["ac"]))
+	if i := strings.IndexAny(s, "（("); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	return ttNum(s)
+}
+
 // ttTargetAC: a token's AC for re-checks (haste and AC modifiers included, cover not).
 func (room *TTRoom) ttTargetAC(it map[string]interface{}) (float64, bool) {
-	ac, ok := ttNum(it["ac"])
+	ac, ok := room.tokenBaseAC(it)
 	if !ok || ac <= 0 {
 		return 0, false
 	}
@@ -1331,7 +1347,9 @@ func (room *TTRoom) ttTargetAC(it map[string]interface{}) (float64, bool) {
 	return ac + float64(room.traitsOf(it).ac), true
 }
 
-// cloudRedirect: 云雾符文把攻击改给新目标——同一个命中值对比新目标的 AC，命中则按原伤害骰重新掷（重击时骰子已翻倍）。
+// cloudRedirect: 云雾符文把整次攻击改给新目标——同一个命中值对比新目标的 AC（加速 / 缓慢术 / 判定修正都算，掩护在客户端，这里不算），
+// 命中则主伤害、全部附加伤害段和攻击附带的状态都按原攻击结算到新目标（reapplyAction）。只针对原目标的加成（咒剑诅咒、脆弱诅咒、
+// 近身麻痹自动重击、19 重击）不跟过去；只有天然 20 在新目标身上算重击。
 func (room *TTRoom) cloudRedirect(u ttUser, e *TTLogEntry, h *TTActionHit, nt map[string]interface{}) {
 	id, _ := nt["id"].(string)
 	label := ttItemLabel(nt)
@@ -1341,25 +1359,35 @@ func (room *TTRoom) cloudRedirect(u ttUser, e *TTLogEntry, h *TTActionHit, nt ma
 		ne.Hidden = e.Hidden
 		room.addLog(ne)
 	}
-	if h.Attack == nil || h.Damage == nil || h.Damage.Expr == "" {
-		sys("云雾符文：攻击改给 " + label + "，这次攻击没有可以重掷的伤害，请手动结算")
+	if h.Attack == nil {
+		sys("云雾符文：攻击改给 " + label + "，这次攻击没有命中值，请手动结算")
 		return
 	}
-	ac, ok := ttNum(nt["ac"])
-	if !ok || ac <= 0 {
-		sys("云雾符文：攻击改给 " + label + "（命中值 " + strconv.Itoa(h.Attack.Total) + "），新目标没有 AC，请手动判定")
+	total := strconv.Itoa(h.Attack.Total)
+	ac, ok := room.ttTargetAC(nt)
+	if !ok {
+		sys("云雾符文：攻击改给 " + label + "（命中值 " + total + "），新目标没有 AC，请手动判定")
 		return
 	}
-	if ttStatusIDs(nt)["hasted"] {
-		ac += 2
-	}
-	ac += float64(room.traitsOf(nt).ac)
+	acs := strconv.Itoa(int(ac))
 	nat := ttNaturalD20(h.Attack)
 	if nat != 20 && float64(h.Attack.Total) < ac {
-		sys("云雾符文：攻击改给 " + label + "，命中值 " + strconv.Itoa(h.Attack.Total) + " 未命中")
+		sys("云雾符文：攻击改给 " + label + "，命中值 " + total + " 对 AC " + acs + " 未命中")
 		return
 	}
-	req := &ttOpRequest{Op: "action", Hidden: e.Hidden, Act: &TTActionReq{Name: e.Act.Name + "（云雾符文转移）", Kind: "auto", Damage: h.Damage.Expr,
+	why := "云雾符文转移：命中值 " + total + " 对 AC " + acs
+	if nat == 20 {
+		why += "，天然 20 重击"
+	}
+	if e.Act.DmgExpr != "" || len(e.Act.DmgParts) > 0 || e.Act.StatusDef != nil {
+		room.reapplyAction(u, e, id, why, nat == 20, 0)
+		return
+	}
+	if h.Damage == nil || h.Damage.Expr == "" { // 旧记录：没有记下伤害骰
+		sys("云雾符文：攻击改给 " + label + "（" + why + "），这次攻击没有记下伤害骰，请手动结算")
+		return
+	}
+	req := &ttOpRequest{Op: "action", Hidden: e.Hidden, Act: &TTActionReq{Name: e.Act.Name + "（" + why + "）", Kind: "auto", Damage: h.Damage.Expr,
 		DamageType: e.Act.DamageType, Caster: e.Act.CasterID, Magic: e.Act.Magic, Targets: []TTActionTarget{{ID: id}}}}
 	if st, msg := room.applyAction(u, true, req); st != 0 {
 		sys("云雾符文：攻击改给 " + label + " 时出错：" + msg)

@@ -594,7 +594,7 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		if dc <= 0 {
 			return http.StatusBadRequest, "不知道这次擒抱的 DC（在状态的 ⏱ 里设置，或由 GM 处理）"
 		}
-		sh := room.tokenSheet(it)
+		sh := room.abilSheet(room.tokenSheet(it))
 		best, how := -99, ""
 		for _, c := range []struct{ skill, ab string }{{"运动", "str"}, {"特技", "dex"}} {
 			v, found := 0, false

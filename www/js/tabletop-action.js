@@ -639,6 +639,10 @@ function entryActionable(text) {
 function openActionDialog(a, caster, sh) {
     a = a || { name: '自定义行动', kind: 'auto', area: { shape: '', size: 0, width: 5 }, targets: 1 };
     a.area = a.area || { shape: '', size: 0, width: 5 };
+    if (a.kind === 'attack' && !a.status && /光导箭|guiding\s*bolt/i.test(a.name || '')) { // 光导箭：命中后目标挂「光导」——下一次对它的攻击优势，到施放者下回合结束
+        a.status = 'gbolt'; a.until = 'srcEnd';
+        if (!/下一次对它的攻击/.test(a.scaleNote || '')) a.scaleNote = [a.scaleNote || '', '光导箭：命中后目标挂「光导」，下一次对它的攻击检定自动优势（到你下回合结束）'].filter(Boolean).join('；');
+    }
     act = { a: a, caster: caster || null, sheet: sh || null };
     var f = function(id) { return $(id); };
     f('acName').value = a.name || '';
@@ -1050,6 +1054,10 @@ function removeTargetOnce(id) {
 function actionPointerDown(w, e) {
     var m = actionMode, a = m.act;
     var hit = actionHitAt(w);
+    if (hit && isDeadToken(hit) && !m.targets[hit.id] && !reviveAction(a)) { // 死亡的角色不参与判定（复活类法术除外）
+        if (!a.area.shape || m.locked) { notice('「' + (hit.label || '') + '」已经死亡，不能作为目标（复活类法术除外）', true); return; }
+        hit = null;
+    }
     if (isPathShape(a.area)) {
         if (m.locked && hit) { // 已放好：点生物切换是否包含
             if (m.targets[hit.id]) delete m.targets[hit.id]; else m.targets[hit.id] = true;
