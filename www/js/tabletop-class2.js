@@ -163,7 +163,7 @@ function surgeTableDialog(sh) {
     var el = document.createElement('div');
     el.className = 'roll-dialog ask-dialog';
     el.innerHTML = '<div class="roll-box ask-box surge-box"><div class="rd-who">📜 狂野魔法浪涌表（d100）</div>' +
-        '<div class="tt-hint" style="margin-bottom:6px;">' + (surgeTable.custom ? '这是 GM 在「随机表」里设置的「狂野魔法浪涌表」。' : '内置表（按 2024 规则整理的效果摘要，以规则书为准）。GM 可以在「📌 线索 → 随机表」里新建同名表替换。') +
+        '<div class="tt-hint" style="margin-bottom:6px;">' + (surgeTable.custom ? '这是 GM 在「随机表」里设置的「狂野魔法浪涌表」。' : '内置表（按 2024 玩家手册整理的效果摘要，已对照不全书核对）。GM 可以在「📌 线索 → 随机表」里新建同名表替换。') +
         '括号里的骰子会在掷到这一条时自动掷。</div>' +
         '<div class="surge-list">' + (rows.length ? rows.map(function(r) {
             return '<div class="surge-row"><b>' + escapeHtml(r.lo ? (r.hi ? pad2(r.lo) + '–' + pad2(r.hi) : pad2(r.lo)) : '·') + '</b><span>' + escapeHtml(r.text.replace(/\[\[([^\[\]]+)\]\]/g, '$1')) + '</span></div>';
