@@ -8,7 +8,8 @@ package main
 //        → {sheet, token, art}: the converted sheet (no id) and asset ids already stored
 //          and registered in the room; the client creates the sheet and places the token.
 //
-// Data files are cached under <tabletop_dir>/kiwee/ (refreshed after 7 days). The 2025
+// Data files and images are kept in the DnD folder's 5etools/ mirror (dnd_store.go; same paths as
+// the site, data refreshed when used after 30 days, kept when the site is unreachable). The 2025
 // Monster Manual (XMM) loads first; the other books load in the background. Rules are
 // 2024-only, so the 2014 core books and the monster books MPMM replaced are skipped, and
 // a monster reprinted in several books is listed once (best-ranked source).
@@ -21,7 +22,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -34,7 +34,7 @@ const (
 	kiweeBase    = "https://5e.kiwee.top/"
 	kiweeMaxFile = 30 << 20
 	kiweeMaxImg  = 10 << 20
-	kiweeTTL     = 7 * 24 * time.Hour
+	kiweeTTL     = 30 * 24 * time.Hour
 )
 
 // 2014 core books and the monster books superseded by MPMM / XMM
@@ -90,8 +90,10 @@ var kiwee = &kiweeStore{}
 func (t *Tabletop) kiweeInit() {
 	kiwee.mu.Lock()
 	if kiwee.dir == "" {
-		kiwee.dir = filepath.Join(filepath.Dir(t.roomsDir), "kiwee")
-		os.MkdirAll(kiwee.dir, 0755)
+		if dndDir == "" { // 没走 dndInit（不该发生）：放在 tabletop 目录旁边
+			dndInit(filepath.Join(filepath.Dir(t.roomsDir), "dnd"), "", filepath.Dir(t.roomsDir))
+		}
+		kiwee.dir = dnd5etPath("")
 	}
 	kiwee.mu.Unlock()
 }
@@ -119,28 +121,76 @@ func kiweeGet(path string, limit int64) ([]byte, error) {
 // kiweeData returns a cached data file (data/bestiary/<name>), downloading it when missing or stale.
 func kiweeData(name string) ([]byte, error) { return kiweeDataFrom("data/bestiary/", name, name) }
 
-// kiweeDataFrom is kiweeData for any data directory; cacheName is the file name under <tabletop_dir>/kiwee/.
+// kiweeDataFrom is kiweeData for any data directory: the copy in dnd/5etools/<dir><name>, downloaded
+// when missing, refreshed when older than kiweeTTL (the old copy stays when the site can't be reached).
+// cacheName is ignored (it was the flat file name of the old <tabletop_dir>/kiwee/ cache).
 func kiweeDataFrom(dir, name, cacheName string) ([]byte, error) {
-	if !kiweeFileRe.MatchString(name) || !kiweeFileRe.MatchString(cacheName) {
+	return kiweeDataAt(dir, name, kiweeTTL)
+}
+
+func kiweeDataAt(dir, name string, maxAge time.Duration) ([]byte, error) {
+	if !kiweeFileRe.MatchString(name) {
 		return nil, errors.New("bad file name")
 	}
 	kiwee.fileLock.Lock()
 	defer kiwee.fileLock.Unlock()
-	path := filepath.Join(kiwee.dir, cacheName)
-	if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < kiweeTTL {
-		return os.ReadFile(path)
+	path := dnd5etPath(dir + name)
+	old, fresh, have := dndRead(path, maxAge)
+	if have && fresh {
+		return old, nil
 	}
 	data, err := kiweeGet(dir+name, kiweeMaxFile)
+	if err == nil && !json.Valid(data) {
+		err = errors.New("invalid JSON")
+	}
 	if err != nil {
-		if old, rerr := os.ReadFile(path); rerr == nil { // offline: keep using the stale copy
+		if have { // offline: keep using the stale copy
 			return old, nil
 		}
 		return nil, err
 	}
-	if !json.Valid(data) {
-		return nil, errors.New("invalid JSON")
+	dndWrite(path, data)
+	return data, nil
+}
+
+// kiweeImg returns an image from the mirror (rel = "img/…", unescaped), downloading and keeping it
+// when missing. Missing images (404) are remembered for a day so token fallbacks don't hammer the site.
+var kiweeMiss = struct {
+	sync.Mutex
+	m map[string]time.Time
+}{m: map[string]time.Time{}}
+
+func kiweeImg(rel string) ([]byte, error) {
+	if !strings.HasPrefix(rel, "img/") || !dndSafeRel(rel) {
+		return nil, errors.New("bad image path")
 	}
-	writeFileAtomic(path, data)
+	path := dnd5etPath(rel)
+	if data, _, ok := dndRead(path, 0); ok && len(data) > 0 {
+		return data, nil
+	}
+	kiweeMiss.Lock()
+	t, missed := kiweeMiss.m[rel]
+	kiweeMiss.Unlock()
+	if missed && time.Since(t) < 24*time.Hour {
+		return nil, errors.New("HTTP 404")
+	}
+	parts := strings.Split(rel, "/")
+	for i, s := range parts {
+		parts[i] = url.PathEscape(s)
+	}
+	data, err := kiweeGet(strings.Join(parts, "/"), kiweeMaxImg)
+	if err != nil {
+		if strings.Contains(err.Error(), "HTTP 404") {
+			kiweeMiss.Lock()
+			if len(kiweeMiss.m) > 20000 {
+				kiweeMiss.m = map[string]time.Time{}
+			}
+			kiweeMiss.m[rel] = time.Now()
+			kiweeMiss.Unlock()
+		}
+		return nil, err
+	}
+	dndWrite(path, data)
 	return data, nil
 }
 
@@ -521,13 +571,8 @@ var kiweeAccents = strings.NewReplacer(
 
 func kiweeTokenName(name string) string { return kiweeAccents.Replace(name) }
 
-func kiweeImagePath(p string) string {
-	parts := strings.Split(p, "/")
-	for i, s := range parts {
-		parts[i] = url.PathEscape(s)
-	}
-	return "img/" + strings.Join(parts, "/")
-}
+// kiweeImagePath: an image's path in the mirror ("img/" + the data file's href path, unescaped)
+func kiweeImagePath(p string) string { return "img/" + p }
 
 // POST /api/tabletop/5e/deploy?room=ID  {"key": "XMM::Goblin Warrior"}
 func (t *Tabletop) HandleDeploy(w http.ResponseWriter, r *http.Request) {
@@ -571,7 +616,7 @@ func (t *Tabletop) HandleDeploy(w http.ResponseWriter, r *http.Request) {
 
 	var added []TTAsset
 	fetchImg := func(path, label string) string {
-		data, err := kiweeGet(path, kiweeMaxImg)
+		data, err := kiweeImg(path)
 		if err != nil {
 			return ""
 		}

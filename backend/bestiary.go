@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -12,7 +13,9 @@ import (
 
 // Proxy for the Chinese 5e reference "DND5e 不全书" (5echm.kagangtuya.top).
 // The site sends no CORS headers, so the browser can't read its pages directly;
-// the backend fetches them (fixed hosts only — never a user-supplied URL) and caches them.
+// the backend fetches them (fixed hosts only — never a user-supplied URL) and keeps them in the DnD
+// folder (dnd/bqs/pages/<site path> for pages, dnd/bqs/search/<hash>.json for searches; dnd_store.go),
+// so a page fetched once keeps working when the site is unreachable.
 // Parsing of monster / item stat blocks happens in the frontend (www/js/tabletop.js).
 
 const (
@@ -52,10 +55,33 @@ func (c *tt5eCache) put(key string, v []byte) {
 	c.data[key] = v
 }
 
-func tt5eFetch(target string) ([]byte, int, error) {
+// tt5eFetch: memory → dnd/bqs file (if not older than maxAge; 0 = never stale) → the site.
+// The site's answer is written back; when the site fails, a stale file is still served.
+func tt5eFetch(target, local string, maxAge time.Duration) ([]byte, int, error) {
 	if v, ok := tt5ePages.get(target); ok {
 		return v, http.StatusOK, nil
 	}
+	old, fresh, have := dndRead(local, maxAge)
+	if have && fresh && len(old) > 0 {
+		tt5ePages.put(target, old)
+		return old, http.StatusOK, nil
+	}
+	data, status, err := tt5eDownload(target)
+	if err == nil && status == http.StatusOK {
+		if strings.Contains(string(data), `"results":[]`) { // 空的搜索结果不存（可能是对方临时出错），下次再问
+			return data, status, nil
+		}
+		tt5ePages.put(target, data)
+		dndWrite(local, data)
+		return data, status, nil
+	}
+	if have && len(old) > 0 {
+		return old, http.StatusOK, nil
+	}
+	return data, status, err
+}
+
+func tt5eDownload(target string) ([]byte, int, error) {
 	req, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
 		return nil, 0, err
@@ -70,9 +96,6 @@ func tt5eFetch(target string) ([]byte, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if resp.StatusCode == http.StatusOK {
-		tt5ePages.put(target, data)
-	}
 	return data, resp.StatusCode, nil
 }
 
@@ -84,7 +107,7 @@ func (t *Tabletop) Handle5eSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params := url.Values{"keyword": {q}, "titleOnly": {"true"}, "page": {"1"}, "pageSize": {"60"}, "category": {"all"}}
-	data, status, err := tt5eFetch(tt5eSearchAPI + "?" + params.Encode())
+	data, status, err := tt5eFetch(tt5eSearchAPI+"?"+params.Encode(), filepath.Join(dndDir, "bqs", "search", dndHash(strings.ToLower(q))+".json"), 24*time.Hour)
 	if err != nil || status != http.StatusOK {
 		log.Printf("[TABLETOP] 5e search failed: status=%d err=%v", status, err)
 		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"error": "不全书搜索暂时不可用"})
@@ -113,7 +136,13 @@ func (t *Tabletop) Handle5ePage(w http.ResponseWriter, r *http.Request) {
 	for i, s := range segs {
 		segs[i] = url.PathEscape(s)
 	}
-	data, status, err := tt5eFetch(tt5eSiteBase + strings.Join(segs, "/"))
+	var local string
+	if dndSafeRel(p) {
+		local = filepath.Join(dndDir, "bqs", "pages", filepath.FromSlash(p))
+	} else {
+		local = filepath.Join(dndDir, "bqs", "pages", "_", dndHash(p)+".htm")
+	}
+	data, status, err := tt5eFetch(tt5eSiteBase+strings.Join(segs, "/"), local, 0)
 	if err != nil || status != http.StatusOK {
 		log.Printf("[TABLETOP] 5e page %s failed: status=%d err=%v", p, status, err)
 		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"error": "无法获取不全书页面"})

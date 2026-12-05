@@ -12,5 +12,6 @@
   "cloud_upload_min_role": "user",
   "notify_sendkey": "",
   "tabletop_dir":   "../userdata/tabletop",
-  "rules_dir":      "../data/5e"
+  "rules_dir":      "../data/5e",
+  "dnd_dir":        "../dnd"
 }

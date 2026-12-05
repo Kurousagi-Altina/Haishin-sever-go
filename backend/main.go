@@ -39,7 +39,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to init tabletop directory %s: %v", cfg.TabletopDir, err)
 	}
-	tabletop.LoadRules(cfg.RulesDir)
+	tabletop.LoadRules(dndInit(cfg.DndDir, cfg.RulesDir, cfg.TabletopDir)) // DnD 资源文件夹（dnd_store.go），规则库在 dnd/rules
 
 	mux := http.NewServeMux()
 
@@ -74,6 +74,7 @@ func main() {
 	protected.HandleFunc("/api/tabletop/5e/bestiary", tabletop.HandleBestiary)
 	protected.HandleFunc("/api/tabletop/5e/deploy", tabletop.HandleDeploy)
 	protected.HandleFunc("/api/tabletop/5e/rules", tabletop.HandleRules)
+	protected.HandleFunc("/api/tabletop/5e/mirror", tabletop.HandleDndMirror) // DnD 资源文件夹：一次下载全部（管理员，dnd_mirror.go）
 	protected.HandleFunc("/api/dice/roll", handler.HandleDiceRoll)
 	protected.HandleFunc("/api/dice/rolls", handler.HandleDiceRolls)
 	protected.HandleFunc("/api/dice/clear", handler.HandleDiceClear)
