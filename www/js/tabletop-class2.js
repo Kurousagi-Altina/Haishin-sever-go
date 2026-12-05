@@ -187,10 +187,79 @@ function surgeTableDialog(sh) {
     el.addEventListener('keydown', function(e) { e.stopPropagation(); if (e.key === 'Escape') close(); });
 }
 function pad2(v) { v = String(v); return v.length < 2 ? '0' + v : v; }
-// 浪涌结果：所有人弹一条提示（记录里也有）
+// 浪涌结果：所有收到这条记录的人都播一段「抽卡」动画——点数和条目一直随机乱跳、越跳越慢，时间到停在掷到的那一条上，
+// 再把效果（行内骰子已由服务器掷好）亮出来；整段不超过 3 秒，完了再弹一条提示（记录里也有）。点一下 / Esc 可以跳过。
+// 只对实时到达的记录播（进房间读历史不播）；连着触发几次就排队一个个播
 function surgeOnLog(entry) {
     if (!entry || entry.kind !== 'roll' || !/^🌀 狂野魔法浪涌表/.test(entry.label || '') || !entry.text) return;
+    surgeSpinQ.push(entry);
+    if (surgeSpinQ.length === 1) surgeSpinNext();
+}
+var surgeSpinQ = [];
+function surgeNotice(entry) {
     notice(entry.label.replace(/^🌀 狂野魔法浪涌表·?/, '🌀 ') + ' 掷出 ' + (entry.roll ? entry.roll.total : '') + '：' + entry.text, false, 10000);
+}
+function surgeSpinNext() {
+    var entry = surgeSpinQ[0];
+    if (!entry) return;
+    var done = function() { surgeSpinQ.shift(); surgeNotice(entry); setTimeout(surgeSpinNext, 250); };
+    if (document.hidden) { done(); return; } // 页面在后台：只留提示
+    surgeSpin(entry, done);
+}
+function surgeSpin(entry, done) {
+    var total = entry.roll ? num(entry.roll.total, 0) : 0, rows = surgeRowsList(), top = 0;
+    rows.forEach(function(r) { top = Math.max(top, num(r.hi || r.lo, 0)); });
+    if (top <= 0) top = 100;
+    var rowOf = function(v) { return rows.find(function(r) { var lo = num(r.lo, -1), hi = r.hi ? num(r.hi, lo) : lo; return v >= lo && v <= hi; }); };
+    var label = function(r) { return r && r.lo ? (r.hi ? pad2(r.lo) + '–' + pad2(r.hi) : pad2(r.lo)) : ''; };
+    var plain = function(t) { return String(t || '').replace(/\[\[([^\[\]]+)\]\]/g, '$1'); };
+    var who = entry.label.replace(/^🌀 狂野魔法浪涌表·?/, '') || entry.who || '';
+    var el = document.createElement('div');
+    el.className = 'surge-spin';
+    el.innerHTML = '<div class="ss-box"><div class="ss-title">🌀 狂野魔法浪涌</div><div class="ss-who">' + escapeHtml(who) + '</div>' +
+        '<div class="ss-slot"><div class="ss-num">🎲 d' + top + ' = <b>…</b></div><div class="ss-card"><span class="ss-range"></span><span class="ss-text"></span></div></div>' +
+        '<div class="ss-skip">点一下跳过</div></div>';
+    document.body.appendChild(el);
+    var numEl = el.querySelector('.ss-num b'), card = el.querySelector('.ss-card'), rangeEl = el.querySelector('.ss-range'), textEl = el.querySelector('.ss-text');
+    var show = function(v, text) { // 换一个数字 + 条目，带一下翻动
+        var r = rowOf(v);
+        numEl.textContent = pad2(v);
+        rangeEl.textContent = label(r);
+        textEl.textContent = text != null ? text : plain(r ? r.text : '');
+        card.classList.remove('ss-tick'); numEl.classList.remove('ss-tick');
+        void card.offsetWidth;
+        card.classList.add('ss-tick'); numEl.classList.add('ss-tick');
+    };
+    var start = performance.now(), dur = 1900, finished = false, closeT = null, tickT = null, last = 0;
+    var finish = function() {
+        if (finished) return;
+        finished = true;
+        clearTimeout(tickT);
+        show(total, entry.text);
+        el.classList.add('ss-done');
+        closeT = setTimeout(close, 700); // 整段（淡入 + 乱跳 + 停留 + 淡出）不超过 3 秒；效果文字之后还在提示和记录里
+    };
+    var close = function() {
+        if (!el.parentNode) return;
+        clearTimeout(closeT); clearTimeout(tickT);
+        document.removeEventListener('keydown', onKey, true);
+        el.classList.add('ss-out');
+        setTimeout(function() { el.remove(); done(); }, 250);
+    };
+    var onKey = function(e) { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); finished ? close() : finish(); } };
+    document.addEventListener('keydown', onKey, true);
+    el.addEventListener('click', function() { finished ? close() : finish(); });
+    var tick = function() { // 数字和条目一直随机乱跳，间隔从 40ms 越拉越长（约 320ms），时间到就停在掷到的结果上
+        if (finished) return;
+        var p = Math.min(1, (performance.now() - start) / dur), wait = 40 * (1 + 7 * p * p);
+        if (p >= 1 || performance.now() - start + wait > dur + 60) { finish(); return; }
+        var v;
+        do { v = 1 + Math.floor(Math.random() * top); } while (top > 1 && (v === last || (rowOf(v) && rowOf(v) === rowOf(last))));
+        last = v;
+        show(v);
+        tickT = setTimeout(tick, wait);
+    };
+    tick();
 }
 
 function sorPanelBtns(it, sh) {
