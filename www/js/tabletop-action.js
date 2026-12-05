@@ -639,6 +639,10 @@ function entryActionable(text) {
 function openActionDialog(a, caster, sh) {
     a = a || { name: '自定义行动', kind: 'auto', area: { shape: '', size: 0, width: 5 }, targets: 1 };
     a.area = a.area || { shape: '', size: 0, width: 5 };
+    if (a.kind === 'attack' && !a.status && /光导箭|guiding\s*bolt/i.test(a.name || '')) { // 光导箭：命中后目标挂「光导」——下一次对它的攻击优势，到施放者下回合结束
+        a.status = 'gbolt'; a.until = 'srcEnd';
+        if (!/下一次对它的攻击/.test(a.scaleNote || '')) a.scaleNote = [a.scaleNote || '', '光导箭：命中后目标挂「光导」，下一次对它的攻击检定自动优势（到你下回合结束）'].filter(Boolean).join('；');
+    }
     act = { a: a, caster: caster || null, sheet: sh || null };
     var f = function(id) { return $(id); };
     f('acName').value = a.name || '';

@@ -553,6 +553,11 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 		}
 		addNote(ttCleanName(t.Note, 80, ""))
+		if a.Kind == "attack" && conds["gbolt"] { // 光导箭：这次攻击用掉「光导」（优势由客户端按状态给出）
+			ttRemoveStatus(it, "gbolt")
+			changed = append(changed, it)
+			addNote("光导：攻击优势（已用掉）")
+		}
 		landed := false // the effect applies (hit / failed save / always)
 		dmg := 0
 		var extra []int // amounts of the extra damage parts (same order as parts)

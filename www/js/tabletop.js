@@ -1123,21 +1123,15 @@ function duplicateSelected() {
     selectOnly(copies.map(function(c) { return c.id; }));
 }
 
-function placeToken(asset, wx, wy) {
-    var g = gridSize();
-    loadImageSize(asset.id).catch(function() { return null; }).then(function(img) {
-        var w = g, h = g;
-        if (img) {
-            var ratio = img.naturalHeight / img.naturalWidth;
-            if (ratio > 1) w = g / ratio; else h = g * ratio;
-        }
-        var pos = snapToGrid(wx - g / 2, wy - g / 2);
-        var it = { id: genId(), kind: 'token', x: pos.x + (g - w) / 2, y: pos.y + (g - h) / 2, w: w, h: h,
-            asset: asset.id, label: asset.name, z: nextZ() };
-        createItems([it]);
-        setTool('select');
-        selectOnly([it.id]);
-    });
+// 图片放成棋子：默认圆形、铺满不变形（iz = 1，和头像编辑器一样）；edit = 刚上传的图，放好就打开头像调整（拖动位置、缩放、可改方形）
+function placeToken(asset, wx, wy, edit) {
+    var g = gridSize(), pos = snapToGrid(wx - g / 2, wy - g / 2);
+    var it = { id: genId(), kind: 'token', x: pos.x, y: pos.y, w: g, h: g, asset: asset.id, label: asset.name, z: nextZ(),
+        circle: true, iz: 1, ix: 0, iy: 0, color: '#1e88e5' };
+    createItems([it]);
+    setTool('select');
+    selectOnly([it.id]);
+    if (edit && typeof openAvatarEditor === 'function') setTimeout(function() { if (scene.items[it.id]) openAvatarEditor(scene.items[it.id]); }, 50);
 }
 
 function addMarker() {
@@ -2972,7 +2966,7 @@ function onDrop(e) {
     var assetId = e.dataTransfer.getData('text/tt-asset');
     var onToken = hitTest(w, ['token']);
     if (assetId && onToken && canEdit(onToken)) { // 拖到已有棋子上 = 更换图片
-        patchItems([{ id: onToken.id, asset: assetId, circle: onToken.asset ? onToken.circle : true }]);
+        patchItems([onToken.asset ? { id: onToken.id, asset: assetId } : { id: onToken.id, asset: assetId, circle: true, iz: 1, ix: 0, iy: 0 }]); // 原来是纯色圆点：换成圆形铺满
         notice('已更换棋子图片');
         return;
     }
@@ -2986,7 +2980,7 @@ function onDrop(e) {
     files.forEach(function(file, i) {
         notice('正在上传 ' + file.name + '...');
         uploadAsset(file, 'token').then(function(asset) {
-            placeToken(asset, w.x + i * gridSize(), w.y);
+            placeToken(asset, w.x + i * gridSize(), w.y, files.length === 1); // 只拖了一张：放好就打开头像调整
         }).catch(apiError);
     });
 }

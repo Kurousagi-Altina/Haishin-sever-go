@@ -31,6 +31,7 @@ var STATUS_DEFS = [
     { id: 'huntmark', name: '猎人印记', icon: '🎯', color: '#2e7d32', desc: '猎人印记：施放者每次攻击命中它，额外 1d6 力场伤害（自动）；施放者追踪它的感知（察觉 / 求生）检定优势。' },
     { id: 'hasted', name: '加速', icon: '⏩', color: '#26c6da', desc: '速度翻倍，AC +2，敏捷豁免优势，每回合多一个有限动作；结束时失去一回合。' },
     { id: 'dodging', name: '闪避', icon: '🌪', color: '#4dd0e1', desc: '直到下回合开始：针对它的攻击检定劣势（能看见攻击者时），敏捷豁免优势。轮到它时自动去掉。' },
+    { id: 'gbolt', name: '光导', icon: '✨', color: '#fff176', desc: '光导箭：下一次对它的攻击检定具有优势（被攻击一次后去掉；到施放者下回合结束为止）。' },
     { id: 'sapped', name: '削弱', icon: '🫠', color: '#8d6e63', desc: '武器精通「削弱」：下一次攻击检定具有劣势（攻击后自动去掉）。' },
     { id: 'slowspell', name: '缓慢术', icon: '🐢', color: '#78909c', desc: '缓慢术：速度减半，AC 和敏捷豁免 −2（自动），不能执行反应；回合内只能执行一个动作或一个附赠动作（不能都做），攻击动作只能攻击一次（自动计入动作经济）。每回合结束可以重复感知豁免。' },
     { id: 'slowed', name: '缓速（精通）', icon: '🐌', color: '#90a4ae', desc: '武器精通「缓速」：速度 −10 尺（不叠加）。' },
@@ -205,6 +206,7 @@ function statusAttackMods(att, tgt, dist) {
     [['invisible', '隐形'], ['hidden', '躲藏'], ['dodging', '闪避']].forEach(function(c) {
         if (hasStatus(tgt, c[0])) r.dis.push(tName + c[1]);
     });
+    if (hasStatus(tgt, 'gbolt')) r.adv.push(tName + '被光导箭照亮'); // 下一次对它的攻击优势（服务器结算时去掉）
     if (hasStatus(tgt, 'prone')) {
         if (dist <= 5) r.adv.push(tName + '倒地（5 尺内）'); else r.dis.push(tName + '倒地（远处）');
     }

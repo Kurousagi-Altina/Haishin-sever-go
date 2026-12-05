@@ -398,17 +398,23 @@ function summonIconHtml(raw, edit) {
         (raw.tokenImg ? '<button class="tt-btn small" data-act="smiconclr" data-id="' + escapeHtml(raw.id) + '">恢复默认</button>' : '') + '</div>';
 }
 
-// 换图标：卡上记 tokenImg（以后放置都用它），已放置的棋子一起换
+// 换图标：卡上记 tokenImg + 圆形铺满的裁剪 tokenCrop（以后放置都用它），已放置的棋子一起换；放置过的话打开头像调整
 function setSummonIcon(id, asset) {
     var sh = sheets[id];
     if (!sh) return;
-    op({ op: 'sheet', sheet: { id: id, tokenImg: asset || null } }).then(function(ok) {
+    var crop = { circle: true, color: '#43a047', iz: 1, ix: 0, iy: 0 };
+    op({ op: 'sheet', sheet: { id: id, tokenImg: asset || null, tokenCrop: asset ? crop : null } }).then(function(ok) {
         if (!ok) return;
         sh.tokenImg = asset || undefined;
+        sh.tokenCrop = asset ? crop : undefined;
         var toks = sortedItems().filter(function(t) { return t.kind === 'token' && t.sheet === id && canEdit(t); });
-        if (toks.length) patchItems(toks.map(function(t) { return asset ? { id: t.id, asset: asset, circle: false } : { id: t.id, asset: null, circle: true }; }));
-        notice(asset ? '已更换「' + sh.name + '」的棋子图标' + (toks.length ? '（已放置的 ' + toks.length + ' 个棋子一起换了）' : '') : '已恢复默认图标');
+        if (toks.length) patchItems(toks.map(function(t) { return asset ? Object.assign({ id: t.id, asset: asset }, crop) : { id: t.id, asset: null, circle: true, iz: null, ix: null, iy: null }; }));
         renderSheets();
+        if (!asset) { notice('已恢复默认图标'); return; }
+        if (toks.length && typeof openAvatarEditor === 'function') { // 直接调整位置 / 缩放（编辑器里「同时设为角色卡头像」默认勾着，存回卡上）
+            setTimeout(function() { if (scene.items[toks[0].id]) openAvatarEditor(scene.items[toks[0].id]); }, 50);
+            notice('已换成圆形头像' + (toks.length > 1 ? '（已放置的 ' + toks.length + ' 个棋子一起换了）' : '') + '：拖动图片调整位置，滚轮缩放');
+        } else notice('已换成圆形头像：放到地图上后，可以在棋子属性面板「🖼 换头像 / 调整」里调整位置和缩放', false, 6000);
     });
 }
 
