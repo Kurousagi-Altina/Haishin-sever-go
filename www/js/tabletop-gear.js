@@ -107,6 +107,7 @@ function gearSpell(a, sh, sp) {
     if (!a || !sp || sp.gear == null) return;
     var g = gearList(sh)[sp.gear], ch = gearChg(g);
     a.useSlot = false;
+    if (a.spellLevel > 0) applySlotLevel(a, Math.max(a.spellLevel, parseInt(sp.level, 10) || 0)); // 按装备写的环阶（没写 = 本环），不按剩下的法术位升环
     a.gearUse = { sheet: gearRaw(sh).id, idx: sp.gear, cost: sp.gcost || 1 };
     if (sp.gdc && a.kind === 'save') a.dc = sp.gdc;
     a.scaleNote = ['装备「' + (sp.gname || '') + '」：' + (ch ? '消耗 ' + (sp.gcost || 1) + ' 充能（剩 ' + ch.cur + '/' + ch.max + '）' : '没写充能，不扣') + '，不扣法术位' + (sp.gdc ? '，DC ' + sp.gdc : ''), a.scaleNote].filter(Boolean).join(' · ');

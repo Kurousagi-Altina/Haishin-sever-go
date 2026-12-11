@@ -70,9 +70,9 @@ function fcbDrop(el, key, subs, logId, tokId) {
 function fcbTarget(r, id) { return (r.targets || []).filter(function(x) { return x.id === id; })[0] || {}; }
 // 太久以前的记录不再出反应按钮（守护这类反应只对刚发生的攻击有意义）
 function fcbFresh(e) { var i = logEntries.indexOf(e); return i >= 0 && i >= logEntries.length - 4; }
-// 给目标加一项命中加伤（服务器最多收两项）
+// 给目标加一项命中加伤（服务器 ttTargetBonus 最多收四项）
 function fcbAddBonus(o, dice, type, note) {
-    if ((o.bonus || []).length >= 2) { fmNote(o, note + '（加伤已满两项，没有自动加上，请手动 +' + dice + '）'); return; }
+    if ((o.bonus || []).length >= 4) { fmNote(o, note + '（加伤已满四项，没有自动加上，请手动 +' + dice + '）'); return; }
     o.bonus = (o.bonus || []).concat([{ dice: dice, type: type || '' }]);
     fmNote(o, note);
 }

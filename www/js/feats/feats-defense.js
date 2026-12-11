@@ -220,7 +220,7 @@ registerFeat({
         var tok = ctx.owner;
         if (!tok || !ctx.osh || !featActive(ctx.osh, 'boonfortitude') || !mineTok(tok) || t.id !== tok.id || r.kind !== 'heal' || !(t.amount > 0)) return '';
         var mod = abilMod(ctx.osh, 'con');
-        if (mod <= 0 || !(tok.hpMax > 0) || num(tok.hp, tok.hpMax) >= tok.hpMax || FD_DONE[e.id + ':' + t.id + ':fort'] || onceBtnUsed(tok, 'bfKey')) return '';
+        if (mod <= 0 || !(tok.hpMax > 0) || num(tok.hp, tok.hpMax) >= tok.hpMax || FD_DONE[e.id + ':' + t.id + ':fort'] || (tok.econ && tok.econ.bfKey)) return ''; // 用后到自己下回合开始（服务器清 econ）
         return fmLogBtn('boonfortitude', 'fort', e, t, '💪 额外 +' + mod, '超凡强韧之恩惠·身强体壮：恢复生命值时额外恢复体质调整值（' + mod + '）点，下个你的回合开始后才能再次触发');
     },
     click: function(sub, el, d, ent, ctx) {
@@ -231,7 +231,7 @@ registerFeat({
         FD_DONE[key] = true;
         el.remove();
         patchItems([tokenHpPatch(tok, mod)]);
-        markOnce(tok, 'bfKey');
+        if (!fcbMarkUntilTurn(tok, 'bfKey')) markOnce(tok, 'bfKey'); // 战斗中：到自己下回合开始；战斗外按回合标记
         notice('身强体壮：额外恢复 ' + mod + ' 点生命值');
     }
 });

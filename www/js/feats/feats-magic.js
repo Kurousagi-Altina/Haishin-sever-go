@@ -207,3 +207,10 @@ registerFeat({
 ].forEach(function(x) {
     registerFeat({ key: x[0], name: x[1], en: x[2], cat: x[3], summary: x[4], auto: x[5] || (x[7] ? '数值已在人物卡上' : ''), manual: x[6] || undefined, passive: !!x[7] });
 });
+
+// 别的译名 / 旧代码里认的写法：集中登记到模块的名字表里（专长栏能识别、能停用）。放在最后加载的专长文件末尾
+[['telepathic', ['心电感应']], ['xbow', ['弩炮专家']], ['grappler', ['擒抱手']], ['warcaster', ['战争施法者']], ['defduelist', ['防御决斗']],
+    ['brawler', ['酒馆斗士']], ['mageslayer', ['法师杀手']], ['gwm', ['巨型武器大师']], ['pam', ['长柄大师']]].forEach(function(x) {
+    var f = FEAT_BY_KEY[x[0]];
+    if (f) x[1].forEach(function(n) { var k = featNameKey(n); if (k && f.names.indexOf(k) < 0) f.names.push(k); });
+});

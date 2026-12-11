@@ -13,6 +13,7 @@ function cxSpendN(tok, re, name, max, n) {
     fr.r.cur = num(fr.r.cur, 0) - n;
     patchItems([{ id: tok.id, res: fr.res }]);
     notice(fr.r.name + '：剩 ' + fr.r.cur + '/' + fr.r.max);
+    spendNote(tok, re, name, max, n);
     return true;
 }
 function cxGain(tok, re, name, max, n) {
@@ -128,9 +129,9 @@ var METAMAGIC = [
     { key: 'height', re: /升阶法术|heightened/i, name: '升阶', cost: 2, title: '升阶法术（2 点）：法术影响的一个生物豁免具有劣势（规则只能一个；有多个目标时结算前会问你选谁）' },
     { key: 'twin', re: /双生法术|孪生法术|twinned/i, name: '双生', cost: 1, title: '双生法术（1 点）：升环时能多指定一个生物的法术，多指定一个目标（目标数 +1）' },
     { key: 'distant', re: /远程法术|远距法术|distant/i, name: '远程', cost: 1, title: '远程法术（1 点）：射程翻倍；触碰的法术射程变为 30 尺' },
-    { key: 'careful', re: /谨慎法术|精妙法术|careful/i, name: '谨慎', cost: 1, title: '谨慎法术（1 点）：至多魅力调整值个生物的豁免自动成功，成功时不受伤害（请把它们从目标里去掉）' },
+    { key: 'careful', re: /谨慎法术|careful/i, name: '谨慎', cost: 1, title: '谨慎法术（1 点）：至多魅力调整值个生物的豁免自动成功，成功时不受伤害（请把它们从目标里去掉）' },
     { key: 'extend', re: /延效法术|延长法术|extended/i, name: '延效', cost: 1, title: '延效法术（1 点）：持续时间翻倍，维持专注的豁免有优势' },
-    { key: 'subtle', re: /精微法术|隐匿法术|subtle/i, name: '精微', cost: 1, title: '精微法术（1 点）：不需要言语、姿势和非消耗性材料成分' },
+    { key: 'subtle', re: /精微法术|精妙法术|隐匿法术|subtle/i, name: '精微', cost: 1, title: '精微法术（1 点）：不需要言语、姿势和非消耗性材料成分' }, // 2024 译「精妙法术」= Subtle
     { key: 'seek', re: /追踪法术|寻的法术|seeking/i, name: '追踪', cost: 1, title: '追踪法术（1 点）：法术攻击失手时可以重掷 d20（请在记录里看结果后自己重掷）' },
     { key: 'trans', re: /转化法术|transmuted/i, name: '转化', cost: 1, title: '转化法术（1 点）：把强酸 / 寒冷 / 火焰 / 闪电 / 毒素 / 雷鸣伤害改成其中另一种（在伤害类型里改）' }
 ];
@@ -456,7 +457,7 @@ function x2TargetBtns(e, t, r) {
         statusList(tok).filter(function(s) { return s.id === 'hexcurse' && s.by; }).forEach(function(s) {
             var w = scene.items[s.by], wsh = w && w.sheet && sheets[w.sheet];
             if (!w || !wsh || !mineTok(w) || masteryDone[e.id + ':' + t.id + ':hexheal']) return;
-            h += btn('wlheal', '☠ 诅咒回复 ' + (wlLv(wsh) + Math.max(1, x2Cha(wsh))) + '（' + escapeHtml(chipName(w.label)) + '）', '咒剑诅咒：被诅咒的目标死亡，施加者恢复 魔契师等级 + 魅力调整值 生命值', ' data-by="' + escapeHtml(w.id) + '"');
+            h += btn('wlheal', '☠ 诅咒回复 ' + Math.max(1, wlLv(wsh) + x2Cha(wsh)) + '（' + escapeHtml(chipName(w.label)) + '）', '咒剑诅咒：被诅咒的目标死亡，施加者恢复 魔契师等级 + 魅力调整值 生命值', ' data-by="' + escapeHtml(w.id) + '"');
         });
     }
     if (!c || !csh || !mine || !tok) return h;
@@ -473,7 +474,8 @@ function x2TargetBtns(e, t, r) {
     if (weaponHit && r.melee && hintOn('hintFeat') && sheetFeat(csh, 'shieldmaster') && !isDeadToken(tok) && creatureDist(c, tok) <= 5 && !onceBtnUsed(c, 'sbKey') && !masteryDone[e.id + ':bash'])
         h += btn('ftbash', '🛡 盾击', '盾牌大师·盾击（每回合一次，装备着盾牌）：目标力量豁免（DC ' + (8 + abilMod(csh, 'str') + sheetProf(csh)) + '），失败推离 5 尺或倒地（你选）');
     // 双持：攻击动作用轻型武器攻击后，附赠动作用另一把武器追加攻击
-    if (r.kind === 'attack' && !r.spell && r.melee && hintOn('hintFeat') && !masteryDone[e.id + ':dual'] && !onceBtnUsed(c, 'dwKey') && dualOffhands(csh, r.name).length && (lightWeapon(csh, r.name) || sheetHasEntry(csh, /双持客|dualwielder/i)))
+    // 第一击必须是轻型武器；没有双持客时副手也要轻型，有双持客时副手是任何非双手近战武器
+    if (r.kind === 'attack' && !r.spell && r.melee && hintOn('hintFeat') && !masteryDone[e.id + ':dual'] && !onceBtnUsed(c, 'dwKey') && lightWeapon(csh, r.name) && dualOffhands(csh, r.name).length)
         h += btn('ftdual', '🗡 副手攻击（附赠）', '用另一把武器追加一次攻击（附赠动作）。' + (sheetHasEntry(csh, /双武器战斗|two-?weaponfighting/i) ? '双武器战斗：伤害照常加属性调整值' : '伤害不加属性调整值（为负时照加）'));
     return h;
 }
@@ -551,7 +553,7 @@ function x2Click(el, d) {
     case 'wlheal':
         masteryDone[d.log + ':' + d.tok + ':hexheal'] = true;
         el.remove();
-        var n = wlLv(csh) + Math.max(1, x2Cha(csh));
+        var n = Math.max(1, wlLv(csh) + x2Cha(csh)); // 魔契师等级 + 魅力调整值，至少 1
         openActionDialog(cxBase({ name: '咒剑诅咒·回复', kind: 'heal', damage: String(n), cost: 'n', scaleNote: '咒剑诅咒：被诅咒的目标死亡，恢复 魔契师等级 + 魅力调整值' }), c, csh);
         act.presetTargets = [c.id];
         break;
@@ -566,10 +568,11 @@ function lightWeapon(sh, name) {
 }
 // 副手武器：卡上另一把不是双手、不是远程的武器
 function dualOffhands(sh, name) {
-    var base = String(name || '').replace(/（[^）]*）$/, '');
+    var base = String(name || '').replace(/（[^）]*）$/, ''), dw = hintOn('hintFeat') && sheetHasEntry(sh, /双持客|dualwielder/i);
     return (sh && sh.attacks || []).map(function(a, i) { return { a: a, i: i }; }).filter(function(x) {
         var p = String(x.a.props || '');
-        return x.a.name !== base && !/双手|two-?handed/i.test(p) && !/弓|弩|投石|吹箭|bow|sling/i.test(x.a.name || '') && !/徒手/.test(x.a.name || '');
+        return x.a.name !== base && !/双手|two-?handed/i.test(p) && !/弓|弩|投石|吹箭|bow|sling/i.test(x.a.name || '') && !/徒手/.test(x.a.name || '') &&
+            (dw || /轻型|light/i.test(p)); // 没有双持客：副手也必须是轻型武器
     });
 }
 
@@ -661,6 +664,11 @@ function x2DialogApply(a) {
         a.adeptAdded = true;
     }
     var chosen = METAMAGIC.filter(function(m) { return on('mm-' + m.key); });
+    var other = chosen.filter(function(m) { return m.key !== 'empower' && m.key !== 'seek'; }); // 一次施法只能用一种超魔（强效、追踪除外）
+    if (other.length > 1) {
+        notice('一次施法只能用一种超魔（强效、追踪可以叠加）：只用「' + other[0].name + '」', true, 5000);
+        chosen = chosen.filter(function(m) { return m.key === 'empower' || m.key === 'seek' || m === other[0]; });
+    }
     var need = chosen.reduce(function(n, m) { return n + m.cost; }, 0);
     if (need && act && act.caster && s) { // 点数不够：一个超魔都不生效（先查再改，不留半截效果）
         var have = cxCur(act.caster.sheet === s.id ? act.caster : x2Tok(s) || act.caster, RE_SP, '术法点', spMax(s));
@@ -747,10 +755,10 @@ function x2OnLog(entry) {
 // 退回属性面板「其他特性」（下拉里「使用」、次数变成一键扣次数的按钮），不会直接消失。按顺序取第一个匹配的组。
 var AUTO_SWITCH = [
     [/额外攻击/, null], // 一直生效
-    [/反射闪避|魔法抗性|危机感应|侏儒狡黠|矮人体魄|精类血统|妖精血统|勇气|构装坚韧|伤害抗性|抗性$|守护灵光|勇气灵光|战争化身/, 'autoTraits'],
+    [/反射闪避|魔法抗性|危机感应|侏儒狡黠|矮人体魄|精类血统|妖精血统|勇气|构装坚韧|伤害抗性|(?:强酸|钝击|寒冷|火焰|力场|闪电|黯蚀|暗蚀|死灵|穿刺|毒素|心灵|光耀|挥砍|雷鸣)抗性$|守护灵光|勇气灵光|战争化身/, 'autoTraits'], // 「天界抗性」等服务器不认的不算
     [/法术反制|吸收元素|炼狱叱喝/, 'hintReact'],
     [/武器精通/, 'hintMastery'],
-    [/化兽|迅捷|吐息/, 'hintRace'],
+    [/^化兽|^迅捷(?:$|[（(])|吐息武器|^吐息/, 'hintRace'], // 「迅捷灵光」（荣耀之誓）不是化兽者的迅捷
     [/引导神力/, ['hcCleric', 'hcPaladin']],
     [/回气|动作如潮|不屈|战术思维|战术转进|究明攻击|巨人之力|符文/, 'hcFighter'],
     [/功力|武艺|疾风连击|坚强防御|疾步如风|拨挡|震慑拳|圆融自在|元素同调|四象|运转周天/, 'hcMonk'],
@@ -761,8 +769,8 @@ var AUTO_SWITCH = [
     [/圣疗|至圣斩|圣武斩|神圣感知|征服|守望|信实坐骑/, 'hcPaladin'],
     [/术法点|魔力泉涌|先天术法|超魔法|强效法术|瞬发法术|升阶法术|双生法术|谨慎法术|远程法术|延效法术|精微法术|追踪法术|转化法术|术法复苏|狂野魔法浪涌|混乱之潮/, 'hcSorcerer'],
     [/咒剑诅咒|饥渴魔刃|刃之魔契|邪魔活力|苦痛魔爆|秘法回流/, 'hcWarlock'],
-    [/狂暴|偷袭|诗人激励/, 'hcOther'],
-    [/巨武器|长柄武器大师|哨兵|神射手|强弩专家|擒抱者|战地施法者|幸运|防御式决斗|拦截|盾牌大师|酒馆斗殴者|徒手战斗|凶蛮打手|双持客|双武器战斗|紫龙新兵|元素掌控|武器大师/, 'hintFeat']
+    [/^狂暴(?:$|[（(])|^偷袭|^诗人激励/, 'hcOther'], // 坚韧狂暴、持久狂暴、兽性狂暴……还没做，不能算已自动
+    [/巨武器|长柄武器大师|^哨兵(?:$|[（(])|神射手|强弩专家|擒抱者|战地施法者|^幸运(?:$|[（(])|防御式决斗|拦截|盾牌大师|酒馆斗殴者|徒手战斗|凶蛮打手|双持客|双武器战斗|紫龙新兵|元素掌控|^武器大师/, 'hintFeat']
 ];
 function autoSwitchOn(key) {
     if (!key) return true;
@@ -770,9 +778,28 @@ function autoSwitchOn(key) {
     return /^hc/.test(key) ? clsOn(key) : hintOn(key);
 }
 // 名字属于哪个自动化组：null = 不是自动化的特性；否则 true / false = 现在开着 / 关着
-function autoGroupOn(n) {
+// 几个职业共用的特性（引导神力）：有卡时只看这张卡的职业对应的开关
+var SWITCH_CLASS = { hcCleric: '牧师', hcPaladin: '圣武士' };
+function autoGroupOn(n, sh) {
     var g = AUTO_SWITCH.filter(function(x) { return x[0].test(n); })[0];
-    return g ? autoSwitchOn(g[1]) : null;
+    if (!g) return null;
+    var key = g[1];
+    if (Array.isArray(key) && sh) {
+        var mine = key.filter(function(k) { return !SWITCH_CLASS[k] || classLevel(sh, SWITCH_CLASS[k]) > 0; });
+        if (mine.length) key = mine;
+    }
+    return autoSwitchOn(key);
+}
+// 半身人的种族特性「幸运」（掷出 1 重掷）不是幸运专长（幸运点）
+function halflingLucky(sh) {
+    if (!sh) return false;
+    if ((sh.featsAdd || []).some(function(n) { return /^幸运$|^lucky$/i.test(String(n).trim()); })) return false;
+    var ents = (sh.features || []).concat.apply(sh.features || [], (sh.sections || []).map(function(s) { return s.entries || []; }));
+    var lk = ents.filter(function(e) { return /^幸运(?:$|[（(])|^lucky$/i.test(String(e.name || '').replace(/\s/g, '')); });
+    if (!lk.length) return false;
+    var txt = lk.map(function(e) { return String(e.text || ''); }).join(' ');
+    if (/幸运点/.test(txt)) return false;
+    return /(?:掷|骰)出?\s*(?:1|一)|重掷/.test(txt) || /半身人/.test(String(sh.race || sh.species || ''));
 }
 var PASSIVE_FEATS = /^(生物种类|体型|速度|技能|豁免熟练|技能熟练|武器熟练|工具熟练|护甲受训|起始装备|施法|契约魔法|法术位|准备法术|施法属性|施法法器|戏法|改变(你的)?准备法术|黑暗视觉|属性值提升|语言|出神|敏锐感官|精灵血系|高等精灵|木精灵|适应力|多才多艺|法术书|仪式学家|学者|已知形态|野兽形态|变形时的规则|使用次数|必备工具|方案数量|已造物品|仿制魔法物品|无甲防御|龙族体魄|龙族血统|警戒|对决|箭术|防御|战斗风格|内嵌防护|哨兵之憩|特化设计|不知疲倦|德鲁伊语|工艺魔法|魔能祈唤|魔法学徒|医疗师|巫咒战士|圣职|记忆法术|扩展与替换法术书|将一道法术抄写到法术书中|替换法术书|准备一环或以上的法术|魔法连结|兽性本能)$|子职|法术$|法术表|扩展法术|行业工具|魔法物品方案|原初职能|^领袖之证$/;
 // 开着的效果在房间关掉对应开关后，「结束」按钮仍然留在属性面板「职业」一行（有开始就要有结束）
@@ -796,12 +823,15 @@ function featKind(name, sh) {
     var n = String(name || '').replace(/\s/g, '').replace(/。$/, '');
     if (/圣誓法术|扩展法术|法术表|^原初之一的教习$/.test(n)) return 'passive'; // 始终准备的法术列表、给专长的祈唤
     var fm = typeof featByName === 'function' && featByName(n); // 专长模块登记过的
+    if (fm && fm.key === 'lucky' && halflingLucky(sh)) return 'passive'; // 半身人的幸运：掷出 1 重掷（手动）
     if (fm) {
         if (fm.passive) return 'passive';
+        var hooks = ['panel', 'act', 'dialog', 'apply', 'target', 'logBtns', 'click', 'after', 'onLog', 'mods'].some(function(k) { return fm[k]; });
+        if (!fm.auto && !hooks) return 'manual'; // 只登记了说明文字的（隐伏者、飙速跑者…）：要手动处理
         var off = sh && featOffList(sh).some(function(o) { return fm.names.indexOf(o) >= 0; });
         return hintOn('hintFeat') && !off ? 'auto' : 'manual';
     }
-    var on = autoGroupOn(n);
+    var on = autoGroupOn(n, sh);
     if (on !== null) return on ? 'auto' : 'manual';
     if (PASSIVE_FEATS.test(n)) return 'passive';
     return 'manual';
@@ -819,7 +849,7 @@ function genericFeats(sh) {
 function genericRes(it, sh) {
     return (it.res || []).filter(function(r) {
         var n = String(r.name || '');
-        return !/环法术位$/.test(n) && !(autoGroupOn(n) === true && featKind(n, sh) === 'auto') && num(r.max, 0) > 0; // 自动化关着 / 专长停用：退回一键扣次数
+        return !/环法术位$/.test(n) && !(autoGroupOn(n, sh) === true && featKind(n, sh) === 'auto') && num(r.max, 0) > 0; // 自动化关着 / 专长停用：退回一键扣次数
     });
 }
 function genericRowHtml(it) {
@@ -840,8 +870,9 @@ function genericUse(it, sh, what) {
         var sel = $('selPanel').querySelector('[data-genfeat]'), f = sel && sh.features[+sel.value];
         if (!f) return;
         var fr = featRes(it, String(f.name).slice(0, 20), 0);
+        var left0 = fr && fr.r ? Math.max(0, num(fr.r.cur, 0) - 1) : 0; // 扣之前先算（patchItems 会原地改棋子）
         if (fr && fr.r && num(fr.r.max, 0) > 0 && !spendFeat(it, String(fr.r.name), 0)) return;
-        op({ op: 'chat', text: '🔹 ' + (it.label || sh.name) + ' 使用「' + f.name + '」' + (fr && fr.r ? '（剩 ' + Math.max(0, num(fr.r.cur, 0) - 1) + '/' + fr.r.max + '）' : '') });
+        op({ op: 'chat', text: '🔹 ' + (it.label || sh.name) + ' 使用「' + f.name + '」' + (fr && fr.r ? '（剩 ' + left0 + '/' + fr.r.max + '）' : '') });
         var cnt = fr && fr.r ? '' : '；没有记次数，需要的话在棋子「资源」里加一条「' + String(f.name).slice(0, 20) + '」，之后点「使用」会自动扣';
         if (entryActionable(f.text)) { castFromSheet(sh, { kind: 'feat', idx: String(sh.features.indexOf(f)) }); if (cnt) notice('「' + f.name + '」' + cnt.slice(1), false, 5000); }
         else notice('「' + f.name + '」没有自动化：按特性说明手动处理（说明在角色卡「特性与专长」里）' + cnt, false, 6000);
@@ -849,9 +880,9 @@ function genericUse(it, sh, what) {
     }
     if (what.indexOf('r:') === 0) {
         var name = what.slice(2);
+        var r2 = (it.res || []).filter(function(r) { return r.name === name; })[0], left2 = r2 ? Math.max(0, num(r2.cur, 0) - 1) : 0, max2 = r2 ? r2.max : 0; // 扣之前先算
         if (!spendFeat(it, name, 0)) return;
-        var r2 = (it.res || []).filter(function(r) { return r.name === name; })[0];
-        op({ op: 'chat', text: '🔹 ' + (it.label || sh.name) + ' 使用「' + name + '」' + (r2 ? '（剩 ' + Math.max(0, num(r2.cur, 0) - 1) + '/' + r2.max + '）' : '') });
+        op({ op: 'chat', text: '🔹 ' + (it.label || sh.name) + ' 使用「' + name + '」' + (r2 ? '（剩 ' + left2 + '/' + max2 + '）' : '') });
         var ft = (sh.features || []).filter(function(f) { return f.name === name || String(f.text || '').indexOf(name) >= 0 && /施展|施放/.test(f.text || ''); })[0];
         var sp = (sh.spells || []).findIndex(function(s) { return s.name === name; });
         if (sp >= 0) { actPreset = { caster: it, noSlot: true, at: Date.now() }; castFromSheet(sh, { kind: 'spell', idx: String(sp) }); }
@@ -897,7 +928,7 @@ function sheetReimportSync(old, sh) {
         var p = { id: t.id };
         if (ch) p.res = res;
         var hm = sh.hp ? num(sh.hp.max, 0) : 0;
-        if (hm > 0 && hm !== num(t.hpMax, 0)) { p.hp = Math.max(0, num(t.hp, hm) + hm - num(t.hpMax, hm)); p.hpMax = hm; }
+        if (hm > 0 && hm !== num(t.hpMax, 0)) { var om = num(t.hpMax, hm); p.hp = Math.max(0, Math.min(hm, num(t.hp, om) + hm - om)); p.hpMax = hm; } // 没写 hp = 满血（按旧上限算）
         var ac = parseFloat(sh.ac);
         if (ac > 0 && ac !== num(t.ac, 0)) p.ac = ac;
         if (Object.keys(p).length > 1) patches.push(p);

@@ -3262,7 +3262,7 @@ function longRest(ids) {
         if (it.res && it.res.length) p.res = it.res.map(function(r) { var c = JSON.parse(JSON.stringify(r)); c.cur = num(r.max, 0); return c; });
         var st = statusList(it).map(function(s) { return JSON.parse(JSON.stringify(s)); }).filter(function(s) {
             if (s.id === 'exhaustion') { s.lv = num(s.lv, 1) - 1; return s.lv > 0; }
-            return s.id !== 'stable' && s.id !== 'concentration';
+            return s.id !== 'stable' && s.id !== 'concentration' && !(it.hpMax > 0 && s.id === 'unconscious'); // 长休回满血：醒过来
         });
         p.status = st.length ? st : null;
         patches.push(p);

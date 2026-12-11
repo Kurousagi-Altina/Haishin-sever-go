@@ -449,9 +449,10 @@ func (room *TTRoom) rollTokenSave(it map[string]interface{}, ab string, adv, dis
 	if sb != 0 {
 		expr += ttSigned(sb)
 	}
-	if conds["blessed"] {
+	if conds["blessed"] { // 祝福、灾祸同时存在时各算各的
 		expr += "+1d4"
-	} else if conds["baned"] {
+	}
+	if conds["baned"] {
 		expr += "-1d4"
 	}
 	if lv := ttStatusLevel(it, "exhaustion"); lv > 0 {
@@ -494,7 +495,7 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 			if dc > 30 {
 				dc = 30
 			}
-			if ttSheetHas(room.tokenSheet(it), "战争施法者", "战地施法者", "warcaster") {
+			if room.setting("hintFeat", true) && ttSheetHas(room.tokenSheet(it), "战争施法者", "战地施法者", "warcaster") { // 专长开关
 				adv = append(adv, "战地施法者")
 			}
 			for i := len(room.Log) - 1; i >= 0 && ttIDRe.MatchString(req.Text); i-- { // 伤害来源有巫师杀手：劣势
@@ -561,7 +562,8 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 				}
 				ttRemoveStatus(it, "concentration")
 				res += "，专注结束" + map[bool]string{true: "（" + spell + "）", false: ""}[spell != ""]
-				room.broadcastItems([]map[string]interface{}{it})
+				id, _ := it["id"].(string)
+				room.broadcastItems(append([]map[string]interface{}{it}, room.endConc(room.activeScene(), id, nil)...)) // 专注法术施加的状态一起结束
 			}
 		} else if ok {
 			ttRemoveStatusNamed(it, statusName)
@@ -730,6 +732,17 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		}
 		if e == nil || e.Act == nil || !e.Act.Spell {
 			return http.StatusBadRequest, "找不到这次施法（太久远的记录不能再反制）"
+		}
+		if e.Act.Zone {
+			return http.StatusBadRequest, "这是持续区域的重新结算，不是施法，不能反制"
+		}
+		after := false // 法术反制是施法当下的反应：之后已经有别的行动结算了就不能再反制（回滚会抹掉后面的伤害）
+		for i := range room.Log {
+			if room.Log[i].ID == req.Text {
+				after = true
+			} else if after && room.Log[i].Kind == "action" && room.Log[i].Ref == "" {
+				return http.StatusBadRequest, "这次施法之后已经有别的行动结算了，不能再反制（请 GM 手动处理）"
+			}
 		}
 		if e.Scene != "" && e.Scene != room.activeScene().ID {
 			return http.StatusBadRequest, "这次施法是在别的场景"

@@ -516,7 +516,7 @@ func (room *TTRoom) resolveAttack(e *TTLogEntry, gm bool, req *ttOpRequest) {
 	case 5:
 		e.Cover = "四分之三掩护"
 	}
-	ac, ok := room.tokenBaseAC(it)
+	ac, ok := room.ttTargetAC(it) // 加速 / 缓慢术 / 判定修正（和行动结算一致）
 	if !ok || ac <= 0 || e.Roll == nil {
 		return
 	}
@@ -527,9 +527,6 @@ func (room *TTRoom) resolveAttack(e *TTLogEntry, gm bool, req *ttOpRequest) {
 	nat := ttNaturalD20(e.Roll)
 	if nat == 0 { // not a single kept d20: no verdict (otherwise a flat roll would probe the AC)
 		return
-	}
-	if ttStatusIDs(it)["hasted"] {
-		ac += 2
 	}
 	switch {
 	case nat == 20:
@@ -883,13 +880,20 @@ func (room *TTRoom) applyDeath(u ttUser, gm bool, req *ttOpRequest) (int, string
 		if owner, _ := it["owner"].(string); !gm && (owner == "" || owner != u.name) {
 			continue
 		}
-		hp, _ := ttNum(it["hp"])
 		max, _ := ttNum(it["hpMax"])
+		hp, hasHP := ttNum(it["hp"])
+		if !hasHP { // 没写 hp = 满血（和 ttApplyHP 一致）
+			hp = max
+		}
 		conds := ttStatusIDs(it)
 		if max <= 0 || hp > 0 || conds["dead"] || conds["stable"] || !room.isPC(it) { // 只有玩家角色做死亡豁免
 			continue
 		}
-		res, err := RollTabletopDice("1d20")
+		dexpr := "1d20"
+		if conds["hope"] { // 希望信标：死亡豁免优势
+			dexpr = "2d20kh1"
+		}
+		res, err := RollTabletopDice(dexpr)
 		if err != nil {
 			return http.StatusBadRequest, err.Error()
 		}
@@ -900,6 +904,7 @@ func (room *TTRoom) applyDeath(u ttUser, gm bool, req *ttOpRequest) (int, string
 		case nat == 20:
 			it["hp"] = 1.0
 			delete(it, "ds")
+			ttRemoveStatus(it, "unconscious", "stable") // 恢复意识
 			outcome = "天然 20：恢复 1 点生命值，醒了过来"
 		case nat == 1:
 			f += 2
