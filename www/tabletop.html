@@ -6,7 +6,7 @@
     <title>跑团桌面</title>
     <link rel="icon" href="./icon.png" type="image/png">
     <link rel="stylesheet" href="css/common.css">
-    <link rel="stylesheet" href="css/tabletop.css?v=2026121201">
+    <link rel="stylesheet" href="css/tabletop.css?v=2026121301">
 </head>
 <body class="tt-body">
 
@@ -551,7 +551,9 @@
                 <span class="tt-hint">每个目标单独掷，按目标状态自动优劣势</span></div>
             <div class="rd-row" id="acDamageRow"><span class="rd-key" id="acDamageLabel">伤害</span><input class="tt-input" id="acDamage" placeholder="2d6+3" style="width:110px;flex:none;">
                 <select class="tt-select" id="acDtype" title="伤害类型（结算抗性 / 免疫 / 易伤）" style="width:96px;flex:none;"></select></div>
-            <div class="rd-row" id="acClassRow" style="display:none;"><span class="rd-key">职业</span><label title="狂暴中用力量进行的近战武器 / 徒手攻击，伤害加狂暴伤害"><input type="checkbox" id="acRage"> 狂暴伤害 <b id="acRageN"></b></label></div>
+            <div class="rd-row" id="acClassRow" style="display:none;"><span class="rd-key">职业</span><label id="acRageWrap" title="狂暴中用力量进行的近战武器 / 徒手攻击，伤害加狂暴伤害"><input type="checkbox" id="acRage"> 狂暴伤害 <b id="acRageN"></b></label>
+                <label id="acRecklessWrap" title="鲁莽攻击：回合中第一次攻击检定时决定。直到你下个回合开始，你用力量的攻击检定优势，针对你的攻击检定也优势"><input type="checkbox" id="acReckless"> <span id="acRecklessT">鲁莽攻击</span></label>
+                <label id="acRecklessStrWrap" title="这次攻击用的是力量（近战武器 / 徒手、力量投掷）：鲁莽攻击给优势。用敏捷的（远程、选敏捷的灵巧武器）不给"><input type="checkbox" id="acRecklessStr"> 力量攻击</label></div>
             <div class="rd-row" id="acFeatRow" style="display:none;"><span class="rd-key">专长</span><label id="acGwmWrap" title="巨武器大师：用重型武器作为攻击动作的一部分命中时，伤害加熟练加值"><input type="checkbox" id="acGwm"> 巨武器大师 <b id="acGwmN"></b></label><label id="acGwfWrap" style="display:none;" title="巨武器战斗（战斗风格）：双手持握近战武器攻击时，伤害骰掷出 1 或 2 都按 3 算（多用武器双手握持时勾上）"><input type="checkbox" id="acGwf"> 巨武器战斗（1、2 按 3）</label><label id="acFirearmWrap" style="display:none;" title="奥法火器（魔炮师 5 级）：通过刻了符文的法器施放奇械师法术时，一次伤害掷骰 +1d8"><input type="checkbox" id="acFirearm"> 奥法火器 +1d8</label></div>
             <div class="rd-row" id="acMetaRow" style="display:none;"><span class="rd-key">选项</span><span id="acMetaBox" class="meta-box"></span></div>
             <div class="rd-row" id="acMasteryRow"><span class="rd-key">武器精通</span><select class="tt-select" id="acMastery" style="width:96px;flex:none;" title="2024 武器精通：命中 / 失手后在记录里给出对应的后续按钮">
@@ -585,6 +587,9 @@
             <div class="rd-row"><span class="rd-key">附加状态</span><select class="tt-select" id="acStatus"></select>
                 <input class="tt-input narrow" id="acRounds" type="number" min="0" placeholder="轮数">
                 <select class="tt-select" id="acUntil" style="width:auto;flex:none;" title="状态什么时候结束：按轮数（在目标自己的回合结束时倒数），或跟着施放者的回合走"><option value="">按轮数</option><option value="srcEnd">到施放者下回合结束</option><option value="srcStart">到施放者下回合开始</option></select></div>
+            <div class="rd-row" id="acStatus2Row"><span class="rd-key">同时附加</span><select class="tt-select" id="acStatus2" title="一个效果同时施加的另一种状态（催眠图纹：魅惑 + 失能；塔莎狂笑术：失能 + 倒地）。两个状态一起结束：豁免成功、受伤结束或移除第一个状态时整组移除"></select>
+                <label title="受到任何伤害时状态结束（催眠图纹、驱散亡灵、睡眠术）"><input type="checkbox" id="acDmgEnd"> 受伤结束</label>
+                <label title="每次受到伤害可以再做一次豁免、具有优势（塔莎狂笑术）。需要同时勾「回合结束重复豁免」"><input type="checkbox" id="acDmgSave"> 受伤再豁免</label></div>
             <div class="rd-row"><span class="rd-key"></span><label title="附加的状态在目标每个回合结束时重复豁免，成功则结束（如定身术）"><input type="checkbox" id="acRepeat"> 回合结束重复豁免</label>
                 <input class="tt-input" id="acDot" placeholder="回合开始伤害，如 1d4 火焰" title="附加的状态在目标每个回合开始时造成的伤害" style="width:150px;flex:none;"></div>
             <div class="rd-row"><span class="rd-key">消耗</span><select class="tt-select" id="acCost" onchange="econWarnSync()" style="width:110px;flex:none;" title="战斗中结算后给施放者勾上（只是提示）">
@@ -653,30 +658,30 @@
     </div>
 
     <script src="js/utils.js"></script>
-    <script src="js/tabletop-sheets.js?v=2026121201"></script>
-    <script src="js/tabletop-combat.js?v=2026121201"></script>
-    <script src="js/tabletop-status.js?v=2026121201"></script>
-    <script src="js/tabletop-action.js?v=2026121201"></script>
-    <script src="js/tabletop-extra.js?v=2026121201"></script>
-    <script src="js/tabletop-autowall.js?v=2026121201"></script>
-    <script src="js/tabletop-prep.js?v=2026121201"></script>
-    <script src="js/tabletop-maps.js?v=2026121201"></script>
-    <script src="js/tabletop-dm.js?v=2026121201"></script>
-    <script src="js/tabletop-fight.js?v=2026121201"></script>
-    <script src="js/tabletop-summon.js?v=2026121201"></script>
-    <script src="js/tabletop-class.js?v=2026121201"></script>
-    <script src="js/tabletop-class2.js?v=2026121201"></script>
-    <script src="js/tabletop-wspell.js?v=2026121201"></script>
-    <script src="js/tabletop-gear.js?v=2026121201"></script>
-    <script src="js/tabletop-avatar.js?v=2026121201"></script>
-    <script src="js/tabletop-feats.js?v=2026121201"></script>
-    <script src="js/feats/feats-combat.js?v=2026121201"></script>
-    <script src="js/feats/feats-defense.js?v=2026121201"></script>
-    <script src="js/feats/feats-magic.js?v=2026121201"></script>
-    <script src="js/tabletop-portal.js?v=2026121201"></script>
-    <script src="js/tabletop-light.js?v=2026121201"></script>
-    <script src="js/tabletop-group.js?v=2026121201"></script>
-    <script src="js/tabletop-coc.js?v=2026121201"></script>
-    <script src="js/tabletop.js?v=2026121201"></script>
+    <script src="js/tabletop-sheets.js?v=2026121301"></script>
+    <script src="js/tabletop-combat.js?v=2026121301"></script>
+    <script src="js/tabletop-status.js?v=2026121301"></script>
+    <script src="js/tabletop-action.js?v=2026121301"></script>
+    <script src="js/tabletop-extra.js?v=2026121301"></script>
+    <script src="js/tabletop-autowall.js?v=2026121301"></script>
+    <script src="js/tabletop-prep.js?v=2026121301"></script>
+    <script src="js/tabletop-maps.js?v=2026121301"></script>
+    <script src="js/tabletop-dm.js?v=2026121301"></script>
+    <script src="js/tabletop-fight.js?v=2026121301"></script>
+    <script src="js/tabletop-summon.js?v=2026121301"></script>
+    <script src="js/tabletop-class.js?v=2026121301"></script>
+    <script src="js/tabletop-class2.js?v=2026121301"></script>
+    <script src="js/tabletop-wspell.js?v=2026121301"></script>
+    <script src="js/tabletop-gear.js?v=2026121301"></script>
+    <script src="js/tabletop-avatar.js?v=2026121301"></script>
+    <script src="js/tabletop-feats.js?v=2026121301"></script>
+    <script src="js/feats/feats-combat.js?v=2026121301"></script>
+    <script src="js/feats/feats-defense.js?v=2026121301"></script>
+    <script src="js/feats/feats-magic.js?v=2026121301"></script>
+    <script src="js/tabletop-portal.js?v=2026121301"></script>
+    <script src="js/tabletop-light.js?v=2026121301"></script>
+    <script src="js/tabletop-group.js?v=2026121301"></script>
+    <script src="js/tabletop-coc.js?v=2026121301"></script>
+    <script src="js/tabletop.js?v=2026121301"></script>
 </body>
 </html>

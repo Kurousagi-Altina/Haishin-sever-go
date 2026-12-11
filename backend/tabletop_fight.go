@@ -77,11 +77,23 @@ func ttStatusByName(it map[string]interface{}, name string) map[string]interface
 	return nil
 }
 
+// ttRemoveStatusNamed removes the statuses called name. When one of them leads a group (一个法术同时施加的几种状态：
+// 催眠图纹的魅惑 + 失能，塔莎狂笑术的失能 + 倒地), the rest of that group goes too.
 func ttRemoveStatusNamed(it map[string]interface{}, name string) {
+	grps := map[string]bool{}
+	for _, x := range ttStatusList(it) {
+		if m, ok := x.(map[string]interface{}); ok && m["name"] == name && ttBool(m["lead"]) {
+			if g, _ := m["grp"].(string); g != "" {
+				grps[g] = true
+			}
+		}
+	}
 	var keep []interface{}
 	for _, x := range ttStatusList(it) {
-		if m, ok := x.(map[string]interface{}); ok && m["name"] == name {
-			continue
+		if m, ok := x.(map[string]interface{}); ok {
+			if g, _ := m["grp"].(string); m["name"] == name || (g != "" && grps[g]) {
+				continue
+			}
 		}
 		keep = append(keep, x)
 	}
@@ -522,6 +534,12 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 			dc, statusName, title = int(v), req.Text, "「"+req.Text+"」豁免"
 			if _, ok := ttAbilityCN[ab]; !ok || dc <= 0 {
 				return http.StatusBadRequest, "状态的豁免设置不完整"
+			}
+			if req.Mode == "statusadv" { // 塔莎狂笑术：受到伤害触发的这次豁免具有优势
+				if !ttBool(st["dmgSave"]) {
+					return http.StatusBadRequest, "这个状态受伤时不能重新豁免"
+				}
+				adv = append(adv, "受伤触发")
 			}
 		}
 		r, notes, err := room.rollTokenSave(it, ab, adv, dis)

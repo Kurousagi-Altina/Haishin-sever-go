@@ -460,6 +460,10 @@ func (room *TTRoom) traitsOf(it map[string]interface{}) *ttTraits {
 		t.addSaveBonus("con", 2, "寒霜符文")
 	}
 	for _, st := range ttStatusMaps(it) { // 状态带的豁免优势（守望者的意志：智力 / 感知 / 魅力）
+		if v, ok := ttNum(st["sv"]); ok && v != 0 && v >= -5 && v <= 5 { // 状态带的豁免加值（守护之链 +1）
+			name, _ := st["name"].(string)
+			t.addSaveBonus("all", int(v), ttFirst(name, "状态"))
+		}
 		if list, ok := st["adv"].([]interface{}); ok {
 			name, _ := st["name"].(string)
 			for _, x := range list {
@@ -837,6 +841,9 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if h.Attack == nil || ttNaturalD20(h.Attack) == 20 {
 			return http.StatusBadRequest, "天然 20 必定命中，盾牌术挡不住"
 		}
+		if ttStatusIDs(it)["shieldspell"] { // 已经在护盾术里：AC 已经 +5（这次攻击就是按 +5 判定的），不能再叠
+			return http.StatusBadRequest, "护盾术已经生效（AC 已经 +5），不能再叠加"
+		}
 		ac, ok := room.ttTargetAC(it) // 加速 / 缓慢术 / 判定修正都算
 		if !ok || ac <= 0 {
 			return http.StatusBadRequest, "棋子没有 AC"
@@ -1193,19 +1200,12 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			}
 		}
 	}
-	if removeStatus { // the attack missed: its condition doesn't apply
-		var keep []interface{}
-		for _, x := range ttStatusList(it) {
-			if m, ok := x.(map[string]interface{}); ok && m["name"] == h.Status {
-				continue
-			}
-			keep = append(keep, x)
-		}
-		if len(keep) > 0 {
-			it["status"] = keep
-		} else {
-			delete(it, "status")
-		}
+	if removeStatus { // the attack missed: its condition doesn't apply（同一法术施加的一组状态一起去掉）
+		ttRemoveStatusNamed(it, h.Status)
+	}
+	if mode == "shield" { // 护盾术：AC +5 一直持续到自己下回合开始（之后的攻击也按 +5 判定）
+		ttAddStatus(it, map[string]interface{}{"id": "shieldspell", "name": "护盾术", "icon": "🛡", "color": "#64b5f6", "ac": float64(5),
+			"exp": map[string]interface{}{"id": tokenID, "when": "start"}})
 	}
 	if absorbType != "" { // 吸收元素：抗性持续到自己下回合开始（turnStart 去掉 until=start 的状态）
 		ttAddStatus(it, map[string]interface{}{"id": "absorb", "name": "吸收" + absorbType, "icon": "🛡", "color": "#4fc3f7",
@@ -1377,13 +1377,52 @@ func (room *TTRoom) ttTargetAC(it map[string]interface{}) (float64, bool) {
 	if !ok || ac <= 0 {
 		return 0, false
 	}
-	if ttStatusIDs(it)["hasted"] {
+	ac, _ = room.statusAC(it, ac+float64(room.traitsOf(it).ac))
+	return ac, true
+}
+
+// statusAC: the AC after the statuses on the token — 加速 +2、缓慢术 −2、状态带的 ac（护盾术 +5、虔诚护盾 +2、
+// 守护之链 +1）加在一起，然后看 AC 下限：acMin（树肤术 17）、acDex（法师护甲 13 + 敏捷调整值），低于下限就按下限。
+// ac 传进来时已经算上角色卡的判定修正；掩护另算（不受下限影响）。
+func (room *TTRoom) statusAC(it map[string]interface{}, ac float64) (float64, []string) {
+	var notes []string
+	conds := ttStatusIDs(it)
+	if conds["hasted"] {
 		ac += 2
+		notes = append(notes, "加速 AC +2")
 	}
-	if ttStatusIDs(it)["slowspell"] {
+	if conds["slowspell"] {
 		ac -= 2
+		notes = append(notes, "缓慢术 AC −2")
 	}
-	return ac + float64(room.traitsOf(it).ac), true
+	floor, floorSrc := 0.0, ""
+	for _, st := range ttStatusMaps(it) {
+		id, _ := st["id"].(string)
+		if id == "hasted" || id == "slowspell" {
+			continue
+		}
+		name, _ := st["name"].(string)
+		if v, ok := ttNum(st["ac"]); ok && v != 0 && v >= -10 && v <= 10 {
+			ac += v
+			notes = append(notes, ttFirst(name, "状态")+" AC "+ttSigned(int(v)))
+		}
+		if v, ok := ttNum(st["acMin"]); ok && v > floor {
+			floor, floorSrc = v, ttFirst(name, "状态")
+		}
+		if v, ok := ttNum(st["acDex"]); ok && v > 0 {
+			sh := room.abilSheet(room.tokenSheet(it))
+			if sh != nil {
+				if f := v + float64(ttSheetAbilityMod(sh, "dex")); f > floor {
+					floor, floorSrc = f, ttFirst(name, "状态")
+				}
+			}
+		}
+	}
+	if floor > 0 && ac < floor {
+		notes = append(notes, floorSrc+"：AC 按 "+strconv.Itoa(int(floor))+" 算")
+		ac = floor
+	}
+	return ac, notes
 }
 
 // cloudRedirect: 云雾符文把整次攻击改给新目标——同一个命中值对比新目标的 AC（加速 / 缓慢术 / 判定修正都算，掩护在客户端，这里不算），

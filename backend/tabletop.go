@@ -1011,8 +1011,20 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				sheetToToken(sh, it, mode)
 			}
 		}
+		var dmgSaves [][2]interface{} // 手动扣血也算受到伤害：催眠图纹这类受伤即结束，塔莎狂笑术给优势豁免的提示
+		for _, c := range hpChanges {
+			if after, ok := ttNum(c.it["hp"]); ok && after < c.before {
+				_, saves := ttStatusOnDamage(c.it) // 物件已经在 changed 里
+				for _, n := range saves {
+					dmgSaves = append(dmgSaves, [2]interface{}{c.it, n})
+				}
+			}
+		}
 		changed = append(changed, sc.moveFollowers(moved, inBatch)...)
 		room.broadcastItems(changed)
+		for _, x := range dmgSaves {
+			room.damageSaveHint(x[0].(map[string]interface{}), x[1].(string))
+		}
 		room.checkTriggers(sc, moved)
 		room.moveDamageHints(sc, moved) // 轰雷剑（tabletop_fight.go）
 		room.logHPChanges(u, sc, hpChanges)

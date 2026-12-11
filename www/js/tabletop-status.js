@@ -60,7 +60,14 @@ var STATUS_DEFS = [
     { id: 'holyaura', name: '圣洁灵光', icon: '🌟', color: '#fff59d', adv: ['str', 'dex', 'con', 'int', 'wis', 'cha'], desc: '圣洁灵光：所有豁免具有优势（服务器掷豁免时自动生效），针对它的攻击检定劣势（自动）；邪魔或亡灵近战命中它时须体质豁免，失败目盲（手动）。' },
     { id: 'hope', name: '希望信标', icon: '🕯', color: '#fff9c4', adv: ['wis'], desc: '希望信标：感知豁免和死亡豁免具有优势；受到治疗时恢复骰子的最大值（施放者专注）。' },
     { id: 'watchwill', name: '守望者的意志', icon: '🛡', color: '#26a69a', adv: ['int', 'wis', 'cha'], desc: '智力、感知、魅力豁免具有优势（1 分钟；服务器掷豁免时自动生效）。' },
-    { id: 'turned', name: '受驱散', icon: '🏳', color: '#8d6e63', desc: '必须用移动尽量远离驱散者，不能靠近它 30 尺内，不能执行反应；动作只能疾走或挣脱。受到伤害时结束。' },
+    { id: 'turned', name: '受驱散', icon: '🏳', color: '#8d6e63', desc: '受驱散：在自己的回合尽量远离驱散者，不能执行反应。驱散亡灵（2024）同时挂恐慌 + 失能；守望之誓的驱散异域只能疾走或设法逃脱。受到任何伤害时自动结束。' },
+    { id: 'shieldspell', name: '护盾术', icon: '🛡', color: '#64b5f6', ac: 5, desc: '护盾术：AC +5（服务器结算攻击时自动加），直到你的下个回合开始；不受魔法飞弹伤害（手动）。' },
+    { id: 'shieldfaith', name: '虔诚护盾', icon: '⛨', color: '#ffe082', ac: 2, desc: '虔诚护盾：AC +2（自动，施放者专注，至多 10 分钟）。' },
+    { id: 'barkskin', name: '树肤术', icon: '🌳', color: '#8d6e63', acMin: 17, desc: '树肤术：AC 低于 17 时按 17 算（自动，1 小时）。' },
+    { id: 'magearmor', name: '法师护甲', icon: '🔷', color: '#7986cb', acDex: 13, desc: '法师护甲：没穿护甲时基础 AC 变为 13 + 敏捷调整值。自动按「AC 至少 13 + 敏捷」算（拿盾牌的请把 AC 手动改成 15 + 敏捷）；穿上护甲就结束（8 小时）。' },
+    { id: 'wardbond', name: '守护之链', icon: '💍', color: '#ce93d8', ac: 1, sv: 1, resist: ['全部'], desc: '守护之链：AC 和豁免 +1、所有伤害抗性（自动）。它每次受到伤害，施法者受到同样多的伤害（手动）；两人相距超过 60 尺或施法者 0 生命值时结束（1 小时）。' },
+    { id: 'reckless', name: '鲁莽攻击', icon: '😤', color: '#ef5350', desc: '鲁莽攻击：直到你的下个回合开始，你使用力量的攻击检定具有优势，针对你的攻击检定也具有优势（自动）。' },
+    { id: 'dazed', name: '恍惚', icon: '😵‍💫', color: '#b0bec5', desc: '诡诈打击·恍惚：在它的下个回合只能做一件事——移动、或一个动作、或一个附赠动作（手动）。' },
     { id: 'heroic', name: '英雄激励', icon: '⭐', color: '#ffca28', desc: '持有英雄激励：可以重掷一次任意 d20（用掉后去掉这个标记）。' },
     { id: 'stable', name: '稳定', icon: '💤', color: '#90a4ae', desc: '0 生命值但伤势稳定，不用再做死亡豁免。' },
     { id: 'dead', name: '死亡', icon: '💀', color: '#424242', desc: '已死亡：先攻里自动跳过。' }
@@ -94,7 +101,7 @@ function addStatus(it, id, rounds, custom) {
         var st = def ? { id: def.id, name: def.name, color: def.color, icon: def.icon } :
             { id: 'c' + genId().slice(-6), name: String(custom || '').slice(0, 12), color: '#9e9e9e' };
         if (def && def.lv) st.lv = 1;
-        if (def && def.adv) st.adv = def.adv.slice(); // 圣洁灵光 / 守望者的意志：服务器读状态的 adv 给豁免优势
+        Object.assign(st, statusDefExtras(def)); // 圣洁灵光的豁免优势、护盾术的 AC +5……服务器读这些字段
         if (rounds > 0) st.rounds = rounds;
         list.push(st);
         if (INCAP_STATUS[st.id]) list = list.filter(function(s) { return s.id !== 'concentration'; }); // 失能即中断专注
@@ -105,9 +112,19 @@ function addStatus(it, id, rounds, custom) {
 // 带「失能」的状态（2024）：加上时专注中断——和服务器 ttIncapIDs 一致
 var INCAP_STATUS = { incapacitated: 1, paralyzed: 1, petrified: 1, stunned: 1, unconscious: 1 };
 
+// 状态定义里服务器要读的字段（加到棋子的状态上）：adv 豁免优势、ac AC 加值、acMin / acDex AC 下限、sv 豁免加值、resist 抗性、spd0 速度 0
+var STATUS_EXTRA_KEYS = ['adv', 'ac', 'acMin', 'acDex', 'sv', 'resist', 'spd0'];
+function statusDefExtras(def) {
+    var o = {};
+    if (def) STATUS_EXTRA_KEYS.forEach(function(k) { if (def[k] != null) o[k] = Array.isArray(def[k]) ? def[k].slice() : def[k]; });
+    return o;
+}
+
+// 移除一个状态。它是一组状态的第一个（lead：催眠图纹的魅惑、塔莎狂笑术的失能）时，同组的一起移除（和服务器 ttRemoveStatusNamed 一致）
 function removeStatus(it, idx) {
-    var list = statusList(it).slice();
-    list.splice(idx, 1);
+    var list = statusList(it).slice(), s = list[idx];
+    if (s && s.lead && s.grp) list = list.filter(function(x, i) { return i !== idx && x.grp !== s.grp; });
+    else list.splice(idx, 1);
     patchItems([{ id: it.id, status: list.length ? list : null }]);
 }
 
@@ -159,7 +176,8 @@ function drawStatusIcons(it) {
 function statusPanelHtml(it, row) {
     var h = '<div class="prop-sub">状态</div><div class="status-chips">' + statusList(it).map(function(s, i) {
         var def = STATUS_BY_ID[s.id];
-        return '<span class="status-chip" style="border-color:' + escapeHtml(s.color || '#9e9e9e') + '" title="' + escapeHtml(def ? def.desc : '') + '">' +
+        var tip = (def ? def.desc : '') + (s.grp ? '\n（' + s.grp + (s.lead ? '：移除它时同一法术的其他状态一起移除' : '施加的状态之一') + '）' : '') + (s.dmgEnd ? '\n受到伤害时结束' : '') + (s.dmgSave ? '\n受到伤害时可以再豁免一次（优势）' : '');
+        return '<span class="status-chip" style="border-color:' + escapeHtml(s.color || '#9e9e9e') + '" title="' + escapeHtml(tip) + '">' +
             escapeHtml(statusIcon(s) + ' ' + statusLabel(s)) + (statusTimerText(s) ? '<span class="tt-hint">（' + escapeHtml(statusTimerText(s)) + '）</span>' : '') +
             (s.id === 'grappled' && canEdit(it) ? '<button class="st-x" data-stescape="' + i + '" title="用动作挣脱：运动或特技（取高）对抗擒抱 DC' + (s.dc ? ' ' + s.dc : '') + '">挣脱</button>' : '') +
             '<button class="st-x" data-sttimer="' + i + '" title="回合效果：回合结束时重复豁免、回合开始时受到伤害">⏱</button>' +
@@ -225,6 +243,7 @@ function statusAttackMods(att, tgt, dist) {
         if (hasStatus(tgt, c[0]) && !(c[0] === 'invisible' && hasStatus(tgt, 'shining'))) r.dis.push(tName + c[1]); // 闪耀斩：不能受益于隐形
     });
     if (hasStatus(tgt, 'shining')) r.adv.push(tName + '被闪耀斩照亮'); // 对它的攻击优势
+    if (hasStatus(tgt, 'reckless')) r.adv.push(tName + '鲁莽攻击'); // 针对鲁莽攻击中的野蛮人的攻击优势（它自己力量攻击的优势在行动框里算）
     if (hasStatus(tgt, 'gbolt')) r.adv.push(tName + '被光导箭照亮'); // 下一次对它的攻击优势（服务器结算时去掉）
     if (hasStatus(tgt, 'prone')) {
         if (dist <= 5) r.adv.push(tName + '倒地（5 尺内）'); else r.dis.push(tName + '倒地（远处）');

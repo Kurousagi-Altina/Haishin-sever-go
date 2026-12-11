@@ -3119,7 +3119,7 @@ function renderSelPanel() {
     var h = '<h4>' + title + ' <button class="tt-btn small" data-act="close">✕</button></h4>';
     if (!edit) {
         h += '<div class="tt-hint">' + escapeHtml(it.label || '') + (it.owner ? '<br>控制者：' + escapeHtml(it.owner) : '') +
-            (it.kind === 'token' && isPC(it) && (hpNumVisible(it) || tokenAC(it) != null) ? '<br>' + [hpNumVisible(it) ? 'HP ' + hpNumText(it) : '', tokenAC(it) != null ? 'AC ' + escapeHtml(String(tokenAC(it))) : ''].filter(Boolean).join(' · ') : '') +
+            (it.kind === 'token' && isPC(it) && (hpNumVisible(it) || tokenAC(it) != null) ? '<br>' + [hpNumVisible(it) ? 'HP ' + hpNumText(it) : '', tokenAC(it) != null ? 'AC ' + escapeHtml(String(tokenACNow(it))) : ''].filter(Boolean).join(' · ') : '') +
             '<br>' + (it.locked ? '已锁定' : (it.kind === 'token' ? '可拖动移动' : '只读')) + '</div>';
         if (it.kind === 'token') {
             h += '<div class="prop-btns"><button class="tt-btn small' + (target.id === it.id ? ' primary' : '') + '" data-act="target">' +
@@ -3314,6 +3314,23 @@ function tokenAC(it) {
     return sh && sh.kind === 'pc' && sh.ac != null && String(sh.ac).trim() !== '' ? String(sh.ac).replace(/[（(].*$/, '').trim() : null;
 }
 
+// 现在的 AC：基础 AC + 状态（和服务器 statusAC 一致：加速 +2、缓慢术 −2、状态的 ac 加值，再看 acMin / acDex 下限）。
+// 角色卡「判定修正」里的 AC 只在服务器算，这里不含
+function tokenACNow(it) {
+    var base = tokenAC(it), ac = parseFloat(base);
+    if (base == null || !(ac > 0)) return base;
+    var floor = 0;
+    statusList(it).forEach(function(s) {
+        if (s.id === 'hasted') ac += 2;
+        else if (s.id === 'slowspell') ac -= 2;
+        else if (num(s.ac, 0)) ac += num(s.ac, 0);
+        if (num(s.acMin, 0) > floor) floor = num(s.acMin, 0);
+        var sh = num(s.acDex, 0) > 0 && it.sheet && sheets[it.sheet];
+        if (sh && typeof sheetAbilityMod === 'function') floor = Math.max(floor, num(s.acDex, 0) + sheetAbilityMod(typeof abilSheet === 'function' ? abilSheet(sh) : sh, 'dex'));
+    });
+    return Math.max(ac, floor);
+}
+
 function zeroHpStatus(it, hp, patch) {
     if (it.kind !== 'token' || !(it.hpMax > 0) || it.hpPct) return;
     var before = num(it.hp, it.hpMax), list = statusList(it).slice(), changed = false;
@@ -3367,6 +3384,9 @@ function onSelPanelChange(e) {
         var sum = /^\d+([+\-]\d+)+$/.test(rel) ? rel.match(/[+\-]?\d+/g).reduce(function(a, b) { return a + parseInt(b, 10); }, 0) : NaN;
         if (!isFinite(sum)) { notice('HP 只支持 20、+5、-3、15+5 这样的写法', true); return; }
         patch.hp = Math.max(0, it.hpMax > 0 ? Math.min(it.hpMax, sum) : sum);
+    } else if (prop === 'hitD') { // 判定圈：面板按直径填，棋子上存半径 hitR
+        var dv = parseFloat(el.value);
+        patch.hitR = el.value === '' || !isFinite(dv) || dv <= 0 ? null : dv / 2;
     } else if (prop === 'hp' || prop === 'hpMax' || prop === 'width' || prop === 'rot' || prop === 'sight' || prop === 'ac' || prop === 'initMod' || prop === 'init' || prop === 'hitR' || prop === 'size' || prop === 'speed' || prop === 'reach') {
         var v = parseFloat(el.value);
         patch[prop] = el.value === '' || !isFinite(v) ? (prop === 'init' ? 0 : null) : v;

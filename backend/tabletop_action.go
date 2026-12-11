@@ -553,6 +553,39 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 		}
 	}
+	// 同时施加的其他状态（催眠图纹：魅惑 + 失能；塔莎狂笑术：失能 + 倒地；驱散亡灵：受驱散 + 恐慌 + 失能）。
+	// 每个状态单独显示、单独生效；带 grp（同一组），第一个能施加上的带 lead 和豁免 / 受伤结束这些设置——
+	// 移除它（豁免成功、受伤结束、手动移除）时整组一起移除（ttRemoveStatusNamed）。
+	// dep = 后面的状态依附于第一个（催眠图纹：「魅惑期间」失能），第一个被免疫时整组都不施加。
+	var also []map[string]interface{}
+	alsoDep := false
+	if status != nil {
+		list, _ := a.Status["also"].([]interface{})
+		for _, x := range list {
+			m, _ := x.(map[string]interface{})
+			id, _ := m["id"].(string)
+			if !ttIDRe.MatchString(id) || id == status["id"] || len(also) >= 3 {
+				continue
+			}
+			name, _ := m["name"].(string)
+			st := map[string]interface{}{"id": id, "name": ttCleanName(name, 12, "状态")}
+			for _, k := range []string{"color", "icon"} {
+				if s, _ := m[k].(string); s != "" && len(s) <= 16 {
+					st[k] = s
+				}
+			}
+			for _, k := range []string{"rounds", "exp"} { // 和第一个状态同时结束
+				if v, ok := status[k]; ok {
+					st[k] = v
+				}
+			}
+			also = append(also, st)
+		}
+		alsoDep = ttBool(a.Status["dep"])
+		if len(also) > 0 {
+			status["grp"] = ttCleanName(a.Name, 16, "法术")
+		}
+	}
 
 	mageSlayer := false // 巫师杀手：被它伤害的专注者，专注豁免劣势
 	if a.Caster != "" {
@@ -571,6 +604,8 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			undo = append(undo, ttSnapHP(sc, it))
 		}
 	}
+	var dmgHints [][3]string        // 受伤后可以优势重新豁免的状态（目标 id, 状态名）：记录写完后再发提示
+	seenHint := map[string]bool{}
 	concBefore := map[string]bool{} // 目标在这次行动前是否在专注（结束后要把它的专注法术状态一起清掉）
 	concTag := ""                    // 施加的状态属于谁的专注
 	if a.Concentration && a.Caster != "" {
@@ -657,17 +692,16 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			h.Attack = r
 			nat := ttNaturalD20(r)
 			ac, hasAC := room.tokenBaseAC(it)
-			if hasAC && conds["hasted"] {
-				ac += 2
-				addNote("加速 AC +2")
-			}
-			if hasAC && conds["slowspell"] { // 缓慢术：AC −2
-				ac -= 2
-				addNote("缓慢术 AC −2")
-			}
 			if hasAC && tr.ac != 0 {
 				ac += float64(tr.ac)
 				addNote("AC " + ttJoinNotes(tr.acSrc))
+			}
+			if hasAC && ac > 0 { // 加速 / 缓慢术 / 护盾术 / 虔诚护盾 / 树肤术 / 法师护甲…（statusAC）
+				var acNotes []string
+				ac, acNotes = room.statusAC(it, ac)
+				for _, n := range acNotes {
+					addNote(n)
+				}
 			}
 			cover := 0
 			if t.Cover == 2 || t.Cover == 5 {
@@ -1000,6 +1034,17 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 					h.Note += "（巫师杀手：劣势）"
 				}
 			}
+			ended, saves := ttStatusOnDamage(it) // 催眠图纹 / 驱散亡灵：受伤即结束；塔莎狂笑术：受伤时优势重新豁免
+			if len(ended) > 0 {
+				addNote("受到伤害，「" + strings.Join(ended, "」「") + "」结束")
+				changed = append(changed, it)
+			}
+			for _, name := range saves {
+				if !seenHint[t.ID+":"+name] {
+					seenHint[t.ID+":"+name] = true
+					dmgHints = append(dmgHints, [3]string{t.ID, name, ""})
+				}
+			}
 		}
 		switch {
 		case a.Kind == "heal" && shared != nil:
@@ -1040,48 +1085,72 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				addNote("生命值高于 " + strconv.Itoa(a.CondHP) + "，不用豁免")
 			}
 		}
-		if landed && status != nil && tr.condImmune[statusID] != "" {
-			name, _ := status["name"].(string)
-			addNote("免疫" + name + ttSrcTag(tr.condImmune[statusID]))
-		} else if landed && status != nil {
-			st := status
-			if statusID == "exhaustion" { // 力竭按级叠加（2024：每级 d20 −2，6 级死亡）
-				add := 1
-				if v, ok := ttNum(status["lv"]); ok && v >= 1 {
-					add = int(v)
+		if landed && status != nil {
+			grp, _ := status["grp"].(string)
+			var lead map[string]interface{}
+			incapNoted := false
+			for i, base := range append([]map[string]interface{}{status}, also...) {
+				bid, _ := base["id"].(string)
+				bname, _ := base["name"].(string)
+				if tr.condImmune[bid] != "" {
+					addNote("免疫" + bname + ttSrcTag(tr.condImmune[bid]))
+					if i == 0 && alsoDep { // 依附于第一个状态的也都不施加
+						break
+					}
+					continue
 				}
-				lv := ttStatusLevel(it, "exhaustion") + add
-				if lv > 6 {
-					lv = 6
+				st := make(map[string]interface{}, len(status)+3)
+				if lead == nil { // 这一组的第一个：带上豁免 / 持续伤害 / 受伤结束这些设置
+					for k, v := range status {
+						st[k] = v
+					}
 				}
-				st = make(map[string]interface{}, len(status)+1)
-				for k, v := range status {
+				for k, v := range base {
 					st[k] = v
 				}
-				st["lv"] = float64(lv)
-				addNote("力竭 " + strconv.Itoa(lv) + " 级")
-				if lv >= 6 {
-					ttAddStatus(it, ttDeadStatus)
-					addNote("力竭 6 级：死亡")
-				}
-			}
-			if concTag != "" { // 专注法术施加的状态：专注结束时一起移除（endConc）
-				if st["conc"] == nil {
-					cp := make(map[string]interface{}, len(st)+1)
-					for k, v := range st {
-						cp[k] = v
+				if grp != "" {
+					st["grp"] = grp
+					if lead == nil {
+						st["lead"] = true
+					} else {
+						delete(st, "lead")
 					}
-					st = cp
 				}
-				st["conc"] = concTag
+				if bid == "exhaustion" { // 力竭按级叠加（2024：每级 d20 −2，6 级死亡）
+					add := 1
+					if v, ok := ttNum(st["lv"]); ok && v >= 1 {
+						add = int(v)
+					}
+					lv := ttStatusLevel(it, "exhaustion") + add
+					if lv > 6 {
+						lv = 6
+					}
+					st["lv"] = float64(lv)
+					addNote("力竭 " + strconv.Itoa(lv) + " 级")
+					if lv >= 6 {
+						ttAddStatus(it, ttDeadStatus)
+						addNote("力竭 6 级：死亡")
+					}
+				}
+				if concTag != "" { // 专注法术施加的状态：专注结束时一起移除（endConc）
+					st["conc"] = concTag
+				}
+				ttAddStatus(it, st)
+				if ttIncapIDs[bid] && ttStatusIDs(it)["concentration"] { // 失能（震慑 / 麻痹 / 石化 / 昏迷也算）即中断专注
+					ttRemoveStatus(it, "concentration")
+					if !incapNoted {
+						addNote("陷入失能，专注中断")
+						incapNoted = true
+					}
+				}
+				if lead == nil {
+					lead = st
+					h.Status = bname
+				}
 			}
-			ttAddStatus(it, st)
-			if ttIncapIDs[statusID] && ttStatusIDs(it)["concentration"] { // 失能（震慑 / 麻痹 / 石化 / 昏迷也算）即中断专注
-				ttRemoveStatus(it, "concentration")
-				addNote("陷入失能，专注中断")
+			if lead != nil {
+				changed = append(changed, it)
 			}
-			h.Status, _ = status["name"].(string)
-			changed = append(changed, it)
 		}
 	}
 	for id, was := range concBefore { // 这次行动打断了谁的专注（倒地 / 失能）：它的专注法术状态一起结束
@@ -1125,7 +1194,47 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 	if len(changed) > 0 {
 		room.rememberUndo(e.ID, undo)
 	}
+	for _, x := range dmgHints {
+		if it := sc.Items[x[0]]; it != nil {
+			room.damageSaveHint(it, x[1])
+		}
+	}
 	return 0, ""
+}
+
+// ttStatusOnDamage: the creature just took damage. Statuses marked dmgEnd end (with their group); the names of
+// statuses marked dmgSave (再豁免一次，具有优势) are returned so the caller can offer the save.
+func ttStatusOnDamage(it map[string]interface{}) (ended, saves []string) {
+	for _, st := range ttStatusMaps(it) {
+		name, _ := st["name"].(string)
+		if name == "" {
+			continue
+		}
+		if ttBool(st["dmgEnd"]) {
+			label := name
+			if g, _ := st["grp"].(string); g != "" && ttBool(st["lead"]) {
+				label = g
+			}
+			ttRemoveStatusNamed(it, name)
+			ended = append(ended, label)
+		} else if ttBool(st["dmgSave"]) {
+			if sv, _ := st["save"].(map[string]interface{}); sv != nil {
+				saves = append(saves, name)
+			}
+		}
+	}
+	return
+}
+
+// damageSaveHint: 塔莎狂笑术这类「每次受到伤害都可以再豁免（优势）」——给 GM / 控制者一个豁免按钮。
+func (room *TTRoom) damageSaveHint(it map[string]interface{}, name string) {
+	st := ttStatusByName(it, name)
+	sv, _ := st["save"].(map[string]interface{})
+	if sv == nil {
+		return
+	}
+	id, _ := it["id"].(string)
+	room.hint(it, ttItemLabel(it)+" 受到伤害：「"+name+"」"+ttSaveText(sv)+"（受伤触发，优势）", "ssavea:"+id+":"+name)
 }
 
 // ===== GM: undo a resolved action =====
@@ -1349,6 +1458,37 @@ func ttCopyStatusExtras(dst, src map[string]interface{}) {
 	}
 	if by, _ := src["by"].(string); ttIDRe.MatchString(by) {
 		dst["by"] = by
+	}
+	// AC 类增益：ac = 加值（护盾术 +5、虔诚护盾 +2、守护之链 +1），acMin = AC 至少为（树肤术 17），
+	// acDex = AC 至少为 这个数 + 目标的敏捷调整值（法师护甲 13）；sv = 所有豁免加值（守护之链 +1）
+	if v, ok := ttNum(src["ac"]); ok && v != 0 && v >= -10 && v <= 10 {
+		dst["ac"] = v
+	}
+	for _, k := range []string{"acMin", "acDex"} {
+		if v, ok := ttNum(src[k]); ok && v >= 1 && v <= 30 {
+			dst[k] = v
+		}
+	}
+	if v, ok := ttNum(src["sv"]); ok && v != 0 && v >= -5 && v <= 5 {
+		dst["sv"] = v
+	}
+	if list, ok := src["resist"].([]interface{}); ok { // 临时抗性（守护之链：全部）
+		var out []interface{}
+		for _, x := range list {
+			if d, _ := x.(string); d != "" && len(out) < 14 {
+				out = append(out, ttCleanName(strings.TrimSuffix(d, "伤害"), 8, ""))
+			}
+		}
+		if len(out) > 0 {
+			dst["resist"] = out
+		}
+	}
+	// spd0 = 速度为 0（催眠图纹）；dmgEnd = 受到任何伤害就结束（催眠图纹、驱散亡灵、睡眠术、击昏）；
+	// dmgSave = 受到伤害时可以再豁免一次且具有优势（塔莎狂笑术）
+	for _, k := range []string{"spd0", "dmgEnd", "dmgSave"} {
+		if ttBool(src[k]) {
+			dst[k] = true
+		}
 	}
 	if list, ok := src["adv"].([]interface{}); ok { // 守望者的意志：这些属性的豁免具有优势
 		var abs []interface{}

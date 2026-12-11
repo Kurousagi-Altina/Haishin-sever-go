@@ -56,6 +56,13 @@ function cxBtn(act, label, title, extra) {
 function cxStatus(it, st) { addStatusTo(it, st); }
 function cxDropStatus(it, id) { patchItems([{ id: it.id, status: statusList(it).filter(function(s) { return s.id !== id; }) }]); }
 function cxRefUsed(ref) { return logEntries.some(function(x) { return x.ref === ref; }); }
+// 勇士·精通重击（3 级）19–20 / 高效重击（15 级）18–20：武器攻击和徒手打击（x2TargetMods 用，服务器 CritOn）
+var RE_IMPCRIT = /^精通重击|improved\s*critical/i, RE_SUPCRIT = /^高效重击|superior\s*critical/i;
+function champCritOn(sh) {
+    if (!sh || !clsOn('hcFighter')) return 0;
+    return sheetHasEntry(sh, RE_SUPCRIT) ? 18 : sheetHasEntry(sh, RE_IMPCRIT) ? 19 : 0;
+}
+
 function cxBase(extra) { return Object.assign({ area: { shape: '', size: 0, width: 5 }, targets: 1, cost: 'n' }, extra); }
 
 // ===== 额外攻击：攻击动作打几下（econAfterAction 用来计数） =====
@@ -779,10 +786,11 @@ function casterSelAct(act0, it, sh) {
         break;
     case 'cx-cl-turn':
         if (!cxSpend(it, RE_CD, '引导神力', cdMax(sh))) break;
-        openActionDialog(cxBase({ name: '驱散亡灵', kind: 'save', save: 'wis', dc: spellDCOf(sh), status: 'turned', rounds: 10, cost: 'a', magic: true, choose: true, enemiesOnly: true, // 只针对你选择的（敌方）亡灵；受驱散 = 恐慌 + 失能
+        // 2024：失败的亡灵恐慌并失能 1 分钟（三个状态一组：受驱散 + 恐慌 + 失能），受到任何伤害时结束——灼净亡灵的光耀伤害不会结束它（伤害先结算、状态后挂上）
+        openActionDialog(cxBase({ name: '驱散亡灵', kind: 'save', save: 'wis', dc: spellDCOf(sh), status: 'turned', also: ['frightened', 'incapacitated'], dmgEnd: true, rounds: 10, cost: 'a', magic: true, choose: true, enemiesOnly: true,
             damage: cl >= 5 ? Math.max(1, wis) + 'd8' : '', dtype: cl >= 5 ? '光耀' : '', half: false,
             area: { shape: 'circle', size: 30, width: 5, self: true },
-            scaleNote: '驱散亡灵：只选亡灵；失败则恐慌并失能 1 分钟（受到伤害时结束，请手动移除）' + (cl >= 5 ? '；灼净亡灵：失败的还受到光耀伤害（成功不受伤）' : '') }), it, sh);
+            scaleNote: '驱散亡灵：只选亡灵；失败则恐慌并失能 1 分钟，受到伤害时自动结束（你陷入失能或死亡时也结束，请手动移除）' + (cl >= 5 ? '；灼净亡灵：失败的还受到光耀伤害（成功不受伤，这个伤害不会结束驱散）' : '') }), it, sh);
         break;
     case 'cx-cl-priest':
         if (!cxSpend(it, RE_WARPRIEST, '战争祭司', Math.max(1, wis))) break;

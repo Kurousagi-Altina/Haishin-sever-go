@@ -49,6 +49,7 @@ function econAfterAction(a, caster) {
         if (e.atk < per) notice('额外攻击：攻击动作第 ' + e.atk + '/' + per + ' 击，还可以再攻击 ' + (per - e.atk) + ' 次', false, 3500);
         else { e.a = true; delete e.atk; }
     } else if (cost !== 'n') e[cost] = true;
+    if (a.kind === 'attack') e.att = true; // 本回合已经做过攻击检定（鲁莽攻击只能在第一次攻击时决定）
     if (hasStatus(caster, 'slowspell') && (e.a || e.b) && (cost === 'a' || cost === 'b')) { // 缓慢术：动作和附赠动作只能二选一
         if (!(e.a && e.b)) notice('缓慢术：这回合只能执行一个动作或一个附赠动作，另一个已经用不了了', false, 4000);
         e.a = true; e.b = true;
@@ -225,7 +226,8 @@ function fightLogBtns(e) {
     var mine = function(id) { var t = scene.items[id]; return t && (me.gm || (t.owner && t.owner === me.name)); };
     if (p[0] === 'oa' && mine(p[1])) return ' <button class="tt-btn small primary" data-oa="' + escapeHtml(p[1] + ':' + p[2]) + '">⚔ 借机攻击</button>' +
         warCasterBtn(p[1], p[2]) + '<button class="tt-btn small" data-trigfocus="' + escapeHtml(p[2]) + '">定位</button>';
-    if (p[0] === 'ssave' && mine(p[1])) return ' <button class="tt-btn small primary" data-ssave="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '">🎲 豁免</button>';
+    if ((p[0] === 'ssave' || p[0] === 'ssavea') && mine(p[1])) return ' <button class="tt-btn small primary" data-ssave="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '"' +
+        (p[0] === 'ssavea' ? ' data-sadv="1" title="受到伤害触发的豁免：具有优势（塔莎狂笑术）">🎲 豁免（优势）' : '>🎲 豁免') + '</button>';
     if (p[0] === 'mv' && mine(p[1])) return ' <button class="tt-btn small primary" data-mv="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '" title="主动移动了 5 尺以上才点（被推开等不算）">💥 结算伤害</button>';
     if (p[0] === 'dot' && mine(p[1])) return ' <button class="tt-btn small primary" data-dot="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '">🔥 结算伤害</button>';
     if (p[0] === 'la' && me.gm) return ' ' + p[1].split(',').map(function(id) {
@@ -258,7 +260,7 @@ function fightTargetBtns(e, t, r) {
 function fightLogClick(el) {
     var d = el.dataset;
     if (d.oa) { var p = d.oa.split(':'); startOA(p[0], p[1]); return true; }
-    if (d.ssave) { op({ op: 'fight.save', ids: [d.ssave], mode: 'status', text: d.st }); el.disabled = true; return true; }
+    if (d.ssave) { op({ op: 'fight.save', ids: [d.ssave], mode: d.sadv ? 'statusadv' : 'status', text: d.st }); el.disabled = true; return true; }
     if (d.dot) { op({ op: 'fight.dot', ids: [d.dot], text: d.st }); el.disabled = true; return true; }
     if (d.mv) { op({ op: 'fight.mv', ids: [d.mv], text: d.st }); el.disabled = true; return true; }
     if (d.concsave) { op({ op: 'fight.save', ids: [d.concsave], mode: 'conc', dc: parseInt(d.dc, 10) || 10, text: d.log || '' }); el.remove(); return true; }
@@ -726,6 +728,7 @@ function classRowHtml(it) {
         b.push(hasStatus(it, 'raging') ? '<button class="tt-btn small" data-act="cf-rageend">结束狂暴</button>' :
             '<button class="tt-btn small" data-act="cf-rage" title="附赠动作：钝穿挥抗性、力量检定与豁免优势、力量近战加伤 +' + byLevel(CF.rageDmg, lvB) + '">😡 狂暴（' + featLeft(it, '狂暴', byLevel(CF.rageUses, lvB)) + '）</button>');
     }
+    if (recklessCan(it, sh)) b.push('<button class="tt-btn small" data-act="cf-reckless" title="鲁莽攻击：在你回合的第一次攻击检定时决定。直到你下个回合开始，你用力量的攻击检定具有优势，针对你的攻击检定也具有优势（也可以直接在攻击的行动框里勾）">😤 鲁莽攻击</button>');
     if (clsOn('hcFighter') && sheetHasEntry(sh, /回气|secondwind/i)) {
         var lvF = fig || parseInt(sh.level, 10) || 1;
         b.push('<button class="tt-btn small" data-act="cf-wind" title="附赠动作：恢复 1d10 + 战士等级（' + lvF + '）生命">回气（' + featLeft(it, '回气', byLevel(CF.windUses, lvF)) + '）</button>');
@@ -752,6 +755,9 @@ function classSelAct(act0, ids) {
         var st = statusList(it).filter(function(s) { return s.id !== 'raging'; }).concat([{ id: 'raging', name: '狂暴', icon: '😡', color: '#e53935' }]);
         patchItems([{ id: it.id, status: st }]);
         econAfterAction({ cost: 'b' }, it);
+    } else if (act0 === 'cf-reckless') {
+        if (!recklessCan(it, sh)) { notice('鲁莽攻击只能在你回合的第一次攻击检定时决定', true); return true; }
+        recklessOn(it);
     } else if (act0 === 'cf-rageend') {
         patchItems([{ id: it.id, status: statusList(it).filter(function(s) { return s.id !== 'raging'; }) }]);
     } else if (act0 === 'cf-wind') {
@@ -791,18 +797,55 @@ function classDialogSync(a, caster, sh) {
     if (!row) return;
     row.style.display = 'none';
     $('acRage').checked = false;
-    if (!clsOn('hcOther') || !caster || a.kind !== 'attack' || !hasStatus(caster, 'raging')) return;
+    $('acReckless').checked = false;
+    $('acRecklessStr').checked = false;
+    if (!clsOn('hcOther') || !caster || a.kind !== 'attack') return;
     var s = sh || (caster.sheet && sheets[caster.sheet]);
-    var n = byLevel(CF.rageDmg, classLevel(s, '野蛮人') || parseInt(s && s.level, 10) || 1);
-    $('acRageN').textContent = '+' + n;
-    $('acRage').dataset.n = n;
-    $('acRage').checked = !(a.range > 0 && !a.reach); // 远程（敏捷）攻击默认不加
-    row.style.display = '';
+    var strAtk = !(a.range > 0 && !a.reach) && (!a.isSpell || !!a.weaponSpell); // 近战武器 / 徒手（武器戏法也是武器攻击）默认按力量；远程（敏捷）、法术攻击不算
+    var rage = hasStatus(caster, 'raging');
+    $('acRageWrap').style.display = rage ? '' : 'none';
+    if (rage) {
+        var n = byLevel(CF.rageDmg, classLevel(s, '野蛮人') || parseInt(s && s.level, 10) || 1);
+        $('acRageN').textContent = '+' + n;
+        $('acRage').dataset.n = n;
+        $('acRage').checked = strAtk; // 远程（敏捷）攻击默认不加
+    }
+    // 鲁莽攻击：已经在鲁莽中 → 力量攻击优势；还没有、而且是自己回合的第一次攻击 → 可以这次决定
+    var on = hasStatus(caster, 'reckless'), can = !on && recklessCan(caster, s);
+    $('acRecklessWrap').style.display = on || can ? '' : 'none';
+    $('acRecklessStrWrap').style.display = on || can ? '' : 'none';
+    $('acReckless').checked = on;
+    $('acReckless').disabled = on;
+    $('acRecklessT').textContent = on ? '鲁莽中（到你下回合开始）' : '鲁莽攻击（这回合第一次攻击时决定）';
+    $('acRecklessStr').checked = strAtk;
+    row.style.display = rage || on || can ? '' : 'none';
 }
 function classDialogApply(a) {
-    if ($('acClassRow').style.display === 'none' || !$('acRage').checked || a.rageAdded) return;
+    a.recklessNew = false; a.recklessAdv = false;
+    if ($('acClassRow').style.display === 'none') return;
+    if (a.kind === 'attack' && $('acRecklessWrap').style.display !== 'none' && $('acReckless').checked) {
+        a.recklessNew = !$('acReckless').disabled; // 这次才决定：结算成功后挂上「鲁莽攻击」
+        a.recklessAdv = $('acRecklessStr').checked; // 用力量的攻击才有优势
+    }
+    if ($('acRageWrap').style.display === 'none' || !$('acRage').checked || a.rageAdded) return;
     a.damage = addToDamage(a.damage || '', '+' + $('acRage').dataset.n);
     a.rageAdded = true;
+}
+
+// 鲁莽攻击（野蛮人 2 级）：只能在自己回合的第一次攻击检定时决定（战斗外不限）
+var RE_RECKLESS = /^鲁莽攻击|reckless\s*attack/i;
+function recklessCan(it, sh) {
+    if (!it || !sh || !clsOn('hcOther') || hasStatus(it, 'reckless') || !sheetHasEntry(sh, RE_RECKLESS)) return false;
+    var c = combatState();
+    if (!c) return true;
+    return c.turn === it.id && !(it.econ && it.econ.att);
+}
+// 挂上「鲁莽攻击」：到自己下个回合开始（服务器 expireBySource 在它回合开始时移除）
+function recklessOn(it) {
+    if (!it || hasStatus(it, 'reckless')) return;
+    var d = STATUS_BY_ID.reckless;
+    patchItems([{ id: it.id, status: statusList(it).concat([{ id: d.id, name: d.name, icon: d.icon, color: d.color, exp: { id: it.id, when: 'start' } }]) }]);
+    notice('鲁莽攻击：到你下个回合开始，你的力量攻击优势，针对你的攻击也优势', false, 4000);
 }
 
 // 偷袭：命中后记录里的按钮（出手的人和 GM），每回合一次（任何人的回合都算一回合）
@@ -819,8 +862,9 @@ function sneakBtns(e, t, r) {
             !['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified'].some(function(s) { return hasStatus(o, s); }) && creatureDist(o, tgt) <= 5;
     })) why.push('目标 5 尺内有盟友');
     var ok = why.length > 0 && !/^2d20kl1/i.test(String(t.attack && t.attack.expr || '').replace(/\s/g, ''));
-    return '<button class="tt-btn small react-btn" data-sa="' + escapeHtml(t.id) + '" data-log="' + escapeHtml(e.id) + '" data-n="' + n + '" title="' +
-        escapeHtml('偷袭（每回合一次）：灵巧或远程武器命中，且有优势、或目标 5 尺内有你的盟友（且你没有劣势）。' + (why.length ? '当前：' + why.join('、') : '当前看不出满足条件，由 GM 判断')) + '">' +
+    var cs = cunningOptions(sh, lvR, tgt).length ? '（可用诡诈打击）' : '';
+    return '<button class="tt-btn small react-btn" data-sa="' + escapeHtml(t.id) + '" data-log="' + escapeHtml(e.id) + '" data-n="' + n + '" data-crit="' + (t.hit === 'crit' ? 1 : '') + '" title="' +
+        escapeHtml('偷袭（每回合一次）：灵巧或远程武器命中，且有优势、或目标 5 尺内有你的盟友（且你没有劣势）。' + (why.length ? '当前：' + why.join('、') : '当前看不出满足条件，由 GM 判断') + cs) + '">' +
         '偷袭 +' + n + 'd6' + (ok ? '' : '？') + '</button>';
 }
 
@@ -829,15 +873,86 @@ function sneakClick(el) {
     if (!ent || !ent.act) return true;
     var r = ent.act, c = scene.items[r.casterId], tgt = scene.items[d.sa];
     if (!c || !tgt) { notice('出手的棋子或目标不在当前场景', true); return true; }
-    masteryDone[d.log + ':sa'] = true;
-    el.remove();
-    var e = JSON.parse(JSON.stringify(c.econ || {}));
-    e.saKey = turnKey() || ('t' + Date.now());
-    patchItems([{ id: c.id, econ: e }]);
-    openActionDialog({ name: '偷袭（' + r.name + '）', kind: 'auto', damage: d.n + 'd6', dtype: r.damageType || '', cost: 'n', area: { shape: '', size: 0, width: 5 }, targets: 1,
-        scaleNote: '偷袭伤害与武器同类型；重击时骰子已经翻倍' }, c, c.sheet && sheets[c.sheet] || null);
-    act.presetTargets = [tgt.id];
+    var sh = c.sheet && sheets[c.sheet] || null, lvR = classLevel(sh, '游荡者') || parseInt(sh && sh.level, 10) || 1;
+    var crit = !!d.crit, n0 = Math.ceil(lvR / 2), opts = cunningOptions(sh, lvR, tgt);
+    // 每回合一次：偷袭真的结算了才记（取消行动框还能再点）
+    var used = function() {
+        masteryDone[d.log + ':sa'] = true;
+        var cur = scene.items[c.id] || c, e = JSON.parse(JSON.stringify(cur.econ || {}));
+        e.saKey = turnKey() || ('t' + Date.now());
+        patchItems([{ id: c.id, econ: e }]);
+    };
+    var go = function(picks) {
+        var cost = picks.reduce(function(sum, p) { return sum + p.cost; }, 0), left = n0 - cost;
+        if (left < 0) { notice('偷袭骰不够：诡诈打击要花 ' + cost + 'd6，你只有 ' + n0 + 'd6', true); return; }
+        el.remove();
+        var names = picks.map(function(p) { return p.name; }).join('、');
+        if (!left) { used(); cunningApply(c, tgt, picks, sh); return; } // 偷袭骰全换成了效果：不掷伤害
+        // 先扣掉换效果的骰子、再按重击翻倍（「掷骰前移除」）
+        openActionDialog({ name: '偷袭（' + r.name + '）' + (names ? '·' + names : ''), kind: 'auto', damage: left * (crit ? 2 : 1) + 'd6', dtype: r.damageType || '', cost: 'n',
+            area: { shape: '', size: 0, width: 5 }, targets: 1,
+            afterOk: function() { used(); cunningApply(scene.items[c.id] || c, scene.items[tgt.id] || tgt, picks, sh); },
+            scaleNote: '偷袭伤害与武器同类型' + (crit ? '；重击：骰子已经翻倍' : '') + (names ? '；诡诈打击（' + names + '）花掉 ' + cost + 'd6，伤害结算后自动结算效果' : '') }, c, sh);
+        act.presetTargets = [tgt.id];
+    };
+    if (!opts.length) { go([]); return true; }
+    // 诡诈打击：选效果（11 级起可以选两种，花的骰子加起来不超过偷袭骰）
+    var ask = function(picked) {
+        var spent = picked.reduce(function(sum, p) { return sum + p.cost; }, 0);
+        var left = opts.filter(function(o) { return !picked.some(function(p) { return p.key === o.key; }) && spent + o.cost <= n0; });
+        var max = lvR >= 11 ? 2 : 1;
+        if (picked.length >= max || !left.length) { go(picked); return; }
+        ttAsk({ title: picked.length ? '诡诈打击：再加一种？' : '偷袭：用诡诈打击吗？',
+            text: '偷袭 ' + n0 + 'd6' + (crit ? '（重击翻倍）' : '') + (spent ? '，已选「' + picked.map(function(p) { return p.name; }).join('」「') + '」花掉 ' + spent + 'd6' : '') +
+                '。每种效果花掉对应数量的偷袭骰（掷骰前扣），效果在伤害结算后立刻生效，豁免 DC ' + cunningDC(sh) + '。',
+            choices: [{ label: picked.length ? '不再加，结算' : '不用，正常偷袭', value: '-' }].concat(left.map(function(o) { return { label: o.name + '（' + o.cost + 'd6）：' + o.desc, value: o.key }; }))
+        }).then(function(v) {
+            if (v == null) return; // 取消：什么都不做，按钮还在
+            if (v === '-') { go(picked); return; }
+            ask(picked.concat(opts.filter(function(o) { return o.key === v; })));
+        });
+    };
+    ask([]);
     return true;
+}
+
+// ===== 诡诈打击（游荡者 5 级；11 级进阶诡诈打击：一次两种；14 级凶狡打击：恍惚 / 击昏 / 眩目） =====
+// 效果在偷袭伤害结算之后立刻生效；豁免 DC = 8 + 敏捷调整值 + 熟练加值
+function cunningDC(sh) { return 8 + sheetAbilityMod(sh, 'dex') + sheetProf(sh); }
+function cunningOptions(sh, lvR, tgt) {
+    if (!sh || !clsOn('hcOther') || lvR < 5 || !(classLevel(sh, '游荡者') >= 5 || sheetHasEntry(sh, /诡诈打击|cunning\s*strike/i))) return [];
+    var o = [
+        { key: 'poison', name: '淬毒', cost: 1, desc: '体质豁免，失败中毒 1 分钟（每回合结束重复豁免；需要随身带着制毒工具）' },
+        { key: 'trip', name: '摔绊', cost: 1, desc: '目标体型大型或更小时，敏捷豁免，失败倒地' },
+        { key: 'withdraw', name: '撤步', cost: 1, desc: '攻击后立刻移动至多一半速度，不引发借机攻击' }
+    ];
+    if (lvR >= 14) o = o.concat([
+        { key: 'daze', name: '恍惚', cost: 2, desc: '体质豁免，失败则它下个回合只能移动、动作、附赠动作三选一' },
+        { key: 'knockout', name: '击昏', cost: 6, desc: '体质豁免，失败昏迷 1 分钟或直到受到任何伤害（每回合结束重复豁免）' },
+        { key: 'obscure', name: '眩目', cost: 3, desc: '敏捷豁免，失败目盲到它下个回合结束' }
+    ]);
+    var big = tgt && (num(tgt.fp, 0) > 2 || /超巨|巨型/.test(String(tgt.size || ''))); // 摔绊只对大型或更小的
+    return o.filter(function(x) { return !(x.key === 'trip' && big); });
+}
+function cunningApply(c, tgt, picks, sh) {
+    if (!picks.length || !c) return;
+    var dc = cunningDC(sh), c0 = combatState(), mine = c0 && c0.turn === tgt.id; // 在目标自己的回合里施加的「下个回合」要多算一轮
+    var st = function(id, extra) { var d = STATUS_BY_ID[id]; return Object.assign({ id: d.id, name: d.name, color: d.color, icon: d.icon }, extra || {}); };
+    var save = function(name, ab, status) {
+        op({ op: 'action', hidden: !!c.hidden, act: { name: '诡诈打击·' + name, kind: 'save', save: ab, dc: dc, caster: c.id, targets: [{ id: tgt.id }], status: status } });
+    };
+    picks.forEach(function(p) {
+        if (p.key === 'poison') save('淬毒', 'con', st('poisoned', { rounds: 10, save: { ab: 'con', dc: dc, when: 'end' } }));
+        else if (p.key === 'trip') save('摔绊', 'dex', st('prone'));
+        else if (p.key === 'daze') save('恍惚', 'con', st('dazed', { rounds: mine ? 2 : 1 }));
+        else if (p.key === 'knockout') save('击昏', 'con', st('unconscious', { name: '昏迷（击昏）', rounds: 10, dmgEnd: true, save: { ab: 'con', dc: dc, when: 'end' } }));
+        else if (p.key === 'obscure') save('眩目', 'dex', st('blinded', { rounds: mine ? 2 : 1 }));
+        else if (p.key === 'withdraw') {
+            var cur = scene.items[c.id] || c, half = Math.floor(tokenSpeed(cur) / 2);
+            if (!hasStatus(cur, 'disengaged')) patchItems([{ id: cur.id, status: statusList(cur).concat([st('disengaged', { name: '撤步' })]) }]);
+            notice('诡诈打击·撤步：现在可以移动至多 ' + half + ' 尺，不会引发借机攻击（「撤步」在你回合结束时去掉）', false, 6000);
+        }
+    });
 }
 
 // ===================== 8. 反应法术：法术反制、炼狱叱喝、吸收元素 =====================

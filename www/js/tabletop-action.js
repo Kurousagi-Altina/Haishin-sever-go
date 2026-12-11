@@ -9,7 +9,8 @@
 var ABIL_KEY = { '力量': 'str', '敏捷': 'dex', '体质': 'con', '智力': 'int', '感知': 'wis', '魅力': 'cha' };
 var CN_NUM = { '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10 };
 var DMG_TYPES = '强酸|钝击|寒冷|火焰|力场|闪电|黯蚀|暗蚀|死灵|穿刺|毒素|心灵|光耀|挥砍|雷鸣';
-var SPELL_BUFFS = { '祝福术': 'blessed', '灾祸术': 'baned', '加速术': 'hasted', '侵扰术': 'hexed', '脆弱诅咒': 'hexed', '神导术': 'guidance', '隐形术': 'invisible', '缓慢术': 'slowspell', '猎人印记': 'huntmark' };
+var SPELL_BUFFS = { '祝福术': 'blessed', '灾祸术': 'baned', '加速术': 'hasted', '侵扰术': 'hexed', '脆弱诅咒': 'hexed', '神导术': 'guidance', '隐形术': 'invisible', '缓慢术': 'slowspell', '猎人印记': 'huntmark',
+    '护盾术': 'shieldspell', '虔诚护盾': 'shieldfaith', '树肤术': 'barkskin', '法师护甲': 'magearmor', '守护之链': 'wardbond' }; // AC 类：服务器 statusAC 读状态的 ac / acMin / acDex
 // 标记类法术（施放时只挂标记，之后施放者每次攻击命中这个目标才加伤，见 tabletop-class2.js 的 x2TargetMods）
 var MARK_SPELLS = { '脆弱诅咒': { st: 'hexed', dice: '1d6', type: '黯蚀' }, '侵扰术': { st: 'hexed', dice: '1d6', type: '黯蚀' }, '猎人印记': { st: 'huntmark', dice: '1d6', type: '力场' } };
 // 范围内「由你选择」：pick = 范围内至多 a.targets 名（缓慢术、群体疗伤术），choose = 范围内任意数量（睡眠术、光耀祷词）。
@@ -24,7 +25,21 @@ var SPELL_FIX = {
     '解离术': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.targets = 1; }, // 一道射线打一个目标；10尺立方只用于大型物件
     '连锁闪电': function(a) { a.targets = Math.max(a.targets || 1, 4); }, // 第一个目标 + 跳到另外三个
     '希望信标': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.status = 'hope'; a.targets = Math.max(a.targets || 1, 20); }, // 任意数量的友方：感知 / 死亡豁免优势、治疗取最大
-    '睡眠术': function(a) { if (a.kind === 'save') a.status = 'incapacitated'; }, // 2024：失败先失能，下回合结束再失败才昏迷（第二次豁免手动）
+    '睡眠术': function(a) { if (a.kind === 'save') { a.status = 'incapacitated'; a.dmgEnd = true; } }, // 2024：失败先失能，下回合结束再失败才昏迷（第二次豁免手动）；受到伤害时结束
+    // 多状态法术（一组状态，见 statusGroupExtras / 服务器 applyAction 的 also）
+    '催眠图纹': function(a) { a.kind = 'save'; a.save = 'wis'; a.half = false; a.status = 'charmed'; a.also = ['incapacitated']; a.dmgEnd = true; a.stSpd0 = true; a.stDep = true;
+        a.scaleNote = '催眠图纹：范围内看得见图纹的生物感知豁免，失败魅惑，魅惑期间失能、速度为 0（一组状态，免疫魅惑的整组不受影响）；受到任何伤害自动结束，别人用动作摇醒时请移除「魅惑」（失能一起去掉）'; },
+    '塔莎狂笑术': function(a) { a.kind = 'save'; a.save = 'wis'; a.half = false; a.status = 'incapacitated'; a.also = ['prone']; a.repeatSave = true; a.dmgSave = true;
+        a.scaleNote = '塔莎狂笑术：失败则失能并倒地（一组状态，期间不能自己站起来）；每回合结束重复感知豁免，每次受到伤害也可以再豁免且具有优势（自动提示），成功则结束'; },
+    '假死术': function(a) { a.kind = 'effect'; a.status = 'incapacitated'; a.also = ['blinded']; a.stSpd0 = true; // 自愿目标：看起来像死了
+        a.stResist = ['强酸', '钝击', '寒冷', '火焰', '力场', '闪电', '黯蚀', '死灵', '穿刺', '毒素', '光耀', '挥砍', '雷鸣'];
+        a.scaleNote = '假死术：自愿的生物失能、目盲、速度为 0，除心灵外所有伤害抗性，免疫中毒状态（手动）；1 小时，移除「失能」时一组一起结束'; },
+    '贾拉兹光辉风暴': function(a) { a.status = ''; // 目盲 + 耳聋是「在区域里」就有，跟豁免无关；结算只管伤害
+        a.scaleNote = '贾拉兹光辉风暴：区域里的生物目盲、耳聋，不能施放有声音成分的法术（离开区域就结束，请手动加 / 去状态）；体质豁免只决定伤害（失败 2d10 光耀 + 2d10 雷鸣，成功减半），进入或在区域内结束回合时再豁免，每回合一次'; },
+    '篡改记忆': function(a) { a.kind = 'save'; a.save = 'wis'; a.half = false; a.status = 'charmed'; a.also = ['incapacitated']; a.stDep = true; a.dmgEnd = true; // 规则库写成了魅力豁免
+        a.scaleNote = '篡改记忆：感知豁免（正在和你战斗的目标豁免具有优势，请手动选优势），失败魅惑，魅惑期间失能、察觉不到周围（一组状态）；受到任何伤害自动结束，成为另一个法术的目标时也结束（手动）；改写记忆请 GM 描述'; },
+    '护盾术': function(a) { a.kind = 'effect'; a.status = 'shieldspell'; a.until = 'srcStart'; a.selfOnly = true; a.cost = 'r';
+        a.scaleNote = '护盾术：反应，AC +5 到你下个回合开始（之后的攻击服务器自动按 +5 判定）。被攻击命中后在记录里点「护盾术」会连这次攻击一起重新判定'; },
     '圣洁灵光': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.damage = ''; a.parts = []; a.status = 'holyaura'; }, // 给友方的增益，目盲只针对攻击他们的邪魔 / 亡灵
     // 以下 12/11 批量核对（scripts/tt-audit/spells.js）发现
     '活力灵光': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.range = 30; a.targets = 1; // 光环里每次只治一名（施放时和之后每回合附赠动作）
@@ -40,7 +55,7 @@ var SPELL_FIX = {
         a.scaleNote = '冰刃：命中与否都会爆炸——目标和它 5 尺内的生物敏捷豁免，失败受 2d6 寒冷（每升一环 +1d6），请另外结算'; }
 };
 // 有益的状态（范围法术默认选友方）
-var GOOD_STATUS = { hope: 1, blessed: 1, hasted: 1, invisible: 1, guidance: 1, holyaura: 1, heroic: 1, watchwill: 1, advantage: 1, resist: 1, bardic: 1 };
+var GOOD_STATUS = { shieldspell: 1, shieldfaith: 1, barkskin: 1, magearmor: 1, wardbond: 1, hope: 1, blessed: 1, hasted: 1, invisible: 1, guidance: 1, holyaura: 1, heroic: 1, watchwill: 1, advantage: 1, resist: 1, bardic: 1 };
 function areaHelps(a) { return a.kind === 'heal' || a.kind === 'temp' || (a.kind === 'effect' && (!a.status || !!GOOD_STATUS[a.status])); }
 function spellAreaRules(a) {
     var nm = String(a.name || '').trim(), mode = AREA_PICK[nm];
@@ -747,6 +762,10 @@ function openActionDialog(a, caster, sh) {
     f('acTargets').value = a.targets || 1;
     f('acStatus').innerHTML = '<option value="">（无）</option>' + STATUS_DEFS.map(function(d) { return '<option value="' + d.id + '">' + d.icon + ' ' + d.name + '</option>'; }).join('');
     f('acStatus').value = a.status || '';
+    f('acStatus2').innerHTML = '<option value="">（无）</option>' + STATUS_DEFS.map(function(d) { return '<option value="' + d.id + '">' + d.icon + ' ' + d.name + '</option>'; }).join('');
+    f('acStatus2').value = (a.also || [])[0] || '';
+    f('acDmgEnd').checked = !!a.dmgEnd;
+    f('acDmgSave').checked = !!a.dmgSave;
     f('acRounds').value = a.rounds || '';
     f('acUntil').value = a.until || '';
     f('acConc').checked = !!a.conc;
@@ -766,6 +785,7 @@ function openActionDialog(a, caster, sh) {
     if (casterDialogSync(act.a, act.caster, sh)) $('acFeatRow').style.display = ''; // 强力施法 / 奥法火器
     x2DialogSync(act.a, act.caster, sh); // 超魔 / 凶蛮打手 / 元素掌控 / 苦痛魔爆 / 先天术法（tabletop-class2.js）
     keepRowSync();
+    if (a.selfOnly && caster && !act.presetTargets) act.presetTargets = [caster.id]; // 只能对自己施放（护盾术）：预先选好自己
     $('actDialog').style.display = 'flex';
 }
 
@@ -773,7 +793,7 @@ function openActionDialog(a, caster, sh) {
 // 存在角色卡 actSaves 里，按「来源 + 名字」记（atk|匕首、spell|弹射、feat|吐息武器），重新导入人物卡也不丢。
 // 只存框里填的数值，不存环阶、法术位、超魔这类每次施放才定的选项；法术存的是基础环阶的数值，升环照常自动加。
 var KEEP_FIELDS = ['kind', 'attack', 'damage', 'dtype', 'parts', 'magic', 'save', 'dc', 'half', 'rangeField', 'rangeLong', 'area', 'targets',
-    'status', 'rounds', 'until', 'conc', 'mastery', 'mastered', 'cost', 'repeatSave', 'dot', 'zone', 'oncePerTurn'];
+    'status', 'also', 'dmgEnd', 'dmgSave', 'rounds', 'until', 'conc', 'mastery', 'mastered', 'cost', 'repeatSave', 'dot', 'zone', 'oncePerTurn'];
 var KEEP_OPEN_FLAGS = ['potentAdded', 'agonAdded']; // 打开行动框时就加进伤害的（强力施法、苦痛魔爆）：存下来，套用时不再重复加
 var KEEP_APPLY_FLAGS = ['rageAdded', 'gwmAdded', 'gwfAdded', 'firearmAdded', 'twinAdded', 'distAdded', 'adeptAdded', 'innateDC']; // 先天术法的 DC +1 也不能存进卡 // 选目标时才加进去的临时加值
 
@@ -801,7 +821,8 @@ function readKeepFields() {
     var k = { kind: v('acKind'), attack: normBonus(v('acAttack')) || '', damage: v('acDamage').replace(/\s/g, ''), dtype: v('acDtype'), parts: readPartsUI(), magic: $('acMagic').checked,
         save: v('acSave'), dc: parseInt(v('acDC'), 10) || 0, half: $('acHalf').checked, rangeField: parseFloat(v('acRange')) || 0, rangeLong: parseFloat(v('acLong')) || 0,
         area: { shape: v('acShape'), size: parseFloat(v('acSize')) || 0, width: parseFloat(v('acWidth')) || 5, self: $('acSelf').checked },
-        targets: Math.max(1, parseInt(v('acTargets'), 10) || 1), status: v('acStatus'), rounds: parseInt(v('acRounds'), 10) || 0, until: v('acUntil'),
+        targets: Math.max(1, parseInt(v('acTargets'), 10) || 1), status: v('acStatus'), also: v('acStatus2') ? [v('acStatus2')] : [], dmgEnd: $('acDmgEnd').checked, dmgSave: $('acDmgSave').checked,
+        rounds: parseInt(v('acRounds'), 10) || 0, until: v('acUntil'),
         conc: $('acConc').checked, mastered: $('acMastered').checked, mastery: v('acMastery'), cost: v('acCost') || 'a', repeatSave: $('acRepeat').checked,
         dot: v('acDot'), zone: $('acZone').checked, oncePerTurn: $('acOnce').checked, t: Date.now() };
     KEEP_OPEN_FLAGS.forEach(function(f) { if (act.a[f]) k[f] = true; });
@@ -899,6 +920,9 @@ function readActionDialog() {
     a.area = { shape: v('acShape'), size: parseFloat(v('acSize')) || 0, width: parseFloat(v('acWidth')) || oldArea.width || 5, self: $('acSelf').checked, ringSize: oldArea.ringSize };
     a.targets = Math.max(1, parseInt(v('acTargets'), 10) || 1);
     a.status = v('acStatus');
+    a.also = v('acStatus2') && v('acStatus2') !== a.status ? [v('acStatus2')] : [];
+    a.dmgEnd = $('acDmgEnd').checked;
+    a.dmgSave = $('acDmgSave').checked;
     a.rounds = parseInt(v('acRounds'), 10) || 0;
     a.until = v('acUntil');
     a.conc = $('acConc').checked;
@@ -1467,6 +1491,7 @@ function confirmActionTargeting() {
             if (o.cover && fx.noCover) { o.cover = 0; fn.push(fx.noCover + '：无视掩护'); }
             var sm = hintOn('autoCond') ? statusAttackMods(m.caster, t, ci.dist) : { adv: [], dis: [], autoCrit: false, adj: 0, extra: '' }, adv = sm.adv.length > 0, dis = sm.dis.length > 0;
             if (fx.adv) { adv = true; fn.push(fx.adv); }
+            if (a.recklessAdv) { adv = true; fn.push('鲁莽攻击：力量攻击优势'); } // 野蛮人（tabletop-fight.js classDialogApply）
             var v = rangeVerdict({ normal: a.range, long: a.rangeLong, reach: a.reach }, ci.dist);
             if (v && v.dis) { if (fx.noLong) fn.push(fx.noLong + '：远距离不劣势'); else dis = true; }
             if (a.range && !(a.reach && ci.dist <= a.reach)) {
@@ -1500,8 +1525,8 @@ function confirmActionTargeting() {
         slotLevel: !m.zoneId && slotWillSpend(a, m.sheetId) ? a.slotLevel : 0, melee: melee, onceDice: a.onceDice || '', // 真的会扣位才记（被反制时退还）
         savage: !!a.savage, empower: a.empower || 0, pierce: a.pierce || '',
         keepDmg: a.kind === 'save' && !!a.keepDmg, condHp: a.kind === 'save' ? a.condHp || 0 : 0, missHalf: a.kind === 'attack' && !!a.missHalf, // 斩击法术 / 放逐斩 / 闪电箭矢（tabletop-wspell.js）
-        status: def ? statusWithTurnEffects(Object.assign({ id: def.id, name: def.name, color: def.color, icon: def.icon, rounds: a.rounds || 0 }, def.adv ? { adv: def.adv } : {},
-            (def.id === 'hexcurse' || def.id === 'hexed' || def.id === 'huntmark') && m.caster ? { by: m.caster.id } : {}), a) : null // 诅咒 / 印记记下施加者（只有他的攻击加伤）
+        status: def ? statusWithTurnEffects(Object.assign({ id: def.id, name: def.name, color: def.color, icon: def.icon, rounds: a.rounds || 0 }, statusDefExtras(def),
+            (def.id === 'hexcurse' || def.id === 'hexed' || def.id === 'huntmark') && m.caster ? { by: m.caster.id } : {}, statusGroupExtras(a)), a) : null // 诅咒 / 印记记下施加者（只有他的攻击加伤）
     } };
     if (isPathShape(a.area) && !m.locked && m.pts && m.pts.length > 1) finishPathShape();
     var caster = m.caster, zoneId = m.zoneId, sheetId = m.sheetId, ids = targets.map(function(o) { return o.id; });
@@ -1518,6 +1543,8 @@ function confirmActionTargeting() {
         if (!zoneId) { econAfterAction(a, caster); rechargeAfterAction(a, caster); } // 动作经济：记上这次的消耗；充能能力扣掉充能
         if (!zoneId) x2AfterAction(a, caster); // 扣超魔的术法点、记凶蛮打手（tabletop-class2.js）
         masteryAfterAttack(a, caster, ids); // 用掉「侵扰」「削弱」
+        if (a.recklessNew && caster && !zoneId) recklessOn(scene.items[caster.id] || caster); // 这次攻击时决定鲁莽：挂上状态（tabletop-fight.js）
+        if (typeof a.afterOk === 'function') a.afterOk(ids); // 结算成功后的后续（偷袭的「每回合一次」、诡诈打击的效果）
     });
 }
 
@@ -1550,7 +1577,21 @@ function zoneAct(a) {
     return { name: a.name, kind: a.kind, attack: a.attack || '', damage: a.damage || '', dtype: a.dtype || '', save: a.save || '', dc: a.dc || 0,
         half: !!a.half, status: a.status || '', rounds: a.rounds || 0, oncePerTurn: !!a.oncePerTurn, isSpell: !!a.isSpell,
         magic: !!a.magic, school: a.school || '', parts: a.parts || [], enemiesOnly: !!a.enemiesOnly, zoneWhen: a.zoneWhen || '',
-        choose: !!(a.choose || a.pick), repeatSave: !!a.repeatSave, dot: a.dot || '', until: a.until || '', keepDmg: !!a.keepDmg, hidden: !!a.hidden };
+        choose: !!(a.choose || a.pick), repeatSave: !!a.repeatSave, dot: a.dot || '', until: a.until || '', keepDmg: !!a.keepDmg, hidden: !!a.hidden,
+        also: a.also || [], dmgEnd: !!a.dmgEnd, dmgSave: !!a.dmgSave, stSpd0: !!a.stSpd0, stDep: !!a.stDep, stResist: a.stResist || null };
+}
+
+// 状态的「一组」设置：同时施加的其他状态（also）、受伤结束、受伤再豁免、速度 0、依附（第一个被免疫时整组不施加）
+function statusGroupExtras(a) {
+    var o = {};
+    var also = (a.also || []).filter(function(id) { return id && id !== a.status && STATUS_BY_ID[id]; }).slice(0, 3);
+    if (also.length) o.also = also.map(function(id) { var d = STATUS_BY_ID[id]; return { id: d.id, name: d.name, color: d.color, icon: d.icon }; });
+    if (a.dmgEnd) o.dmgEnd = true;
+    if (a.dmgSave) o.dmgSave = true;
+    if (a.stSpd0) o.spd0 = true;
+    if (a.stDep) o.dep = true;
+    if (a.stResist && a.stResist.length) o.resist = a.stResist.slice(0, 14); // 假死术：除心灵外所有伤害抗性
+    return o;
 }
 
 // 区域重新结算时这个生物默认算不算进去（zoneRetrigger 和回合提示共用）
@@ -1744,7 +1785,7 @@ function reactOptions(tok, t) {
     // 拨挡攻击：钝穿挥才能拨；13 级「拨挡能量」任何伤害类型都行（和服务器一致）
     if ((t.phys || classLevel(sh, '武僧') >= 13) && t.amount < 0 && clsOn('hcMonk') && sheetHasEntry(sh, /拨挡|deflect/i)) out.push(['deflect', '拨挡攻击', '用反应减少这次攻击的全部伤害（含魔法部分）：1d10 + 敏捷调整值 + 武僧等级']);
     if (t.amount < 0 && clsOn('hcOther') && sheetHasEntry(sh, /直觉闪避|uncannydodge/i)) out.push(['uncanny', '直觉闪避', '用反应让这次攻击的伤害减半']);
-    if (t.hit === 'hit' && ((sh.spells || []).some(function(s) { return /盾牌术|护盾术|^shield$/i.test(s.name || ''); }) || sheetHasEntry(sh, /盾牌术|护盾术/)))
+    if (t.hit === 'hit' && !hasStatus(tok, 'shieldspell') && ((sh.spells || []).some(function(s) { return /盾牌术|护盾术|^shield$/i.test(s.name || ''); }) || sheetHasEntry(sh, /盾牌术|护盾术/)))
         out.push(['shield', '护盾术', '用反应施放护盾术：AC +5，攻击不再命中则这次伤害和状态作废（消耗 1 个一环或更高的法术位）']);
     return out;
 }

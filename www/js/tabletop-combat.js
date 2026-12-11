@@ -94,19 +94,21 @@ function dropSpot(it, x, y, from, alt) {
 
 // ===== 判定圆 =====
 // 判定圆 = 生物身体在地面上实际占的范围（俯视的身体宽度），和图片大小无关。
-// 默认按体型取一个小圆（半径）：微型 0.5 尺、小型 0.75 尺、中型 1 尺（约两尺宽的成人肩宽），
-// 更大的按占格边长等比放大：大型 2 尺、巨型 3 尺、超巨型 4 尺；每个棋子都可以单独调整（item.hitR，单位尺）。
+// 界面上按直径填写和显示（好算）：微型 1 尺、小型 1.75 尺、中型 2.5 尺，更大的按占格边长等比放大：
+// 大型 5 尺、巨型 7.5 尺、超巨型 10 尺。棋子上存的仍是半径 item.hitR（尺，旧数据不用迁移），属性面板换算。
+// 中型 2.5 尺直径时，两个斜向相邻的中型生物中心距 7.07 尺 − 2.5 尺 = 4.57 尺，在 5 尺触及内。
 // 缩放棋子图片不影响判定圆：没定体型的棋子第一次缩放时会先把当时的体型记进 fp（pinTokenCells）。
 // 距离、触及、射程、掩护、范围是否波及都按判定圆计算。
 function feetToPx(ft) { return ft / num(scene.props.gridScale, 5) * gridSize(); }
 
+// 默认判定圈半径（尺）：直径 微型 1、小型 1.75、中型 2.5，大型及以上 = 中型 × 边长格数
 function defaultHitFt(it) {
     var c = tokenCells(it);
     if (c < 1) return 0.5;
-    if (c >= 2) return c; // 按体型等比放大：大型 2 尺、巨型 3 尺、超巨型 4 尺（中型 1 尺 × 边长格数）
+    if (c >= 2) return c * 1.25; // 大型 2.5（直径 5）、巨型 3.75（7.5）、超巨型 5（10）
     var sh = it.sheet && sheets[it.sheet];
-    if (sh && /小型/.test((sh.size || '') + ' ' + (sh.meta || ''))) return 0.75;
-    return 1;
+    if (sh && /小型/.test((sh.size || '') + ' ' + (sh.meta || ''))) return 0.875;
+    return 1.25;
 }
 
 // 改图片大小前调用：体型还是从图片大小推出来的棋子，先把当前体型固定下来，判定圆就不会跟着图片变
@@ -221,6 +223,7 @@ function drawRulerCells(a, b, color) {
 function tokenSpeed(it) {
     if (hasStatus(it, 'halted')) return 0; // 哨兵「阻拦」
     if (['grappled', 'restrained', 'paralyzed', 'petrified', 'unconscious'].some(function(id) { return hasStatus(it, id); })) return 0; // 2024：这些状态速度为 0
+    if (statusList(it).some(function(s) { return s.spd0; })) return 0; // 催眠图纹：魅惑期间速度为 0
     var base = tokenSpeedBase(it);
     if (hasStatus(it, 'hasted')) base *= 2; // 加速术：速度翻倍
     var ex = statusLevel(it, 'exhaustion');
@@ -932,7 +935,7 @@ function drawTurnRing() {
 function drawTokenBadges(it) {
     var g = gridSize(), w = it.w || g, h = it.h || g, x = it.x || 0, y = it.y || 0;
     if (Math.min(w, h) * view.s < 26) return;
-    var acv = tokenAC(it); // 棋子上的 AC，没填时用人物卡的（玩家之间互相可见）
+    var acv = tokenACNow(it); // 棋子上的 AC，没填时用人物卡的（玩家之间互相可见）；加上护盾术、虔诚护盾这些状态
     if (acv != null && acv !== '') {
         var s = toScreen(x + w, y);
         ctx.save();
@@ -984,8 +987,8 @@ function combatPanelHtml(it, row) {
     h += row('体型', '<select class="tt-select" data-prop="fp" style="flex:1;">' + SIZE_OPTS.map(function(o) {
         return '<option value="' + o[0] + '"' + (String(cells || '') === o[0] ? ' selected' : '') + '>' + o[1] + (o[0] ? '（' + o[0] + ' 格）' : '（' + tokenCells(it) + ' 格）') + '</option>';
     }).join('') + '</select><button class="tt-btn small" data-act="fitsize" title="把图片缩放到占格大小">贴合</button>');
-    h += row('判定圈', '<input class="tt-input narrow" data-prop="hitR" type="number" min="0.25" step="0.25" value="' + (it.hitR > 0 ? it.hitR : '') +
-        '" placeholder="' + defaultHitFt(it) + '"> 尺半径<span class="tt-hint">（身体大小：距离从它的边缘量起）</span>');
+    h += row('判定圈', '<input class="tt-input narrow" data-prop="hitD" type="number" min="0.5" step="0.25" value="' + (it.hitR > 0 ? +(it.hitR * 2).toFixed(3) : '') +
+        '" placeholder="' + +(defaultHitFt(it) * 2).toFixed(3) + '"> 尺直径<span class="tt-hint">（身体大小：距离从它的边缘量起；空着按体型：中型 2.5、小型 1.75、微型 1）</span>');
     h += row('触及', '<input class="tt-input narrow" data-prop="reach" type="number" min="0" step="5" value="' + (it.reach > 0 ? it.reach : '') + '" placeholder="' + meleeReach(it) +
         '"> 尺<span class="tt-hint">（近战够得着多远：从判定圈边缘再往外量；空着按卡上的武器，默认 5 尺）</span>');
     var others = sortedItems().filter(function(t) { return t.kind === 'token' && t.id !== it.id && (t.label || '').trim(); });
