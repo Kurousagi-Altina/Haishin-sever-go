@@ -54,6 +54,7 @@ function palPanelBtns(it, sh) {
     if (lv >= 3) {
         var cdl = '（引导 ' + cxLeft(it, RE_CD, '引导神力', palCdMax(sh)) + '）';
         b.push(cxBtn('cx-pl-sense', '👁 神圣感知' + cdl, '神圣感知（附赠动作，1 次引导神力，10 分钟）：感知 60 尺内天界生物、邪魔、亡灵的位置和类型'));
+        if (lv >= 9) b.push(cxBtn('cx-pl-foes', '😨 弃绝众敌', '弃绝众敌（魔法动作，1 次引导神力）：60 尺内至多 ' + Math.max(1, x2Cha(sh)) + ' 个你能看见的生物感知豁免（DC ' + palDC(sh) + '），失败恐慌 1 分钟或直到受到伤害；恐慌期间每回合只能移动、动作、附赠动作三选一'));
         if (isConquest(sh)) b.push(cxBtn('cx-pl-conq', '😱 征服威压', '征服威压（动作，1 次引导神力）：你周围 30 尺内你选择的生物感知豁免（DC ' + palDC(sh) + '），失败恐慌 1 分钟，每回合结束重复豁免。神助打击（攻击检定 +10）在记录里失手后点'));
         if (isWatchers(sh)) {
             b.push(cxBtn('cx-pl-will', '🛡 守望者的意志', '守望者的意志（动作，1 次引导神力，1 分钟）：你和 30 尺内至多 ' + Math.max(1, x2Cha(sh)) + ' 个生物的智力 / 感知 / 魅力豁免具有优势（服务器掷豁免时自动生效）'));
@@ -106,8 +107,17 @@ function palSelAct(act0, it, sh) {
         break;
     case 'cx-pl-abjure':
         if (!cxSpend(it, RE_CD, '引导神力', palCdMax(sh))) break;
-        openActionDialog(cxBase({ name: '驱散异域', kind: 'save', save: 'wis', dc: palDC(sh), status: 'turned', rounds: 10, cost: 'a', magic: true, enemiesOnly: true,
-            area: { shape: 'circle', size: 30, width: 5, self: true }, scaleNote: '驱散异域：只选异怪、天界生物、元素、精类、邪魔；失败受驱散 1 分钟（受到伤害时结束，请手动去掉），只能远离你' }), it, sh);
+        // 守望之誓·驱散异域：30 尺内的异怪、天界生物、元素、精类、邪魔，失败受驱散 1 分钟或直到受到伤害（受伤自动结束）
+        openActionDialog(cxBase({ name: '驱散异域', kind: 'save', save: 'wis', dc: palDC(sh), status: 'turned', dmgEnd: true, rounds: 10, cost: 'a', magic: true, enemiesOnly: true,
+            area: { shape: 'circle', size: 30, width: 5, self: true }, scaleNote: '驱散异域：只选异怪、天界生物、元素、精类、邪魔；失败受驱散 1 分钟（受到伤害时自动结束），只能远离你' }), it, sh);
+        break;
+    case 'cx-pl-foes':
+        if (!cxSpend(it, RE_CD, '引导神力', palCdMax(sh))) break;
+        // 2024 圣武士 9 级·弃绝众敌：60 尺内你能看见的至多「魅力调整值」（至少 1）个生物，感知豁免失败则恐慌 1 分钟或直到受到任何伤害；
+        // 这样恐慌期间它在自己回合只能移动、或执行一个动作、或一个附赠动作（三选一，手动）。不是范围，也不限生物类型
+        openActionDialog(cxBase({ name: '弃绝众敌', kind: 'save', save: 'wis', dc: palDC(sh), status: 'frightened', dmgEnd: true, rounds: 10, cost: 'a', magic: true,
+            range: 60, targets: Math.max(1, x2Cha(sh)),
+            scaleNote: '弃绝众敌：60 尺内至多 ' + Math.max(1, x2Cha(sh)) + ' 个生物；失败恐慌 1 分钟，受到伤害时自动结束；恐慌期间它的回合只能移动、或一个动作、或一个附赠动作（手动）' }), it, sh);
         break;
     case 'cx-pl-steed':
         if (!cxSpend(it, RE_STEED, '信实坐骑', 1)) break;
@@ -697,6 +707,11 @@ function x2TargetMods(a, caster, tgt, o, first) {
             o.critOn = 19;
             notes.push('咒剑诅咒：伤害 +' + sheetProf(csh) + '，19–20 重击');
         }
+        var cc = champCritOn(csh); // 勇士·精通重击 19–20 / 高效重击 18–20：只算武器攻击和徒手打击（武器戏法也是武器攻击），不算法术攻击
+        if (cc && (!(a.isSpell || a.spellAttack) || a.weaponSpell) && (!o.critOn || cc < o.critOn)) {
+            o.critOn = cc;
+            notes.push((cc === 18 ? '高效重击' : '精通重击') + '：' + cc + '–20 重击');
+        }
         if (statusList(tgt).some(function(s) { return s.id === 'hexed' && s.by === caster.id; })) {
             o.bonus = (o.bonus || []).concat([{ dice: '1d6', type: '黯蚀' }]);
             notes.push('脆弱诅咒：+1d6 黯蚀');
@@ -760,16 +775,16 @@ var AUTO_SWITCH = [
     [/武器精通/, 'hintMastery'],
     [/^化兽|^迅捷(?:$|[（(])|吐息武器|^吐息/, 'hintRace'], // 「迅捷灵光」（荣耀之誓）不是化兽者的迅捷
     [/引导神力/, ['hcCleric', 'hcPaladin']],
-    [/回气|动作如潮|不屈|战术思维|战术转进|究明攻击|巨人之力|符文/, 'hcFighter'],
+    [/回气|动作如潮|不屈|战术思维|战术转进|究明攻击|巨人之力|符文|^精通重击|^高效重击/, 'hcFighter'],
     [/功力|武艺|疾风连击|坚强防御|疾步如风|拨挡|震慑拳|圆融自在|元素同调|四象|运转周天/, 'hcMonk'],
     [/神圣火花|驱散亡灵|神圣打击|强力施法|神圣干预|战争祭司|导引打击|战神祝福/, 'hcCleric'],
     [/荒野变形|荒野伙伴|荒野复苏|原力蛮击|星图|星耀形态|宇宙预兆/, 'hcDruid'],
     [/奥术回想|招牌法术|预兆|专业预言|天眼通/, 'hcWizard'],
     [/自我修复|灵光一闪|魔能炮台|奥法火器|要塞阵地/, 'hcArtificer'],
-    [/圣疗|至圣斩|圣武斩|神圣感知|征服|守望|信实坐骑/, 'hcPaladin'],
+    [/圣疗|至圣斩|圣武斩|神圣感知|征服|守望|信实坐骑|^弃绝众敌/, 'hcPaladin'],
     [/术法点|魔力泉涌|先天术法|超魔法|强效法术|瞬发法术|升阶法术|双生法术|谨慎法术|远程法术|延效法术|精微法术|追踪法术|转化法术|术法复苏|狂野魔法浪涌|混乱之潮/, 'hcSorcerer'],
     [/咒剑诅咒|饥渴魔刃|刃之魔契|邪魔活力|苦痛魔爆|秘法回流/, 'hcWarlock'],
-    [/^狂暴(?:$|[（(])|^偷袭|^诗人激励/, 'hcOther'], // 坚韧狂暴、持久狂暴、兽性狂暴……还没做，不能算已自动
+    [/^狂暴(?:$|[（(])|^偷袭|^诗人激励|^鲁莽攻击|^诡诈打击|^进阶诡诈打击|^凶狡打击/, 'hcOther'], // 坚韧狂暴、持久狂暴、兽性狂暴……还没做，不能算已自动
     [/巨武器|长柄武器大师|^哨兵(?:$|[（(])|神射手|强弩专家|擒抱者|战地施法者|^幸运(?:$|[（(])|防御式决斗|拦截|盾牌大师|酒馆斗殴者|徒手战斗|凶蛮打手|双持客|双武器战斗|紫龙新兵|元素掌控|^武器大师/, 'hintFeat']
 ];
 function autoSwitchOn(key) {
@@ -946,7 +961,7 @@ function sheetReimportSync(old, sh) {
 
 // 角色卡上点这些特性的 ⚡：交给职业按钮处理（直接解析说明文字会把「陷入失能时结束」之类误当成效果）
 var FEAT_ROUTES = [[/咒剑诅咒|hexblade'?s\s*curse/i, 'cx-wl-curse'], [/^圣疗$|lay\s*on\s*hands/i, 'cx-pl-loh'], [/^先天术法$|innate\s*sorcery/i, 'cx-so-innate'],
-    [/^紫龙新兵$|振军战吼/i, 'cx-ft-rally'], [/^引导神力-征服$/, 'cx-pl-conq'], [/^引导神力-守望$/, 'cx-pl-will'], [/^混乱之潮$/, 'cx-so-tides'], [/^邪魔活力$/, 'cx-wl-vigor'], [/^秘法回流$/, 'cx-wl-cunning'], [/^魔能炮台$|eldritch\s*cannon/i, 'cx-ar-cannon'],
+    [/^紫龙新兵$|振军战吼/i, 'cx-ft-rally'], [/^引导神力-征服$/, 'cx-pl-conq'], [/^引导神力-守望$/, 'cx-pl-will'], [/^弃绝众敌$|abjure\s*foes/i, 'cx-pl-foes'], [/^鲁莽攻击$|reckless\s*attack/i, function(c) { classSelAct('cf-reckless', [c.id]); return ''; }], [/^混乱之潮$/, 'cx-so-tides'], [/^邪魔活力$/, 'cx-wl-vigor'], [/^秘法回流$/, 'cx-wl-cunning'], [/^魔能炮台$|eldritch\s*cannon/i, 'cx-ar-cannon'],
     [/^荒野变形$|^wild\s*shape$/i, function(c) { return hasStatus(c, 'wildshape') ? 'cx-dr-wsend' : 'cx-dr-ws'; }], [/^荒野伙伴$|^wild\s*companion$/i, 'cx-dr-companion']]; // 荒野变形：直接对自己（扣次数、挂状态、临时生命），已变形时 = 结束
 function featRoute(sh, name, caster) {
     var n = String(name || '').replace(/\s|。$/g, '');

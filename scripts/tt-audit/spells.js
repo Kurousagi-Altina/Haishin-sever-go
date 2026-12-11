@@ -114,7 +114,7 @@ if (only.length) {
     rows.forEach(function(x) {
         const a = x.a;
         console.log('== ' + x.r.name + '（' + x.r.level + ' 环）' + x.r.summary);
-        console.log(JSON.stringify({ kind: a.kind, save: a.save, half: a.half, damage: a.damage, dtype: a.dtype, parts: a.parts, status: a.status,
+        console.log(JSON.stringify({ kind: a.kind, save: a.save, half: a.half, damage: a.damage, dtype: a.dtype, parts: a.parts, status: a.status, also: a.also, dmgEnd: a.dmgEnd, dmgSave: a.dmgSave,
             area: areaText(a.area), targets: a.targets, range: a.range, reach: a.reach, conc: a.conc, cost: a.cost, pick: a.pick, choose: a.choose,
             zone: a.zone, lasting: a.lasting, enemiesOnly: a.enemiesOnly, zoneWhen: a.zoneWhen, upcast: a.upcast, up1: x.up1 && { damage: x.up1.damage, targets: x.up1.targets }, note: a.scaleNote }, null, 1));
     });
