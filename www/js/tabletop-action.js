@@ -12,6 +12,31 @@ var DMG_TYPES = '强酸|钝击|寒冷|火焰|力场|闪电|黯蚀|暗蚀|死灵|
 var SPELL_BUFFS = { '祝福术': 'blessed', '灾祸术': 'baned', '加速术': 'hasted', '侵扰术': 'hexed', '脆弱诅咒': 'hexed', '神导术': 'guidance', '隐形术': 'invisible', '缓慢术': 'slowspell', '猎人印记': 'huntmark' };
 // 标记类法术（施放时只挂标记，之后施放者每次攻击命中这个目标才加伤，见 tabletop-class2.js 的 x2TargetMods）
 var MARK_SPELLS = { '脆弱诅咒': { st: 'hexed', dice: '1d6', type: '黯蚀' }, '侵扰术': { st: 'hexed', dice: '1d6', type: '黯蚀' }, '猎人印记': { st: 'huntmark', dice: '1d6', type: '力场' } };
+// 范围内「由你选择」：pick = 范围内至多 a.targets 名（缓慢术、群体疗伤术），choose = 范围内任意数量（睡眠术、光耀祷词）。
+// 放下范围后按阵营默认选上（有益的选友方，有害的选敌方），再点范围内的生物增减；范围外的点不进来。
+// 没列在这里的：带范围又写了「至多N名」的按 pick，正文写「你选择的生物」的按 choose（finishAction → spellAreaRules）
+var AREA_PICK = { '缓慢术': 'pick', '群体疗伤术': 'pick', '英雄宴': 'pick', '睡眠术': 'choose', '光耀祷词': 'choose', '湮灭波': 'choose',
+    '悠兰德王者威仪': 'choose', '咒唤圣光': 'choose', '圣洁灵光': 'choose' };
+// 范围只在施放那一刻圈目标、效果跟着生物走的持续法术：不在地图上留区域（否则移动区域会提示重新结算）
+var NO_ZONE = { '缓慢术': 1, '催眠图纹': 1, '恐惧术': 1, '妖火': 1, '安定心神': 1, '困惑术': 1, '睡眠术': 1, '怪影杀手': 1 };
+// 规则库数据跟法术本身对不上的地方
+var SPELL_FIX = {
+    '解离术': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.targets = 1; }, // 一道射线打一个目标；10尺立方只用于大型物件
+    '连锁闪电': function(a) { a.targets = Math.max(a.targets || 1, 4); }, // 第一个目标 + 跳到另外三个
+    '希望信标': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.targets = Math.max(a.targets || 1, 20); }, // 任意数量的友方获得优势，不是让他们豁免
+    '睡眠术': function(a) { if (a.kind === 'save') a.status = 'incapacitated'; }, // 2024：失败先失能，下回合结束再失败才昏迷（第二次豁免手动）
+    '圣洁灵光': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.damage = ''; a.parts = []; a.status = 'holyaura'; } // 给友方的增益，目盲只针对攻击他们的邪魔 / 亡灵
+};
+// 有益的状态（范围法术默认选友方）
+var GOOD_STATUS = { blessed: 1, hasted: 1, invisible: 1, guidance: 1, holyaura: 1, heroic: 1, watchwill: 1, advantage: 1, resist: 1, bardic: 1 };
+function areaHelps(a) { return a.kind === 'heal' || a.kind === 'temp' || (a.kind === 'effect' && (!a.status || !!GOOD_STATUS[a.status])); }
+function spellAreaRules(a) {
+    var nm = String(a.name || '').trim(), mode = AREA_PICK[nm];
+    if (!mode && a.area && a.area.shape && (a.targets || 1) > 1) mode = 'pick';
+    if (!mode && a.area && a.area.shape && a.chooseText) mode = 'choose';
+    a.pick = mode === 'pick';
+    a.choose = mode === 'choose';
+}
 var ACT_KINDS = [['attack', '攻击检定'], ['save', '豁免'], ['auto', '自动命中伤害'], ['heal', '治疗'], ['temp', '临时生命'], ['effect', '仅附加状态']];
 var AREA_SHAPES = [['', '无（点选目标）'], ['circle', '球形 / 圆形（半径）'], ['cone', '锥形（长度）'], ['line', '直线（长度）'], ['cube', '立方（边长）'],
     ['wall', '直墙（点两下定起点和方向）'], ['path', '自由形状墙（连续路径）'], ['ring', '环形墙（直径）']];
@@ -111,6 +136,8 @@ function parseActionText(name, text, meta) {
         else if (ringM) a.area = { shape: 'ring', size: +ringM[1], width: th ? +th[1] : 1, self: false };
         if (ringM) a.area.ringSize = +ringM[1];
     }
+    // 范围内「你选择的生物」「任意数量的生物」：放下范围后自己挑（spellAreaRules）
+    if (a.area.shape && /你(?:所)?选择的(?:任意数量的?|每个|每一个)?生物|由你选择的?生物|任意数量(?:的)?(?:你能看见的)?生物/.test(t) && !/指定任意(?:数量|数目)?(?:的)?生物(?:不受|免受)/.test(t)) a.chooseText = true;
     // 目标数
     if ((m = t.match(/至多\s*([一二两三四五六七八九十\d]+)\s*(?:名|个)/))) a.targets = cnInt(m[1]) || 1;
     // 魔法飞弹「三枚飞镖」、灼热射线「三道射线」：每一发可以打不同目标
@@ -323,6 +350,8 @@ function casterFor(sh) {
 // 把识别结果补成可以直接用的行动（施法属性、DC、治疗调整值）
 function finishAction(a, sh) {
     var c = sheetCasting(sh);
+    var fix = SPELL_FIX[String(a.name || '').trim()];
+    if (fix) fix(a);
     var mk = MARK_SPELLS[String(a.name || '').trim()];
     if (mk) { // 脆弱诅咒 / 猎人印记：施放 = 给目标挂标记（不造成伤害），之后命中它时自动加伤
         a.kind = 'effect'; a.status = mk.st; a.damage = ''; a.parts = []; a.save = ''; a.spellAttack = false; a.dmgMod = false;
@@ -339,6 +368,7 @@ function finishAction(a, sh) {
         var dm = castingMod(sh);
         if (dm) a.damage += signed(dm);
     }
+    spellAreaRules(a);
     return a;
 }
 
@@ -401,7 +431,7 @@ function applySpellScaling(a, sp, text, meta, sh) {
     var dm = String(text || '').match(/持续时间[：:]\s*([^\n]+)/);
     var dur = dm ? dm[1] : (meta ? String(meta).split(/\s*·\s*/).pop() : '');
     a.lasting = !!(a.area && a.area.shape) && !!dur && !/立即/.test(dur) && /专注|分钟|小时|轮|天/.test(dur);
-    a.zone = a.lasting;
+    a.zone = a.lasting && !NO_ZONE[String(a.name || '').trim()];
     return a;
 }
 
@@ -625,7 +655,7 @@ function spellActionFromRule(r, sh, sp) {
     a.baseDamage = a.damage || '';
     a.baseTargets = a.targets || 1;
     a.lasting = !!(a.area && a.area.shape) && !du.instant && (!!du.concentration || /分钟|小时|轮|天/.test(du.text || ''));
-    a.zone = a.lasting;
+    a.zone = a.lasting && !NO_ZONE[String(a.name || '').trim()];
     var src = r.source ? '数据：' + r.source : '';
     a.scaleNote = [a.scaleNote, src].filter(Boolean).join(' · ');
     return a;
@@ -1032,15 +1062,34 @@ function inActionRange(t) {
 }
 
 function recomputeAreaTargets() {
-    var m = actionMode, sh = actionShape();
+    var m = actionMode, sh = actionShape(), a = m.act;
     m.targets = {};
+    m.inArea = {};
     if (!sh) return;
+    var sel = !!(a.pick || a.choose), help = sel && areaHelps(a), list = [];
     actionCandidates().forEach(function(t) {
-        if (m.act.area.self && m.caster && t.id === m.caster.id) return; // 从自身展开的范围默认不含自己
+        if (a.area.self && m.caster && t.id === m.caster.id && !help) return; // 从自身展开的范围默认不含自己（「由你选择」的增益可以含自己）
         if (isDeadToken(t)) return; // 尸体不算
-        if (m.act.enemiesOnly && m.caster && !hostileTo(m.caster, t)) return; // 灵体卫士这类：只影响敌人
-        if (tokenInShape(t, sh)) m.targets[t.id] = true;
+        if (a.enemiesOnly && m.caster && !hostileTo(m.caster, t)) return; // 灵体卫士这类：只影响敌人
+        if (!tokenInShape(t, sh)) return;
+        m.inArea[t.id] = true;
+        if (!sel) { m.targets[t.id] = true; return; }
+        // 「由你选择」：默认有益的选非敌方，有害的选敌方；之后点范围内的生物增减
+        if (m.caster && (help ? hostileTo(m.caster, t) : !hostileTo(m.caster, t))) return;
+        list.push(t);
     });
+    if (a.pick) { // 至多 N 名：先选离范围中心近的
+        var cc = shapeCenter(sh);
+        list.sort(function(x, y) { var p = tokenCenter(x), q = tokenCenter(y); return Math.hypot(p.x - cc.x, p.y - cc.y) - Math.hypot(q.x - cc.x, q.y - cc.y); });
+        list = list.slice(0, a.targets || 1);
+    }
+    list.forEach(function(t) { m.targets[t.id] = true; });
+}
+function shapeCenter(sh) {
+    if (sh.type === 'circle' || sh.type === 'ring') return { x: sh.x, y: sh.y };
+    var sx = 0, sy = 0;
+    sh.pts.forEach(function(p) { sx += p[0]; sy += p[1]; });
+    return { x: sx / sh.pts.length, y: sy / sh.pts.length };
 }
 
 // 非范围的攻击 / 伤害（魔能爆的光束、灼热射线、魔法飞弹）：同一个目标可以选多次，每次单独结算
@@ -1099,7 +1148,10 @@ function actionPointerDown(w, e) {
     }
     if (a.area.shape) {
         if (m.locked && hit) { // 已放置范围：点生物切换是否包含
-            if (m.targets[hit.id]) delete m.targets[hit.id]; else m.targets[hit.id] = true;
+            if (m.targets[hit.id]) delete m.targets[hit.id];
+            else if ((a.pick || a.choose) && !(m.inArea || {})[hit.id]) notice('「' + (hit.label || '') + '」不在范围内：「' + a.name + '」只能选范围里的生物（右键重新放置范围）', true);
+            else if (a.pick && Object.keys(m.targets).length >= (a.targets || 1)) notice('「' + a.name + '」最多选 ' + (a.targets || 1) + ' 名，先点掉一个再换', true);
+            else m.targets[hit.id] = true;
         } else {
             if (!a.area.self && m.caster && actionRangePx()) {
                 var c = tokenCenter(m.caster), lim = actionRangePx() + hitPx(m.caster);
@@ -1314,6 +1366,8 @@ function renderActionBar() {
         var np = (m0.pts || []).length;
         hint = m0.locked ? '已放好：点击生物可排除 / 加入，点空地重新放置' :
             !np ? '点击地图放起点' : ar.shape === 'path' ? '继续点击添加拐点（总长不超过上限），原地再点一下 / Enter 完成，Backspace 撤掉上一点' : '点击确定方向和终点';
+    } else if (ar.shape && (a.pick || a.choose) && m0.locked) {
+        hint = '已放置：范围内' + (a.pick ? '至多 ' + (a.targets || 1) + ' 名' : '任意数量的生物') + '由你选择，默认选了' + (areaHelps(a) ? '友方' : '敌方') + '；点击范围内的生物增减，点空地重新放置';
     } else hint = ar.shape ? (m0.locked ? '已放置范围：点击生物可排除 / 加入，点空地重新放置' : (ar.self ? '移动鼠标调整方向，点击确定' : '点击地图放置范围中心')) :
         (multiHit(a) ? '点击选择目标，同一个可以点多次（共 ' + a.targets + ' 次）；Shift+点击减一次' : '点击选择目标（最多 ' + a.targets + ' 个）');
     var shp0 = ar.shape ? actionShape() : null, sizeTxt = '';
@@ -1327,7 +1381,9 @@ function renderActionBar() {
                 ' <button class="tt-btn small" data-ab="w+">＋</button></span>' : '') +
             (ar.shape === 'path' && !m0.locked && (m0.pts || []).length > 1 ? '<button class="tt-btn small primary" data-ab="finish">完成形状</button>' : '') +
             (isPathShape(ar) && (m0.pts || []).length ? '<button class="tt-btn small" data-ab="undo-pt" title="Backspace">↶ 撤销上一点</button>' : '') +
-            ((m0.locked || (m0.pts || []).length) && !m0.zoneId ? '<button class="tt-btn small" data-ab="redraw">重画</button>' : '');
+            ((m0.locked || (m0.pts || []).length) && !m0.zoneId ? '<button class="tt-btn small" data-ab="redraw">重画</button>' : '') +
+            (a.pick && !m0.zoneId ? '<span class="ab-size" title="范围内最多能选几名">至多 <button class="tt-btn small" data-ab="tg-">−</button> <b>' + (a.targets || 1) +
+                '</b> 名 <button class="tt-btn small" data-ab="tg+">＋</button></span>' : '');
     }
     if (m0.zoneMoved) hint = '「' + a.name + '」已移动：要对现在区域内的生物结算吗？（可点击生物增减）';
     var names = Object.keys(actionMode.targets).map(function(id) { var c = +actionMode.targets[id] || 1; return scene.items[id] && scene.items[id].label + (c > 1 ? '×' + c : ''); }).filter(Boolean);
@@ -1340,7 +1396,7 @@ function renderActionBar() {
     }
     bar.innerHTML = '<div class="ab-line"><b>⚡ ' + escapeHtml(a.name) + '</b><span class="tt-hint">' + escapeHtml(hint) + '</span></div>' +
         (sizeTxt ? '<div class="ab-line">' + sizeTxt + '</div>' : '') + zDone +
-        '<div class="ab-line"><span>目标 ' + n + '：' + escapeHtml(names.join('、') || '—') + '</span>' +
+        '<div class="ab-line"><span>目标 ' + n + (a.pick && ar.shape && !m0.zoneId ? ' / ' + (a.targets || 1) : '') + '：' + escapeHtml(names.join('、') || '—') + '</span>' +
         '<button class="tt-btn small primary" data-ab="go">' + (m0.zoneMoved ? '⚡ 结算（Enter）' : '结算（Enter）') + '</button>' +
         (a.zone && ar.shape && !m0.zoneId && (m0.locked || isPathShape(ar)) ? '<button class="tt-btn small" data-ab="place" title="只把区域放到地图上（施法、扣法术位、专注），现在不结算伤害">只放置，不结算</button>' : '') +
         (m0.zoneId ? '' : '<button class="tt-btn small" data-ab="edit">修改</button>') +
@@ -1448,7 +1504,8 @@ function endOldConcZones(casterId) {
 function zoneAct(a) {
     return { name: a.name, kind: a.kind, attack: a.attack || '', damage: a.damage || '', dtype: a.dtype || '', save: a.save || '', dc: a.dc || 0,
         half: !!a.half, status: a.status || '', rounds: a.rounds || 0, oncePerTurn: !!a.oncePerTurn, isSpell: !!a.isSpell,
-        magic: !!a.magic, school: a.school || '', parts: a.parts || [], enemiesOnly: !!a.enemiesOnly, zoneWhen: a.zoneWhen || '' };
+        magic: !!a.magic, school: a.school || '', parts: a.parts || [], enemiesOnly: !!a.enemiesOnly, zoneWhen: a.zoneWhen || '',
+        choose: !!(a.choose || a.pick) };
 }
 
 // ===== 区域结算记录 =====
@@ -1510,8 +1567,13 @@ function zoneRetrigger(z, moved) {
     actionMode = { act: a, caster: scene.items[z.zone.caster] || null, targets: {}, aim: null, locked: false, zoneId: z.id, zoneMoved: !!moved };
     var shp = zoneShapeOf(z), done = zoneHitsNow(z), once = zoneOnce(z);
     actionMode.skipped = [];
+    var cst = actionMode.caster, help = a.choose && areaHelps(a);
     actionCandidates().forEach(function(t) {
         if (!tokenInShape(t, shp)) return;
+        if (isDeadToken(t)) return; // 尸体不算
+        if (cst && t.id === cst.id && z.follow === cst.id && !help) return; // 跟着施放者的光环不含施放者自己
+        if (a.enemiesOnly && cst && !hostileTo(cst, t)) return; // 灵体卫士这类：只影响敌人
+        if (a.choose && cst && (help ? hostileTo(cst, t) : !hostileTo(cst, t))) return; // 「由你选择」：默认有益选友方、有害选敌方，可以再点
         if (once && done[t.id]) { actionMode.skipped.push(t.id); return; }
         actionMode.targets[t.id] = true;
     });
