@@ -31,7 +31,24 @@ function cxSpend(tok, re, name, max) {
     fr.r.cur = num(fr.r.cur, 0) - 1;
     patchItems([{ id: tok.id, res: fr.res }]);
     notice(fr.r.name + '：剩 ' + fr.r.cur + '/' + fr.r.max);
+    spendNote(tok, re, name, max, 1);
     return true;
+}
+// 刚扣掉的次数：紧接着打开的行动框把它们记在 a._refunds 上——行动框取消、选目标时取消、服务器拒绝时退回
+var spendLog = [];
+function spendNote(tok, re, name, max, n) {
+    spendLog.push({ t: Date.now(), id: tok.id, re: re, name: name, max: max, n: n || 1 });
+    if (spendLog.length > 20) spendLog.shift();
+}
+function spendTake() { // 同一次点击里扣的（打开行动框是同步的，400 毫秒足够）
+    var now = Date.now(), out = spendLog.filter(function(x) { return now - x.t < 400; });
+    spendLog = [];
+    return out;
+}
+function spendRefund(list) {
+    if (!list || !list.length) return;
+    list.forEach(function(x) { var tok = scene.items[x.id]; if (tok && canEdit(tok)) cxGain(tok, x.re, x.name, x.max, x.n); });
+    notice('行动取消，已退回：' + list.map(function(x) { return x.name + (x.n > 1 ? ' ' + x.n : ''); }).join('、'), false, 3500);
 }
 function cxBtn(act, label, title, extra) {
     return '<button class="tt-btn small" data-act="' + act + '"' + (extra || '') + ' title="' + escapeHtml(title) + '">' + label + '</button>';
@@ -48,14 +65,15 @@ function attacksPerAction(sh) {
     if (f >= 20) return 4;
     if (f >= 11) return 3;
     if (f >= 5) return 2;
-    return sheetHasEntry(sh, /额外攻击|extraattack|饥渴魔刃|thirstingblade/i) ? 2 : 1; // 饥渴魔刃：契约武器攻击两次
+    if (sheetHasEntry(sh, /额外攻击|extraattack/i)) return 2;
+    return clsOn('hcWarlock') && sheetHasEntry(sh, /饥渴魔刃|thirstingblade/i) ? 2 : 1; // 饥渴魔刃：契约武器攻击两次（邪术师开关）
 }
 
 // ===== 战士 =====
 var FIGHTER = {
     indomitable: [[9, 1], [13, 2], [17, 3]]
 };
-var RE_WIND = /回气|secondwind/i, RE_INDOM = /不屈|indomitable/i;
+var RE_WIND = /回气|secondwind/i, RE_INDOM = /不屈(?!勇武)|indomitable(?!\s*might)/i; // 野蛮人「不屈勇武」不是战士的不屈
 
 // ===== 符文骑士（塔莎的万事坩埚） =====
 var RUNES = [
@@ -214,7 +232,7 @@ function cxTargetBtns(e, t, r) {
             h += btn('giant', '巨人之力 +' + giantDie(csh), '巨人之力：每回合一次，武器或徒手命中时额外 ' + giantDie(csh) + ' 伤害（与武器同类型）');
         if (hit && weapon && alive && knownRune(csh, 'fire') && !masteryDone[e.id + ':' + t.id + ':fire'] && cxHas(c, runeRes(c, 'fire').re, '火焰符文', runeUses(csh)))
             h += btn('fire', '🔥 火焰符文', '火焰符文：武器命中后发动——目标力量豁免（DC ' + runeDC(csh) + '），失败则被火焰镣铐束缚 1 分钟，每回合开始受到 2d6 火焰伤害，每回合结束重复豁免');
-        if (t.hit === 'miss' && clsLv(csh, '战士') >= 13 && !masteryDone[e.id + ':' + t.id + ':study'])
+        if ((t.hit === 'miss' || t.hit === 'fumble') && clsLv(csh, '战士') >= 13 && !masteryDone[e.id + ':' + t.id + ':study'])
             h += btn('study', '究明攻击', '究明攻击（战士 13 级）：攻击失手后，直到你下个回合结束，你对这个生物的下一次攻击具有优势');
     }
     if (clsOn('hcFighter') && tok && r.kind === 'save' && t.saved === 'no' && (me.gm || (tok.owner && tok.owner === me.name))) {
@@ -561,6 +579,7 @@ function cxDialogSync(a, caster, sh) {
     if (hasStatus(caster, 'attuned') && !a.attunedReach) {
         a.reach = Math.max(5, a.reach || 5) + 10;
         a.attunedReach = true;
+        if ($('acRange')) $('acRange').value = a.reach; // 行动框读的是这一栏（近战时它就是触及）
         notes.push('元素同调：触及 +10 尺（' + a.reach + ' 尺），伤害类型可以改为强酸 / 寒冷 / 火焰 / 闪电 / 雷鸣');
     }
     if (lv >= 6) notes.push('真力注拳：伤害类型可以改为力场');
@@ -572,7 +591,7 @@ function spellDCOf(sh) { var c = sheetCasting(sh); return c ? parseInt(c.dc, 10)
 function onceBtnUsed(c, key) { return !!(c && c.econ && c.econ[key] && c.econ[key] === turnKey()); }
 function markOnce(c, key) { var e2 = JSON.parse(JSON.stringify(c.econ || {})); e2[key] = turnKey() || ('t' + Date.now()); patchItems([{ id: c.id, econ: e2 }]); }
 function openSheetPreset(it, sh, preset, msg) {
-    actPreset = Object.assign({ caster: it, at: Date.now() }, preset);
+    actPreset = Object.assign({ caster: it, at: Date.now(), refunds: spendTake() }, preset); // 角色卡上施放取消时退回刚扣的次数
     openSheet(sh.id, it.id);
     if (msg) notice(msg, false, 6000);
 }
@@ -760,7 +779,7 @@ function casterSelAct(act0, it, sh) {
         break;
     case 'cx-cl-turn':
         if (!cxSpend(it, RE_CD, '引导神力', cdMax(sh))) break;
-        openActionDialog(cxBase({ name: '驱散亡灵', kind: 'save', save: 'wis', dc: spellDCOf(sh), status: 'frightened', rounds: 10, cost: 'a', magic: true,
+        openActionDialog(cxBase({ name: '驱散亡灵', kind: 'save', save: 'wis', dc: spellDCOf(sh), status: 'turned', rounds: 10, cost: 'a', magic: true, choose: true, enemiesOnly: true, // 只针对你选择的（敌方）亡灵；受驱散 = 恐慌 + 失能
             damage: cl >= 5 ? Math.max(1, wis) + 'd8' : '', dtype: cl >= 5 ? '光耀' : '', half: false,
             area: { shape: 'circle', size: 30, width: 5, self: true },
             scaleNote: '驱散亡灵：只选亡灵；失败则恐慌并失能 1 分钟（受到伤害时结束，请手动移除）' + (cl >= 5 ? '；灼净亡灵：失败的还受到光耀伤害（成功不受伤）' : '') }), it, sh);
@@ -804,7 +823,9 @@ function casterSelAct(act0, it, sh) {
         openNewSummon(sh, 'blank', '荒野伙伴：魔宠是妖精，长休后消失。从图鉴导入一只魔宠（猫头鹰、猫等）后在卡上「设为随从」更方便；也可以用空白随从');
         break;
     case 'cx-dr-res1':
-        spendSlotAtLeast(it, 1);
+        if (it.econ && it.econ.wrKey && it.econ.wrKey === turnKey()) { notice('荒野复苏（换荒野变形）每回合只能用一次', true); break; }
+        if (!spendSlotAtLeast(it, 1)) break; // 没有法术位就不给
+        var wre = JSON.parse(JSON.stringify(it.econ || {})); wre.wrKey = turnKey(); patchItems([{ id: it.id, econ: wre }]);
         var fr = cxRes(it, RE_WS, '荒野变形', wsMax(sh));
         if (fr) { fr.r.cur = Math.min(num(fr.r.max, 0), num(fr.r.cur, 0) + 1); patchItems([{ id: it.id, res: fr.res }]); notice('荒野复苏：恢复一次荒野变形'); }
         break;
@@ -876,7 +897,7 @@ function casterSelAct(act0, it, sh) {
 
 function starArrow(it, sh, cost) {
     var c = sheetCasting(sh) || {};
-    openActionDialog(cxBase({ name: '星耀·射手光箭', kind: 'attack', attack: normBonus(c.atk) || '+0', damage: starDie(sh) + signed(abilMod(sh, 'wis')), dtype: '光耀', range: 60, cost: cost, magic: true,
+    openActionDialog(cxBase({ name: '星耀·射手光箭', kind: 'attack', attack: normBonus(c.atk) || '+0', damage: starDie(sh) + signed(abilMod(sh, 'wis')), dtype: '光耀', range: 60, cost: cost, magic: true, isSpell: true, // 法术攻击：不出原力蛮击 / 巨人之力
         scaleNote: '射手座：远程法术攻击，60 尺，命中 ' + starDie(sh) + ' + 感知调整值 光耀伤害' }), it, sh);
 }
 

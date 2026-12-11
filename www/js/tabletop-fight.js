@@ -125,7 +125,7 @@ function isDeadToken(t) { return !!t && (hasStatus(t, 'dead') || (!isPC(t) && t.
 function canReact(t) {
     if (hasStatus(t, 'dead') || (t.hpMax > 0 && num(t.hp, t.hpMax) <= 0)) return false;
     if (hasStatus(t, 'slowspell')) return false; // 缓慢术：不能执行反应
-    if (['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified'].some(function(id) { return hasStatus(t, id); })) return false;
+    if (['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified', 'turned', 'banished'].some(function(id) { return hasStatus(t, id); })) return false; // 受驱散 / 放逐：失能
     return !(t.econ && t.econ.r);
 }
 
@@ -246,7 +246,7 @@ function fightTargetBtns(e, t, r) {
     var h = '', m = String(t.note || '').match(/(?:需专注豁免|专注豁免改为) DC (\d+)/);
     if (m && hasStatus(tok, 'concentration') && !logEntries.some(function(x) { return x.ref === 'conc:' + e.id + ':' + t.id; }))
         h += '<button class="tt-btn small react-btn" data-concsave="' + escapeHtml(t.id) + '" data-dc="' + m[1] + '" data-log="' + escapeHtml(e.id) + '" title="由服务器掷体质豁免，失败自动结束专注">🎲 专注豁免</button>';
-    if (me.gm && r.kind === 'save' && t.saved === 'no') {
+    if (me.gm && r.kind === 'save' && t.saved === 'no' && hintOn('hintLegend')) { // 传奇抗性属于「传奇动作 / 抗性」开关
         var lr = (tok.res || []).filter(function(x) { return x.lr || x.name === '传奇抗性'; })[0];
         if (lr && num(lr.cur, 0) > 0 && !logEntries.some(function(x) { return x.ref === e.id + ':' + t.id; }))
             h += '<button class="tt-btn small react-btn" data-react="legendary" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) +
@@ -502,7 +502,7 @@ function weaponMastered(sh, at) {
     if (typeof at.mastered === 'boolean') return at.mastered;
     if (!sh) return false;
     var texts = [];
-    var push = function(e) { if (/武器精通|weaponmastery|武器大师|weaponmaster/i.test(String(e && e.name || '').replace(/\s/g, ''))) texts.push((e.name || '') + ' ' + (e.text || e.desc || '')); };
+    var push = function(e) { if (/^(?:武器精通|weaponmastery)|^(?:武器大师|weaponmaster)(?:$|[（(])/i.test(String(e && e.name || '').replace(/\s/g, ''))) texts.push((e.name || '') + ' ' + (e.text || e.desc || '')); }; // 不含「巨武器大师」「长柄武器大师」
     (sh.features || []).forEach(push);
     (sh.sections || []).forEach(function(sec) { (sec.entries || []).forEach(push); });
     if (!texts.length) return false;
@@ -589,7 +589,7 @@ function masteryBtns(e, t, r) {
         else if (m === '失衡') b = btn('topple', '失衡：体质豁免');
         else if (m === '推离') b = btn('push', '推离 10 尺');
         else if (m === '缓速' && dealt) b = btn('slow', '缓速 −10 尺');
-        else if (m === '横扫') b = btn('cleave', '横扫：再打一个');
+        else if (m === '横扫' && !onceBtnUsed(r.casterId && scene.items[r.casterId], 'clvKey')) b = btn('cleave', '横扫：再打一个'); // 每回合一次
     } else if (m === '擦掠' && (t.hit === 'miss' || t.hit === 'fumble')) b = btn('graze', '擦掠伤害');
     return b;
 }
@@ -632,7 +632,10 @@ function masteryClick(el) {
         act.presetTargets = [tgt.id];
         break;
     case 'cleave':
-        var dmg = String(t.damage && t.damage.expr || '').replace(/\s/g, '').replace(/([+\-]\d+)$/, '');
+        // 伤害不加属性调整值（为负时照加）；原攻击是重击时骰子已经翻倍，横扫这一下按普通骰数
+        var dmg = String(t.damage && t.damage.expr || '').replace(/\s/g, '').replace(/\+\d+$/, '');
+        if (t.hit === 'crit') dmg = dmg.replace(/(\d+)d(\d+)/g, function(all, n, d) { return Math.max(1, Math.ceil(+n / 2)) + 'd' + d; });
+        if (caster) markOnce(caster, 'clvKey');
         openActionDialog({ name: r.name + '（横扫）', kind: 'attack', attack: (bonus >= 0 ? '+' : '') + bonus, damage: dmg, dtype: r.damageType || '', reach: 5, cost: 'n', mastery: '',
             area: { shape: '', size: 0, width: 5 }, targets: 1, scaleNote: '横扫：攻击原目标 5 尺内、你触及内的另一个生物；伤害不加属性调整值（为负时照加），每回合一次' }, caster || null, sh || null);
         break;
@@ -762,6 +765,7 @@ function classSelAct(act0, ids) {
             notice('战术转进：本回合可以移动至多一半速度，不会引发借机攻击（已挂上「撤离」）', false, 5000);
         }
     } else if (act0 === 'cf-surge') {
+        if (it.econ && it.econ.surge) { notice('动作如潮每回合只能用一次', true); return true; }
         if (!spendFeat(it, '动作如潮', byLevel(CF.surgeUses, Math.max(2, lv('战士', 2))))) return true;
         var e = JSON.parse(JSON.stringify(it.econ || {}));
         delete e.a;
@@ -803,7 +807,7 @@ function classDialogApply(a) {
 
 // 偷袭：命中后记录里的按钮（出手的人和 GM），每回合一次（任何人的回合都算一回合）
 function sneakBtns(e, t, r) {
-    if (r.kind !== 'attack' || !(t.hit === 'hit' || t.hit === 'crit') || !r.casterId || !(me.gm || e.who === me.name) || !clsOn('hcOther')) return '';
+    if (r.kind !== 'attack' || r.spell || !(t.hit === 'hit' || t.hit === 'crit') || !r.casterId || !(me.gm || e.who === me.name) || !clsOn('hcOther')) return ''; // 偷袭只用灵巧 / 远程武器
     var c = scene.items[r.casterId], sh = c && c.sheet && sheets[c.sheet];
     if (!sh || !sheetHasEntry(sh, /偷袭|sneakattack/i) || masteryDone[e.id + ':sa']) return '';
     if (c.econ && c.econ.saKey && c.econ.saKey === turnKey()) return '';
@@ -846,20 +850,24 @@ function tokenHasSpell(t, name) {
 }
 
 // 用掉一个不低于 minLv 环的法术位（最低能用的那个）
+// 扣一个 ≥ minLv 环的法术位；返回是否真的扣了
 function spendSlotAtLeast(t, minLv) {
     var sh = t && t.sheet && sheets[t.sheet];
-    if (!sh || !canEditSheet(sh) || !(sh.slots || []).length) return;
+    if (!sh || !canEditSheet(sh) || !(sh.slots || []).length) { notice('角色卡上没有法术位', true); return false; }
     for (var lv = minLv; lv <= 9; lv++) {
         var s = slotOf(sh, lv);
-        if (s && s.cur > 0) { changeSlot(sh, s.idx, -1); notice('已消耗 1 个 ' + lv + ' 环法术位（剩 ' + (s.cur - 1) + '）'); return; }
+        if (s && s.cur > 0) { changeSlot(sh, s.idx, -1); notice('已消耗 1 个 ' + lv + ' 环法术位（剩 ' + (s.cur - 1) + '）'); return true; }
     }
-    notice('没有剩余的 ' + minLv + ' 环或更高的法术位（仍然施放了，可在角色卡上调整）', true);
+    notice('没有剩余的 ' + minLv + ' 环或更高的法术位（可在角色卡上调整）', true);
+    return false;
 }
 
 // 施法记录后面：附近能用「法术反制」的单位（自己控制的；GM 看得到所有）
 function counterBtns(e, r) {
-    if (!r.spell || !e.id || !hintOn('hintReact')) return '';
+    if (!r.spell || r.zone || !e.id || !hintOn('hintReact')) return ''; // 区域重新结算不是施法
     if (logEntries.some(function(x) { return x.ref === 'cs:' + e.id; })) return '';
+    var at = logEntries.findIndex(function(x) { return x.id === e.id; }); // 反制是施法当下的反应：之后已经有别的行动结算就不再给按钮（服务器也会拒绝）
+    if (at >= 0 && logEntries.slice(at + 1).some(function(x) { return x.kind === 'action' && !x.ref; })) return '';
     var caster = r.casterId && scene.items[r.casterId];
     var list = sortedItems().filter(function(t) {
         return t.kind === 'token' && t.id !== r.casterId && (me.gm || (t.owner && t.owner === me.name)) && isCreatureToken(t) &&
@@ -913,11 +921,19 @@ function applyActPreset() {
     var p = actPreset;
     actPreset = null;
     if (p.at && Date.now() - p.at > 180000) return; // 太久之前的预设（打开角色卡后没有施法）
+    if (p.refunds && p.refunds.length) act.a._refunds = (act.a._refunds || []).concat(p.refunds);
     if (p.caster) { act.caster = p.caster; $('acCaster').textContent = p.caster.label || '未命名棋子'; }
     if (p.targets) act.presetTargets = p.targets.slice();
     if (p.cost) { act.a.cost = p.cost; $('acCost').value = p.cost; }
     if (p.noConc) { act.a.conc = false; $('acConc').checked = false; } // 战神祝福：不需要专注
-    if (p.noSlot) { act.a.useSlot = false; if ($('acUseSlot')) $('acUseSlot').checked = false; } // 免费施放：不扣法术位
+    if (p.noSlot) { // 免费施放：不扣法术位，按法术本环（不按剩下的法术位自动升环）
+        act.a.useSlot = false; if ($('acUseSlot')) $('acUseSlot').checked = false;
+        if (act.a.spellLevel > 0 && act.a.slotLevel !== act.a.spellLevel) {
+            applySlotLevel(act.a, act.a.spellLevel);
+            if ($('acSlot')) $('acSlot').value = act.a.spellLevel;
+            $('acDamage').value = act.a.damage || ''; $('acTargets').value = act.a.targets || 1;
+        }
+    }
 }
 
 // ===================== 9. 专长（2024 玩家手册） =====================
@@ -928,7 +944,7 @@ function applyActPreset() {
 var FEAT = {
     gwm: /巨武器大师|greatweaponmaster/i,
     pam: /长柄武器大师|polearmmaster/i,
-    sentinel: /哨兵|sentinel/i,
+    sentinel: /^哨兵(?:$|[（(]|sentinel)|^sentinel$/i, // 不含种族的「哨兵之憩」
     sharp: /神射手|sharpshooter/i,
     xbow: /强弩专家|弩炮专家|crossbowexpert/i,
     grappler: /擒抱者|擒抱手|grappler/i,
@@ -940,14 +956,14 @@ var FEAT = {
     brawler: /酒馆斗殴者|酒馆斗士|tavernbrawler/i,
     unarmedFS: /徒手战斗|unarmedfighting/i
 };
-var POLEARM = /长棍|矛|戟|长柄刀|骑枪|quarterstaff|spear|halberd|glaive|pike|lance/i;
-var HEAVY_WEAPON = /巨斧|巨剑|巨锤|重弩|长弓|戟|长柄刀|长矛|骑枪|greataxe|greatsword|maul|heavycrossbow|longbow|halberd|glaive|pike|lance/i;
+var POLEARM = /长棍|矛|(?<!三叉)戟|长柄刀|骑枪|quarterstaff|spear|halberd|glaive|pike|lance/i; // 三叉戟不是长柄武器
+var HEAVY_WEAPON = /巨斧|巨剑|巨锤|重弩|长弓|(?<!三叉)戟|长柄刀|长矛|骑枪|greataxe|greatsword|maul|heavycrossbow|longbow|halberd|glaive|pike|lance/i;
 
 function tokenFeat(t, key) {
     var sh = t && t.sheet && sheets[t.sheet];
-    return !!sh && hintOn('hintFeat') && sheetHasEntry(sh, FEAT[key]);
+    return sheetFeat(sh, key);
 }
-function sheetFeat(sh, key) { return !!sh && hintOn('hintFeat') && sheetHasEntry(sh, FEAT[key]); }
+function sheetFeat(sh, key) { return !!sh && hintOn('hintFeat') && sheetHasEntry(sh, FEAT[key]) && !(key === 'lucky' && halflingLucky(sh)); }
 // 反应 / 互助按钮给谁看：玩家的棋子只给它的玩家（玩家不在线时 GM 代看），GM 的棋子给 GM——免得 GM 屏幕上挂满所有人的反应
 function mineTok(t) { return !!t && (t.owner ? t.owner === me.name || (me.gm && !users.some(function(u) { return u.name === t.owner; })) : me.gm); }
 function polearmHeld(t) {

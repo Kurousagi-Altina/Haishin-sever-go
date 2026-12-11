@@ -59,6 +59,7 @@ function featHas(sh, key) {
     (sh.features || []).forEach(function(x) { names.push(x.name); });
     (sh.sections || []).forEach(function(sec) { (sec.entries || []).forEach(function(x) { names.push(x.name); }); });
     names = names.concat(featAddList(sh));
+    if (key === 'lucky' && typeof halflingLucky === 'function' && halflingLucky(sh)) return false; // 半身人的种族特性「幸运」
     return names.some(function(n) { var k = featNameKey(n); return f.names.indexOf(k) >= 0 || f.names.indexOf(k.replace(/[（(].*$/, '')) >= 0; });
 }
 // 生效：有这个专长，且房间的「专长」开关开着
@@ -158,10 +159,17 @@ function fmModsFor(sh) {
     return out;
 }
 var fmSyncT = {};
+// 按键名排序后再比：服务器（Go map）发回来的对象键是按字母排的，直接 JSON.stringify 比永远不相等，会无限重发
+function fmCanon(v) {
+    if (Array.isArray(v)) return '[' + v.map(fmCanon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(function(k) { return JSON.stringify(k) + ':' + fmCanon(v[k]); }).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+}
 function fmSyncMods(sh) {
     if (!sh || !canEditSheet(sh) || sh.kind === 'item') return;
+    if (!hintOn('hintFeat')) return; // 专长开关关着：不要把 featMods 清空（服务器那边本来就不读）
     var want = fmModsFor(sh), have = sh.featMods || [];
-    if (JSON.stringify(want) === JSON.stringify(have)) return;
+    if (fmCanon(want) === fmCanon(have)) return;
     clearTimeout(fmSyncT[sh.id]);
     fmSyncT[sh.id] = setTimeout(function() {
         sh.featMods = want;
@@ -248,7 +256,7 @@ function initFeats() {
     ['sentinel', '哨兵', 'Sentinel', '通用', '撤离也能借机；打别人时借机；借机命中后速度 0', '借机提示、「哨兵：借机」、「阻拦」按钮'],
     ['gwm', '巨武器大师', 'Great Weapon Master', '通用', '重型武器命中加熟练加值；重击或击倒后附赠攻击', '行动框勾选加伤；记录里「顺势斩」'],
     ['gwf', '巨武器战斗', 'Great Weapon Fighting', '战斗风格', '双手 / 多用近战武器的伤害骰 1、2 按 3 算', '行动框勾选，伤害骰自动保底 3'],
-    ['mageslayer', '巫师杀手', 'Mage Slayer', '通用', '被你伤害的专注者专注豁免劣势；每长休一次把失败的心智豁免改为成功', '专注豁免劣势自动；审慎护心请手动'],
+    ['mageslayer', '巫师杀手', 'Mage Slayer', '通用', '被你伤害的专注者专注豁免劣势；每短休或长休一次把失败的智力 / 感知 / 魅力豁免改为成功', '专注豁免劣势自动；审慎护心请手动'],
     ['lucky', '幸运', 'Lucky', '起源', '幸运点 = 熟练加值：D20 检定优势或让攻击你的人劣势', '属性面板「🍀 幸运」：下一次攻击 / 服务器豁免自动优势'],
     ['xbow', '强弩专家', 'Crossbow Expert', '通用', '无视装填；近身射击不劣势；双持射击', '确认目标时自动去掉近身劣势'],
     ['unarmedfs', '徒手战斗', 'Unarmed Fighting', '战斗风格', '徒手打击 1d6（空手 1d8）+ 力量；擒抱的目标每回合 1d4', '属性面板徒手打击按这个算'],

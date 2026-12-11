@@ -220,6 +220,14 @@ function drawRulerCells(a, b, color) {
 // ===== 移动 =====
 function tokenSpeed(it) {
     if (hasStatus(it, 'halted')) return 0; // 哨兵「阻拦」
+    if (['grappled', 'restrained', 'paralyzed', 'petrified', 'unconscious'].some(function(id) { return hasStatus(it, id); })) return 0; // 2024：这些状态速度为 0
+    var base = tokenSpeedBase(it);
+    if (hasStatus(it, 'hasted')) base *= 2; // 加速术：速度翻倍
+    var ex = statusLevel(it, 'exhaustion');
+    if (ex) base = Math.max(0, base - 5 * ex); // 力竭：每级 −5 尺
+    return base;
+}
+function tokenSpeedBase(it) {
     var slow = hasStatus(it, 'slowed') ? 10 : 0; // 武器精通「缓速」
     if (statusList(it).some(function(s) { return s.id === 'shifted' && s.swift; })) slow -= 10; // 化兽者·迅捷：化兽时速度 +10
     var dash = (hasStatus(it, 'dashed') ? 2 : 1) * (hasStatus(it, 'slowspell') ? 0.5 : 1); // 疾走：本回合速度翻倍；缓慢术：速度减半
@@ -467,6 +475,7 @@ function attackContext(o) {
         return ctxInfo;
     }
     var ci = coverInfo(att, tgt);
+    if (!hintOn('autoCover') && ci.level > 0) ci.level = 0; // 房间关了「自动掩护」：只显示距离，不加掩护
     ctxInfo.cover = ci.level > 0 ? ci.level : 0;
     ctxInfo.blocked = ci.level < 0;
     ctxInfo.lines.push('🎯 <b>' + name + '</b> · 距 ' + escapeHtml(att.label || '攻击者') + ' ' + escapeHtml(fmtDist(ci.dist)));
@@ -480,7 +489,7 @@ function attackContext(o) {
     if (ctxInfo.dis) dis.push('远射程');
     if (o.range && o.range.normal && !(o.range.reach && ci.dist <= o.range.reach) && hostileAdjacent(att)) dis.push('5 尺内有敌人（远程攻击）');
     // 状态：目盲、隐形、倒地、束缚、麻痹…（优势与劣势同时存在时相互抵消）
-    var sm = statusAttackMods(att, tgt, ci.dist);
+    var sm = hintOn('autoCond') ? statusAttackMods(att, tgt, ci.dist) : { adv: [], dis: [], autoCrit: false, adj: 0, extra: '' }; // 房间关了「状态自动判定」
     adv = adv.concat(sm.adv);
     dis = dis.concat(sm.dis);
     ctxInfo.adv = adv.length > 0;
@@ -494,7 +503,7 @@ function attackContext(o) {
     ctxInfo.adj = sm.adj;
     if (sm.adj) ctxInfo.lines.push('<span class="warn">力竭：调整值 ' + sm.adj + '</span>');
     ctxInfo.extra = sm.extra;
-    if (sm.extra) ctxInfo.lines.push('<span class="ok">' + (sm.extra === '+1d4' ? '祝福 +1d4' : '灾祸 −1d4') + '</span>');
+    if (sm.extra) ctxInfo.lines.push('<span class="ok">' + (sm.extra === '+1d4' ? '祝福 +1d4' : sm.extra === '-1d4' ? '灾祸 −1d4' : '祝福 +1d4、灾祸 −1d4') + '</span>');
     return ctxInfo;
 }
 

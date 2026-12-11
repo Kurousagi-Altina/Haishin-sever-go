@@ -18,7 +18,7 @@ var STATUS_DEFS = [
     { id: 'incapacitated', name: '失能', icon: '💤', color: '#9e9e9e', desc: '不能执行动作、附赠动作和反应；专注中断；先攻检定劣势。' },
     { id: 'invisible', name: '隐形', icon: '👻', color: '#cfd8dc', desc: '不会被看见。先攻优势；自己的攻击检定优势；针对它的攻击检定劣势（对方能看见它时除外）。' },
     { id: 'paralyzed', name: '麻痹', icon: '⚡', color: '#fdd835', desc: '失能，速度为 0；力量、敏捷豁免自动失败；针对它的攻击检定优势；5 尺内命中即为重击。' },
-    { id: 'petrified', name: '石化', icon: '🗿', color: '#bdbdbd', desc: '变成石头：失能、速度为 0；针对它的攻击检定优势；力量、敏捷豁免自动失败；对所有伤害有抗性，免疫毒素。' },
+    { id: 'petrified', name: '石化', icon: '🗿', color: '#bdbdbd', desc: '变成石头：失能、速度为 0；针对它的攻击检定优势；力量、敏捷豁免自动失败；对所有伤害有抗性，免疫中毒状态。' },
     { id: 'poisoned', name: '中毒', icon: '🤢', color: '#7cb342', desc: '攻击检定和属性检定劣势。' },
     { id: 'prone', name: '倒地', icon: '🛌', color: '#6d4c41', desc: '只能爬行或花一半移动站起；自己的攻击检定劣势；5 尺内对它的攻击检定优势，更远的攻击检定劣势。' },
     { id: 'restrained', name: '束缚', icon: '🔗', color: '#8b4513', desc: '速度为 0；自己的攻击检定劣势，针对它的攻击检定优势；敏捷豁免劣势。' },
@@ -58,6 +58,7 @@ var STATUS_DEFS = [
     { id: 'hexcurse', name: '咒剑诅咒', icon: '☠', color: '#6a1b9a', desc: '被咒剑诅咒：施加者对它的伤害 + 熟练加值，攻击掷出 19–20 就是重击；它死亡时施加者回复生命。' },
     { id: 'innate', name: '先天术法', icon: '✨', color: '#ba68c8', desc: '术士的先天术法：术士法术豁免 DC +1，术士法术的攻击检定具有优势（1 分钟）。' },
     { id: 'holyaura', name: '圣洁灵光', icon: '🌟', color: '#fff59d', adv: ['str', 'dex', 'con', 'int', 'wis', 'cha'], desc: '圣洁灵光：所有豁免具有优势（服务器掷豁免时自动生效），针对它的攻击检定劣势（自动）；邪魔或亡灵近战命中它时须体质豁免，失败目盲（手动）。' },
+    { id: 'hope', name: '希望信标', icon: '🕯', color: '#fff9c4', adv: ['wis'], desc: '希望信标：感知豁免和死亡豁免具有优势；受到治疗时恢复骰子的最大值（施放者专注）。' },
     { id: 'watchwill', name: '守望者的意志', icon: '🛡', color: '#26a69a', adv: ['int', 'wis', 'cha'], desc: '智力、感知、魅力豁免具有优势（1 分钟；服务器掷豁免时自动生效）。' },
     { id: 'turned', name: '受驱散', icon: '🏳', color: '#8d6e63', desc: '必须用移动尽量远离驱散者，不能靠近它 30 尺内，不能执行反应；动作只能疾走或挣脱。受到伤害时结束。' },
     { id: 'heroic', name: '英雄激励', icon: '⭐', color: '#ffca28', desc: '持有英雄激励：可以重掷一次任意 d20（用掉后去掉这个标记）。' },
@@ -93,11 +94,16 @@ function addStatus(it, id, rounds, custom) {
         var st = def ? { id: def.id, name: def.name, color: def.color, icon: def.icon } :
             { id: 'c' + genId().slice(-6), name: String(custom || '').slice(0, 12), color: '#9e9e9e' };
         if (def && def.lv) st.lv = 1;
+        if (def && def.adv) st.adv = def.adv.slice(); // 圣洁灵光 / 守望者的意志：服务器读状态的 adv 给豁免优势
         if (rounds > 0) st.rounds = rounds;
         list.push(st);
+        if (INCAP_STATUS[st.id]) list = list.filter(function(s) { return s.id !== 'concentration'; }); // 失能即中断专注
     }
     patchItems([{ id: it.id, status: list.slice(0, 12) }]);
 }
+
+// 带「失能」的状态（2024）：加上时专注中断——和服务器 ttIncapIDs 一致
+var INCAP_STATUS = { incapacitated: 1, paralyzed: 1, petrified: 1, stunned: 1, unconscious: 1 };
 
 function removeStatus(it, idx) {
     var list = statusList(it).slice();
@@ -222,12 +228,14 @@ function statusAttackMods(att, tgt, dist) {
     if (hasStatus(tgt, 'gbolt')) r.adv.push(tName + '被光导箭照亮'); // 下一次对它的攻击优势（服务器结算时去掉）
     if (hasStatus(tgt, 'prone')) {
         if (dist <= 5) r.adv.push(tName + '倒地（5 尺内）'); else r.dis.push(tName + '倒地（远处）');
-    }
+    } else if (hasStatus(tgt, 'unconscious') && dist > 5) r.dis.push(tName + '昏迷倒地（远处）'); // 2024：昏迷包含倒地
+    var gr = statusList(att).filter(function(s) { return s.id === 'grappled'; })[0]; // 受擒：攻击擒抱者以外的目标劣势
+    if (gr && gr.by && gr.by !== tgt.id) r.dis.push(aName + '受擒（目标不是擒抱者）');
     if (dist <= 5 && (hasStatus(tgt, 'paralyzed') || hasStatus(tgt, 'unconscious'))) r.autoCrit = true;
     var ex = statusLevel(att, 'exhaustion');
     if (ex) r.adj = -2 * ex;
     if (hasStatus(att, 'blessed')) r.extra = '+1d4';
-    else if (hasStatus(att, 'baned')) r.extra = '-1d4';
+    if (hasStatus(att, 'baned')) r.extra += '-1d4'; // 祝福、灾祸同时存在时各算各的
     return r;
 }
 

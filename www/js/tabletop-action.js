@@ -16,19 +16,31 @@ var MARK_SPELLS = { '脆弱诅咒': { st: 'hexed', dice: '1d6', type: '黯蚀' }
 // 放下范围后按阵营默认选上（有益的选友方，有害的选敌方），再点范围内的生物增减；范围外的点不进来。
 // 没列在这里的：带范围又写了「至多N名」的按 pick，正文写「你选择的生物」的按 choose（finishAction → spellAreaRules）
 var AREA_PICK = { '缓慢术': 'pick', '群体疗伤术': 'pick', '英雄宴': 'pick', '睡眠术': 'choose', '光耀祷词': 'choose', '湮灭波': 'choose',
-    '悠兰德王者威仪': 'choose', '咒唤圣光': 'choose', '圣洁灵光': 'choose' };
+    '悠兰德王者威仪': 'choose', '咒唤圣光': 'choose', '圣洁灵光': 'choose', '生命灵光': 'choose', '咒唤林地卫士': 'choose' };
 // 范围只在施放那一刻圈目标、效果跟着生物走的持续法术：不在地图上留区域（否则移动区域会提示重新结算）
-var NO_ZONE = { '缓慢术': 1, '催眠图纹': 1, '恐惧术': 1, '妖火': 1, '安定心神': 1, '困惑术': 1, '睡眠术': 1, '怪影杀手': 1 };
+var NO_ZONE = { '缓慢术': 1, '催眠图纹': 1, '恐惧术': 1, '妖火': 1, '安定心神': 1, '困惑术': 1, '睡眠术': 1, '怪影杀手': 1, '龙息术': 1 };
 // 规则库数据跟法术本身对不上的地方
 var SPELL_FIX = {
     '解离术': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.targets = 1; }, // 一道射线打一个目标；10尺立方只用于大型物件
     '连锁闪电': function(a) { a.targets = Math.max(a.targets || 1, 4); }, // 第一个目标 + 跳到另外三个
-    '希望信标': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.targets = Math.max(a.targets || 1, 20); }, // 任意数量的友方获得优势，不是让他们豁免
+    '希望信标': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.status = 'hope'; a.targets = Math.max(a.targets || 1, 20); }, // 任意数量的友方：感知 / 死亡豁免优势、治疗取最大
     '睡眠术': function(a) { if (a.kind === 'save') a.status = 'incapacitated'; }, // 2024：失败先失能，下回合结束再失败才昏迷（第二次豁免手动）
-    '圣洁灵光': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.damage = ''; a.parts = []; a.status = 'holyaura'; } // 给友方的增益，目盲只针对攻击他们的邪魔 / 亡灵
+    '圣洁灵光': function(a) { a.kind = 'effect'; a.save = ''; a.half = false; a.damage = ''; a.parts = []; a.status = 'holyaura'; }, // 给友方的增益，目盲只针对攻击他们的邪魔 / 亡灵
+    // 以下 12/11 批量核对（scripts/tt-audit/spells.js）发现
+    '活力灵光': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.range = 30; a.targets = 1; // 光环里每次只治一名（施放时和之后每回合附赠动作）
+        a.scaleNote = '活力灵光：施放时和之后每回合用附赠动作，让 30 尺内一名生物恢复 2d6（之后的治疗再施放这一条，取消勾选「消耗法术位」、消耗改附赠动作）'; },
+    '生命灵光': function(a) { a.kind = 'effect'; a.heal = ''; a.damage = ''; // 盟友黯蚀抗性、0 HP 的盟友回合开始回 1 点——不是给范围里所有人治疗
+        a.scaleNote = '生命灵光：30 尺内的盟友黯蚀抗性、生命值上限不会被降低；0 HP 的盟友在其回合开始时恢复 1 点（手动）'; },
+    '律令巩固': function(a) { if (a.kind === 'temp') a.temp = '20'; // 共 120 点临时生命分给至多六名：默认平均每人 20
+        a.scaleNote = '律令巩固：共 120 点临时生命分给至多六名生物，默认每人 20（不平均分配请改「临时生命」）'; },
+    '魅影之力': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.targets = 1; }, // 一个目标看到的幻象，10尺立方只是幻象大小
+    '哈达之欲': function(a) { a.kind = 'auto'; a.save = ''; a.half = false; a.status = 'blinded'; // 区域里目盲；回合开始 2d6 寒冷（不豁免）
+        a.scaleNote = '哈达之欲：施放时不造成伤害——放下范围后点「只放区域」；之后在区域里开始回合受 2d6 寒冷并目盲（回合提示里结算）；在区域里结束回合要敏捷豁免，失败受 2d6 强酸（手动）'; },
+    '冰刃': function(a) { a.noUpcast = true; // 升环加的是爆炸的寒冷伤害，不是穿刺
+        a.scaleNote = '冰刃：命中与否都会爆炸——目标和它 5 尺内的生物敏捷豁免，失败受 2d6 寒冷（每升一环 +1d6），请另外结算'; }
 };
 // 有益的状态（范围法术默认选友方）
-var GOOD_STATUS = { blessed: 1, hasted: 1, invisible: 1, guidance: 1, holyaura: 1, heroic: 1, watchwill: 1, advantage: 1, resist: 1, bardic: 1 };
+var GOOD_STATUS = { hope: 1, blessed: 1, hasted: 1, invisible: 1, guidance: 1, holyaura: 1, heroic: 1, watchwill: 1, advantage: 1, resist: 1, bardic: 1 };
 function areaHelps(a) { return a.kind === 'heal' || a.kind === 'temp' || (a.kind === 'effect' && (!a.status || !!GOOD_STATUS[a.status])); }
 function spellAreaRules(a) {
     var nm = String(a.name || '').trim(), mode = AREA_PICK[nm];
@@ -58,7 +70,7 @@ function zoneWhenOf(t) {
     t = String(t || '');
     var w = '';
     if (/(?:在|于)(?:其中|该区域内?|区域内|范围内|光环内|其内)?\s*开始(?:其|它的|他的|该生物的)?回合|(?:进入|或)[^。；;]{0,6}回合开始|回合开始时(?:位于|处于|仍在|身处)/.test(t)) w += 's';
-    if (/(?:在|于)(?:其中|该区域内?|区域内|范围内|光环内|其内)\s*结束(?:其|它的|他的|该生物的)?回合|结束(?:其|它的)?回合时(?:位于|处于|仍在|身处)/.test(t)) w += 'e';
+    if (/(?:在|于)(?:其中|该区域内?|区域内|范围内|光环内|其内)\s*结束(?:其|它的|他的|该生物的)?回合|结束(?:其|它的)?回合时(?:位于|处于|仍在|身处)|回合结束时(?:位于|处于|仍在|身处)|(?:进入|或)[^。；;]{0,6}回合结束/.test(t)) w += 'e';
     return w;
 }
 
@@ -420,7 +432,7 @@ function applySpellScaling(a, sp, text, meta, sh) {
         sc.cantrip.forEach(function(t) { if (lv >= t[0]) pick = t[1]; });
         if (pick) { a.damage = a.damage.replace(/^\d+d\d+/, pick); a.scaleNote = '戏法强化：' + lv + ' 级 → ' + pick; }
     }
-    if (a.spellLevel > 0 && sc.upcast) {
+    if (a.spellLevel > 0 && sc.upcast && !a.noUpcast) {
         a.upcast = sc.upcast;
         if (!a.upcast.from) a.upcast.from = a.spellLevel;
     }
@@ -648,7 +660,7 @@ function spellActionFromRule(r, sh, sp) {
         if (pick) { a.damage = a.damage.replace(/^\d*d\d+/, pick); a.scaleNote = '戏法强化：' + lv + ' 级 → ' + pick; }
     }
     var up = r.upcast;
-    if (a.spellLevel > 0 && up && (up.perLevelDice || up.perLevelTargets > 0 || up.perLevelFlat > 0)) {
+    if (a.spellLevel > 0 && up && !a.noUpcast && (up.perLevelDice || up.perLevelTargets > 0 || up.perLevelFlat > 0)) {
         a.upcast = { from: parseInt(up.from, 10) || a.spellLevel, dice: up.perLevelDice || '', extra: up.perLevelTargets > 0, flat: up.perLevelFlat || 0, step: parseInt(up.step, 10) || 1 };
     }
     a.slotLevel = a.spellLevel;
@@ -668,8 +680,8 @@ function sheetHasEntry(sh, re) {
     (sh && sh.featsAdd || []).forEach(function(n) { names.push(n); }); // 角色卡「专长」里手动添加的（tabletop-feats.js）
     var off = (sh && sh.featsOff || []).map(function(n) { return String(n).replace(/[\s·・。]/g, '').toLowerCase(); }); // 手动停用的
     return names.some(function(n) {
-        var s = String(n).replace(/\s/g, '');
-        if (off.length && off.indexOf(s.replace(/[·・。]/g, '').toLowerCase()) >= 0) return false;
+        var s = String(n).replace(/\s/g, ''), k = s.replace(/[·・。]/g, '').toLowerCase();
+        if (off.length && (off.indexOf(k) >= 0 || off.indexOf(k.replace(/[（(].*$/, '')) >= 0)) return false; // 「巨武器大师（Great Weapon Master）」停用「巨武器大师」也算
         return re.test(s);
     });
 }
@@ -689,6 +701,7 @@ function openActionDialog(a, caster, sh) {
         if (!/下一次对它的攻击/.test(a.scaleNote || '')) a.scaleNote = [a.scaleNote || '', '光导箭：命中后目标挂「光导」，下一次对它的攻击检定自动优势（到你下回合结束）'].filter(Boolean).join('；');
     }
     act = { a: a, caster: caster || null, sheet: sh || null };
+    a._refunds = (a._refunds || []).concat(spendTake()); // 打开前刚扣的次数（取消时退回）
     var f = function(id) { return $(id); };
     f('acName').value = a.name || '';
     f('acKind').innerHTML = ACT_KINDS.map(function(k) { return '<option value="' + k[0] + '">' + k[1] + '</option>'; }).join('');
@@ -762,7 +775,7 @@ function openActionDialog(a, caster, sh) {
 var KEEP_FIELDS = ['kind', 'attack', 'damage', 'dtype', 'parts', 'magic', 'save', 'dc', 'half', 'rangeField', 'rangeLong', 'area', 'targets',
     'status', 'rounds', 'until', 'conc', 'mastery', 'mastered', 'cost', 'repeatSave', 'dot', 'zone', 'oncePerTurn'];
 var KEEP_OPEN_FLAGS = ['potentAdded', 'agonAdded']; // 打开行动框时就加进伤害的（强力施法、苦痛魔爆）：存下来，套用时不再重复加
-var KEEP_APPLY_FLAGS = ['rageAdded', 'gwmAdded', 'gwfAdded', 'firearmAdded', 'twinAdded', 'distAdded', 'adeptAdded']; // 选目标时才加进去的临时加值
+var KEEP_APPLY_FLAGS = ['rageAdded', 'gwmAdded', 'gwfAdded', 'firearmAdded', 'twinAdded', 'distAdded', 'adeptAdded', 'innateDC']; // 先天术法的 DC +1 也不能存进卡 // 选目标时才加进去的临时加值
 
 function keepSheet(a) { var sh = a && a.src && sheets[a.src.sheet]; return sh && a.srcKey ? sh : null; }
 function keepGet(a) { var sh = keepSheet(a); return sh && sh.actSaves && sh.actSaves[a.srcKey] || null; }
@@ -771,7 +784,11 @@ function keepRestore(a, sh) {
     var real = sh && sheets[sh.id], k = real && real.actSaves && real.actSaves[a.srcKey];
     if (!k) return;
     var melee = a.reach > 0 && !(a.range > 0) && !(a.rangeLong > 0) && !k.rangeLong;
+    var freshDmg = a.damage || '';
     KEEP_FIELDS.forEach(function(f) { if (k[f] !== undefined && f !== 'rangeField' && f !== 'rangeLong') a[f] = JSON.parse(JSON.stringify(k[f])); });
+    // 戏法强化 / 斩击法术的重击翻倍是按当下算的：保存的骰数不能把它们冻住——同面数的第一组骰子换回当下的骰数
+    var fm = freshDmg.match(/^(\d+)d(\d+)/), km = String(a.damage || '').match(/^(\d+)d(\d+)/);
+    if (fm && km && fm[2] === km[2] && fm[1] !== km[1] && ((a.isSpell && a.spellLevel === 0) || a.critDoubled)) a.damage = a.damage.replace(/^\d+d/, fm[1] + 'd');
     if (melee) a.reach = k.rangeField || a.reach;
     else { a.range = k.rangeField || 0; a.rangeLong = k.rangeLong || 0; }
     a.baseDamage = a.damage; a.baseTargets = a.targets; // 法术：升环在保存的数值上加
@@ -828,7 +845,7 @@ function actRecalc() {
     var a = act && act.a, sh = keepSheet(a);
     if (!sh || !a.src) return;
     var caster = act.caster;
-    closeActionDialog();
+    closeActionDialog(true);
     castFromSheet(sh, a.src.ds, { fresh: true, recalc: true, caster: caster });
 }
 function keepAfterRecalc(a, sh) {
@@ -920,12 +937,17 @@ function syncActionDialog() {
     $('acTargetsWrap').style.display = shape ? 'none' : '';
 }
 
-function closeActionDialog() { $('actDialog').style.display = 'none'; }
+// go = 继续（选目标 / 只掷骰 / 重算）；否则是取消：退回打开前扣的次数
+function closeActionDialog(go) {
+    $('actDialog').style.display = 'none';
+    if (!go && act && act.a && act.a._refunds) { spendRefund(act.a._refunds); act.a._refunds = null; }
+}
 
 // 不选目标：只掷骰（原来的掷骰确认框）
 function actionRollOnly() {
     var a = readActionDialog(), who = act.sheet ? act.sheet.name : (act.caster && act.caster.label) || '';
-    closeActionDialog();
+    a._refunds = null; // 只掷骰也算用掉了
+    closeActionDialog(true);
     consumeSlot(a, act.sheet && act.sheet.id);
     econAfterAction(a, act.caster);
     if (a.kind === 'attack') openRollDialog({ who: who, label: a.name + ' 命中', bonus: a.attack, attack: true, range: { normal: a.range, long: a.rangeLong, reach: a.reach } });
@@ -939,7 +961,7 @@ function startActionTargeting() {
     if (a.kind === 'auto' && !a.damage && !a.status) { notice('填写伤害骰或要附加的状态', true); return; } // 豁免可以只掷（推撞推开、单纯检定）
     if (a.kind === 'save' && !a.dc) { notice('填写豁免 DC', true); return; }
     if ((a.kind === 'heal' || a.kind === 'temp') && !a.damage) { notice('填写治疗 / 临时生命的骰子', true); return; }
-    closeActionDialog();
+    closeActionDialog(true);
     actionMode = { act: a, caster: act.caster, targets: {}, aim: null, locked: false, sheetId: act.sheet ? act.sheet.id : '' };
     if (a.area.shape && a.area.self && act.caster) actionMode.aim = tokenCenter(act.caster);
     (act.presetTargets || []).forEach(function(id) { if (scene.items[id]) actionMode.targets[id] = true; }); // 触发区域：预先选好走进去的棋子
@@ -951,6 +973,7 @@ function startActionTargeting() {
 }
 
 function cancelActionTargeting() {
+    if (actionMode && actionMode.act && actionMode.act._refunds) { spendRefund(actionMode.act._refunds); actionMode.act._refunds = null; } // 取消选目标：退回次数
     actionMode = null;
     renderActionBar();
     requestRender();
@@ -1257,11 +1280,13 @@ function placeZoneOnly() {
     if (!shp) { notice('先把范围放到地图上', true); return; }
     if (a.conc && m.caster) endOldConcZones(m.caster.id);
     createZone(a, shp, m.caster);
-    consumeSlot(a, m.sheetId);
     var caster = m.caster && scene.items[m.caster.id];
-    if (a.conc && caster && canEdit(caster)) {
-        op({ op: 'action', hidden: !!a.hidden, act: { name: a.name, kind: 'effect', caster: caster.id, concentration: true, targets: [] } });
+    if (a.conc && caster && canEdit(caster)) { // 记专注（也让这次施法能被法术反制、被反制时退位）
+        op({ op: 'action', hidden: !!a.hidden, act: { name: a.name, kind: 'effect', caster: caster.id, concentration: true, targets: [],
+            spell: !!a.isSpell, magic: !!(a.magic || a.isSpell), school: a.school || '', slotLevel: slotWillSpend(a, m.sheetId) ? a.slotLevel : 0 } });
     }
+    consumeSlot(a, m.sheetId);
+    a._refunds = null; // 已经施放
     cancelActionTargeting();
     notice('「' + a.name + '」已放到地图上；需要时选中区域边框点「⚡ 对区域内结算」');
 }
@@ -1469,24 +1494,44 @@ function confirmActionTargeting() {
     var body = { op: 'action', hidden: !!a.hidden, act: {
         name: a.name, kind: a.kind, attack: a.attack || '', damage: a.damage || '', damageType: a.dtype || '',
         save: a.kind === 'save' ? a.save || '' : '', dc: a.kind === 'save' ? a.dc || 0 : 0, half: !!a.half,
-        caster: m.caster && canEdit(m.caster) ? m.caster.id : '', concentration: !!a.conc, targets: targets, spell: !!a.isSpell,
-        magic: !!(a.magic || a.isSpell), school: a.school || '', parts: a.parts || [], mastery: a.kind === 'attack' ? a.mastery || '' : '', slotLevel: a.useSlot && a.slotLevel > 0 ? a.slotLevel : 0, melee: melee, onceDice: a.onceDice || '',
+        caster: m.caster && canEdit(m.caster) ? m.caster.id : '', concentration: !!a.conc && !m.zoneId, targets: targets, spell: !!a.isSpell,
+        zone: !!m.zoneId, concBy: zoneConcBy(m.zoneId), // 区域重新结算：不能被反制；施加的状态算在施放者的专注上
+        magic: !!(a.magic || a.isSpell), school: a.school || '', parts: a.parts || [], mastery: a.kind === 'attack' ? a.mastery || '' : '',
+        slotLevel: !m.zoneId && slotWillSpend(a, m.sheetId) ? a.slotLevel : 0, melee: melee, onceDice: a.onceDice || '', // 真的会扣位才记（被反制时退还）
         savage: !!a.savage, empower: a.empower || 0, pierce: a.pierce || '',
         keepDmg: a.kind === 'save' && !!a.keepDmg, condHp: a.kind === 'save' ? a.condHp || 0 : 0, missHalf: a.kind === 'attack' && !!a.missHalf, // 斩击法术 / 放逐斩 / 闪电箭矢（tabletop-wspell.js）
         status: def ? statusWithTurnEffects(Object.assign({ id: def.id, name: def.name, color: def.color, icon: def.icon, rounds: a.rounds || 0 }, def.adv ? { adv: def.adv } : {},
             (def.id === 'hexcurse' || def.id === 'hexed' || def.id === 'huntmark') && m.caster ? { by: m.caster.id } : {}), a) : null // 诅咒 / 印记记下施加者（只有他的攻击加伤）
     } };
     if (isPathShape(a.area) && !m.locked && m.pts && m.pts.length > 1) finishPathShape();
-    if (a.conc && !m.zoneId && m.caster) endOldConcZones(m.caster.id);
-    if (a.zone && a.area && a.area.shape && !m.zoneId) createZone(a, actionShape(), m.caster, targets.map(function(o) { return o.id; }));
-    if (m.zoneId) recordZoneHits(m.zoneId, targets.map(function(o) { return o.id; }));
-    if (!m.zoneId) consumeSlot(a, m.sheetId);
-    var caster = m.caster;
+    var caster = m.caster, zoneId = m.zoneId, sheetId = m.sheetId, ids = targets.map(function(o) { return o.id; });
+    var shape = a.zone && a.area && a.area.shape && !zoneId ? actionShape() : null;
+    var refunds = a._refunds; a._refunds = null;
     cancelActionTargeting();
-    op(body);
-    if (!m.zoneId) { econAfterAction(a, caster); rechargeAfterAction(a, caster); } // 动作经济：记上这次的消耗；充能能力扣掉充能
-    if (!m.zoneId) x2AfterAction(a, caster); // 扣超魔的术法点、记凶蛮打手（tabletop-class2.js）
-    masteryAfterAttack(a, caster, targets.map(function(o) { return o.id; })); // 用掉「侵扰」「削弱」
+    // 服务器接受了才扣法术位 / 资源、换专注区域、记动作经济（时停、骰式写错被拒时什么都不变，打开前扣的次数退回）
+    op(body).then(function(ok) {
+        if (!ok) { spendRefund(refunds); return; }
+        if (a.conc && !zoneId && caster) endOldConcZones(caster.id);
+        if (shape) createZone(a, shape, caster, ids);
+        if (zoneId) recordZoneHits(zoneId, ids);
+        if (!zoneId) consumeSlot(a, sheetId);
+        if (!zoneId) { econAfterAction(a, caster); rechargeAfterAction(a, caster); } // 动作经济：记上这次的消耗；充能能力扣掉充能
+        if (!zoneId) x2AfterAction(a, caster); // 扣超魔的术法点、记凶蛮打手（tabletop-class2.js）
+        masteryAfterAttack(a, caster, ids); // 用掉「侵扰」「削弱」
+    });
+}
+
+// 区域重新结算时，施加的状态属于谁的专注（区域的 zone.conc = 专注中的施放者）
+function zoneConcBy(zoneId) {
+    var z = zoneId && scene.items[zoneId];
+    return z && z.zone && z.zone.conc || '';
+}
+// 这次施法确实会扣掉一个法术位（勾了消耗、卡上这一环还有剩）
+function slotWillSpend(a, sheetId) {
+    var sh = sheetId && sheets[sheetId];
+    if (!a.useSlot || !(a.slotLevel > 0) || !sh || !canEditSheet(sh)) return false;
+    var s = slotOf(sh, a.slotLevel);
+    return !!(s && s.cur > 0);
 }
 
 // 开始新的专注 = 结束旧的专注：先移除同一施放者之前留下的专注区域（服务器那边专注状态本来就只有一个）
@@ -1505,7 +1550,17 @@ function zoneAct(a) {
     return { name: a.name, kind: a.kind, attack: a.attack || '', damage: a.damage || '', dtype: a.dtype || '', save: a.save || '', dc: a.dc || 0,
         half: !!a.half, status: a.status || '', rounds: a.rounds || 0, oncePerTurn: !!a.oncePerTurn, isSpell: !!a.isSpell,
         magic: !!a.magic, school: a.school || '', parts: a.parts || [], enemiesOnly: !!a.enemiesOnly, zoneWhen: a.zoneWhen || '',
-        choose: !!(a.choose || a.pick) };
+        choose: !!(a.choose || a.pick), repeatSave: !!a.repeatSave, dot: a.dot || '', until: a.until || '', keepDmg: !!a.keepDmg, hidden: !!a.hidden };
+}
+
+// 区域重新结算时这个生物默认算不算进去（zoneRetrigger 和回合提示共用）
+function zoneEligible(z, t) {
+    var a = z.zone.act, cst = scene.items[z.zone.caster] || null, help = a.choose && areaHelps(a);
+    if (!isCreatureToken(t) || isDeadToken(t)) return false; // 尸体不算
+    if (cst && t.id === cst.id && z.follow === cst.id && !help) return false; // 跟着施放者的光环不含施放者自己
+    if (a.enemiesOnly && cst && !hostileTo(cst, t)) return false; // 灵体卫士这类：只影响敌人
+    if (a.choose && cst && (help ? hostileTo(cst, t) : !hostileTo(cst, t))) return false; // 「由你选择」：默认有益选友方、有害选敌方
+    return true;
 }
 
 // ===== 区域结算记录 =====
@@ -1513,6 +1568,7 @@ function zoneAct(a) {
 // 换了回合就作废；每回合限一次的效果会自动排除本回合已结算过的生物
 function zoneHitsNow(z) {
     var h = z && z.zone && z.zone.hits, k = turnKey();
+    if (!k) return {}; // 战斗外只记次数，不做「每回合一次」的限制
     return h && h.ids && h.k === k ? h.ids : {};
 }
 function zoneHitsAfter(z, ids) {
@@ -1567,13 +1623,8 @@ function zoneRetrigger(z, moved) {
     actionMode = { act: a, caster: scene.items[z.zone.caster] || null, targets: {}, aim: null, locked: false, zoneId: z.id, zoneMoved: !!moved };
     var shp = zoneShapeOf(z), done = zoneHitsNow(z), once = zoneOnce(z);
     actionMode.skipped = [];
-    var cst = actionMode.caster, help = a.choose && areaHelps(a);
     actionCandidates().forEach(function(t) {
-        if (!tokenInShape(t, shp)) return;
-        if (isDeadToken(t)) return; // 尸体不算
-        if (cst && t.id === cst.id && z.follow === cst.id && !help) return; // 跟着施放者的光环不含施放者自己
-        if (a.enemiesOnly && cst && !hostileTo(cst, t)) return; // 灵体卫士这类：只影响敌人
-        if (a.choose && cst && (help ? hostileTo(cst, t) : !hostileTo(cst, t))) return; // 「由你选择」：默认有益选友方、有害选敌方，可以再点
+        if (!tokenInShape(t, shp) || !zoneEligible(z, t)) return; // 不默认选的仍然可以再点
         if (once && done[t.id]) { actionMode.skipped.push(t.id); return; }
         actionMode.targets[t.id] = true;
     });
@@ -1601,12 +1652,11 @@ function zoneTurnPrompts(prevId, curId) {
     zonePrompts = [];
     sortedItems().forEach(function(z) {
         var w = z.zone && z.zone.act && z.zone.act.zoneWhen;
-        if (!w || !canEdit(z) || !(me.gm || z.owner === me.name)) return;
+        if (!w || !canEdit(z) || !mineTok(z)) return; // 只提示一端：区域主人在线就给主人，否则给 GM
         var shp = zoneShapeOf(z), once = zoneOnce(z), done = zoneHitsNow(z);
         [[prevId, 'e', '结束了回合'], [curId, 's', '开始回合']].forEach(function(p) {
             var t = p[0] && scene.items[p[0]];
-            if (!t || w.indexOf(p[1]) < 0 || !isCreatureToken(t) || isDeadToken(t) || !tokenInShape(t, shp)) return;
-            if (z.zone.act.enemiesOnly && z.zone.caster && scene.items[z.zone.caster] && !hostileTo(scene.items[z.zone.caster], t)) return;
+            if (!t || w.indexOf(p[1]) < 0 || !tokenInShape(t, shp) || !zoneEligible(z, t)) return;
             if (once && done[t.id]) return;
             zonePrompts.push({ z: z.id, t: t.id, text: (z.label || '区域') + '：' + (t.label || '') + ' 在区域内' + p[2] });
         });
@@ -1691,10 +1741,11 @@ function reactOptions(tok, t) {
     var sh = tok && tok.sheet && sheets[tok.sheet];
     if (!sh || !(t.hit === 'hit' || t.hit === 'crit')) return [];
     var out = [];
-    if (t.phys && t.amount < 0 && sheetHasEntry(sh, /拨挡|deflect/i)) out.push(['deflect', '拨挡攻击', '用反应减少这次攻击的全部伤害（含魔法部分）：1d10 + 敏捷调整值 + 武僧等级']);
-    if (t.amount < 0 && sheetHasEntry(sh, /直觉闪避|uncannydodge/i)) out.push(['uncanny', '直觉闪避', '用反应让这次攻击的伤害减半']);
-    if (t.hit === 'hit' && ((sh.spells || []).some(function(s) { return /盾牌术/.test(s.name || ''); }) || sheetHasEntry(sh, /盾牌术/)))
-        out.push(['shield', '盾牌术', '用反应施放盾牌术：AC +5，攻击不再命中则这次伤害和状态作废（消耗 1 个一环法术位）']);
+    // 拨挡攻击：钝穿挥才能拨；13 级「拨挡能量」任何伤害类型都行（和服务器一致）
+    if ((t.phys || classLevel(sh, '武僧') >= 13) && t.amount < 0 && clsOn('hcMonk') && sheetHasEntry(sh, /拨挡|deflect/i)) out.push(['deflect', '拨挡攻击', '用反应减少这次攻击的全部伤害（含魔法部分）：1d10 + 敏捷调整值 + 武僧等级']);
+    if (t.amount < 0 && clsOn('hcOther') && sheetHasEntry(sh, /直觉闪避|uncannydodge/i)) out.push(['uncanny', '直觉闪避', '用反应让这次攻击的伤害减半']);
+    if (t.hit === 'hit' && ((sh.spells || []).some(function(s) { return /盾牌术|护盾术|^shield$/i.test(s.name || ''); }) || sheetHasEntry(sh, /盾牌术|护盾术/)))
+        out.push(['shield', '护盾术', '用反应施放护盾术：AC +5，攻击不再命中则这次伤害和状态作废（消耗 1 个一环或更高的法术位）']);
     return out;
 }
 
@@ -1714,12 +1765,7 @@ function useReaction(b) {
     var mode = b.dataset.react, tok = scene.items[b.dataset.tok];
     op({ op: 'action.react', text: b.dataset.log, target: b.dataset.tok, mode: mode, ids: b.dataset.by ? [b.dataset.by] : [] }).then(function(ok) {
         if (ok && mode === 'absorb' && tok) { spendSlotAtLeast(tok, 1); return; } // 吸收元素：一环法术位
-        if (!ok || mode !== 'shield' || !tok) return;
-        var sh = tok.sheet && sheets[tok.sheet];
-        if (!sh || !canEditSheet(sh)) return;
-        var s = slotOf(sh, 1);
-        if (s && s.cur > 0) { changeSlot(sh, s.idx, -1); notice('盾牌术：已消耗 1 个一环法术位（剩 ' + (s.cur - 1) + '）'); }
-        else notice('没有剩余的一环法术位（仍然施放了，可在角色卡上调整）', true);
+        if (ok && mode === 'shield' && tok) spendSlotAtLeast(tok, 1); // 一环位用光时扣更高环
     });
 }
 

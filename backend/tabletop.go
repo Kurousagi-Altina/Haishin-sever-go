@@ -919,10 +919,14 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		var moved []ttMove
 		var hpChanges []ttHPChange
 		var adopt []map[string]interface{} // 新放的 / 刚关联角色卡的棋子：跟角色卡对齐，而不是拿棋子上的旧数反推给卡
+		concLost := map[string]bool{}       // 手动去掉「专注」的棋子：它的专注法术状态一起结束
 		for _, patch := range req.Items {
 			id := patch["id"].(string)
 			item := sc.Items[id]
 			isNew := item == nil
+			if _, ok := patch["status"]; ok && item != nil && item["kind"] == "token" && ttStatusIDs(item)["concentration"] {
+				concLost[id] = true
+			}
 			oldSheet := ""
 			if item != nil {
 				oldSheet, _ = item["sheet"].(string)
@@ -982,6 +986,16 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				adopt = append(adopt, item)
 			}
 			changed = append(changed, item)
+		}
+		for id := range concLost {
+			if it := sc.Items[id]; it != nil && !ttStatusIDs(it)["concentration"] {
+				for _, o := range room.endConc(sc, id, nil) {
+					if oid, _ := o["id"].(string); !inBatch[oid] && !concLost["+"+oid] {
+						concLost["+"+oid] = true // 已经加进 changed
+						changed = append(changed, o)
+					}
+				}
+			}
 		}
 		for _, it := range adopt { // tabletop_sync.go
 			sh := room.Sheets[it["sheet"].(string)]

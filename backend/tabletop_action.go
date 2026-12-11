@@ -54,6 +54,8 @@ type TTActionReq struct {
 	KeepDmg       bool                   `json:"keepDmg"`   // 豁免只决定状态，伤害照常全额（斩击法术：额外伤害随攻击造成，豁免只防倒地 / 恐慌…）
 	CondHP        int                    `json:"condHp"`    // 放逐斩：伤害结算后生命值 ≤ 这个数才需要豁免（状态）
 	MissHalf      bool                   `json:"missHalf"`  // 闪电箭矢：攻击未命中也受一半伤害
+	Zone          bool                   `json:"zone"`      // 持续区域的重新结算（不是施法本身：法术反制不能针对它）
+	ConcBy        string                 `json:"concBy"`    // 区域重新结算：施加的状态属于这个施法者的专注（专注结束时一起移除），不重新开始专注
 	Targets       []TTActionTarget       `json:"targets"`
 	Ref           string                 `json:"-"` // server only: log ref of the resulting entry (手动豁免结算)
 }
@@ -108,6 +110,7 @@ type TTActionResult struct {
 	School     string        `json:"school,omitempty"`    // spell school (manual saves re-resolve with it)
 	SlotLevel  int           `json:"slotLevel,omitempty"` // slot level spent on the spell
 	Melee      bool          `json:"melee,omitempty"`     // a melee attack
+	Zone       bool          `json:"zone,omitempty"`      // a lasting zone re-resolving (not the casting: no counterspell)
 	// the attack / save's damage dice, extra parts and condition (导引打击 / 预兆 re-apply a miss or a failed save)
 	DmgExpr   string                 `json:"dmgExpr,omitempty"`
 	DmgParts  []TTDamagePart         `json:"dmgParts,omitempty"`
@@ -434,7 +437,10 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 	}
 	sc := room.activeScene()
 	res := &TTActionResult{Name: ttCleanName(a.Name, 40, "行动"), Kind: a.Kind, DamageType: ttCleanName(a.DamageType, 8, ""), Save: a.Save, DC: a.DC, Half: a.Half, KeepDmg: a.KeepDmg, CondHP: a.CondHP,
-		Mastery: ttCleanName(a.Mastery, 8, ""), Spell: a.Spell, Melee: a.Kind == "attack" && a.Melee, School: ttCleanName(a.School, 4, "")}
+		Mastery: ttCleanName(a.Mastery, 8, ""), Spell: a.Spell, Melee: a.Kind == "attack" && a.Melee, School: ttCleanName(a.School, 4, ""), Zone: a.Zone}
+	if a.Zone {
+		a.Concentration = false // 区域重新结算不重新开始专注
+	}
 	if a.Spell && a.SlotLevel >= 1 && a.SlotLevel <= 9 {
 		res.SlotLevel = a.SlotLevel
 	}
@@ -551,13 +557,30 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 	mageSlayer := false // 巫师杀手：被它伤害的专注者，专注豁免劣势
 	if a.Caster != "" {
 		if c := sc.Items[a.Caster]; c != nil {
-			mageSlayer = ttSheetHas(room.tokenSheet(c), "巫师杀手", "法师杀手", "mageslayer")
+			mageSlayer = room.setting("hintFeat", true) && ttSheetHas(room.tokenSheet(c), "巫师杀手", "法师杀手", "mageslayer") // 专长开关
 		}
 	}
 	hidden := req.Hidden
 	var changed []map[string]interface{}
 	var undo []ttUndoRec
 	seen := map[string]bool{}
+	snapped := map[string]bool{} // 已经记过撤销快照的棋子
+	snap := func(it map[string]interface{}) {
+		if id, _ := it["id"].(string); id != "" && !snapped[id] {
+			snapped[id] = true
+			undo = append(undo, ttSnapHP(sc, it))
+		}
+	}
+	concBefore := map[string]bool{} // 目标在这次行动前是否在专注（结束后要把它的专注法术状态一起清掉）
+	concTag := ""                    // 施加的状态属于谁的专注
+	if a.Concentration && a.Caster != "" {
+		concTag = a.Caster
+	} else if c := sc.Items[a.ConcBy]; a.ConcBy != "" && c != nil && ttStatusIDs(c)["concentration"] {
+		concTag = a.ConcBy
+	}
+	if a.Concentration && a.Caster != "" { // 开始新的专注：上一道专注法术结束，它施加的状态一起移除
+		changed = append(changed, room.endConc(sc, a.Caster, snap)...)
+	}
 	for _, t := range a.Targets {
 		it := sc.Items[t.ID]
 		again := seen[t.ID] && (a.Kind == "attack" || a.Kind == "auto") && len(a.Targets) <= 20 // 光束 / 射线 / 飞弹：同一个目标可以被打多次
@@ -565,7 +588,8 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			continue
 		}
 		if !seen[t.ID] { // 撤销快照只记第一次之前的状态
-			undo = append(undo, ttSnapHP(sc, it))
+			snap(it)
+			concBefore[t.ID] = ttStatusIDs(it)["concentration"]
 		}
 		seen[t.ID] = true
 		if ttBool(it["hidden"]) {
@@ -744,18 +768,22 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 
 		case "save":
-			if t.Forced == "" && ttBool(it["manualSave"]) { // 这个角色自己掷豁免：先不结算，记录里提示
-				h.Saved = "pending"
-				h.Cover, h.SMode = t.Cover, t.Mode // 补掷时照样算掩护 / 升阶的劣势
-				addNote("等玩家自己掷豁免")
-				continue
-			}
 			ab := a.Save
 			if ab == "strdex" { // 擒抱 / 推撞：目标自己选力量或敏捷豁免 → 用加值高的那个
 				ab = "str"
 				if room.saveBonus(it, "dex") > room.saveBonus(it, "str") {
 					ab = "dex"
 				}
+			}
+			// 麻痹 / 震慑 / 昏迷 / 石化：力量、敏捷豁免自动失败——玩家自己掷也改变不了
+			autoFail := (ab == "str" || ab == "dex") && (conds["paralyzed"] || conds["stunned"] || conds["unconscious"] || conds["petrified"])
+			if !autoFail && t.Forced == "" && ttBool(it["manualSave"]) { // 这个角色自己掷豁免：先不结算，记录里提示
+				h.Saved = "pending"
+				h.Cover, h.SMode = t.Cover, t.Mode // 补掷时照样算掩护 / 升阶的劣势
+				addNote("等玩家自己掷豁免")
+				continue
+			}
+			if a.Save == "strdex" {
 				addNote("选择" + ttAbilityCN[ab] + "豁免")
 			}
 			sb := room.saveBonus(it, ab)
@@ -767,12 +795,11 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				sb -= 2
 				addNote("缓慢术 敏捷豁免 −2")
 			}
-			autoFail := (ab == "str" || ab == "dex") && (conds["paralyzed"] || conds["stunned"] || conds["unconscious"] || conds["petrified"])
-			if t.Forced == "yes" || t.Forced == "no" { // 玩家用自己的骰子掷的结果
+			if autoFail {
+				h.Saved = "auto"
+			} else if t.Forced == "yes" || t.Forced == "no" { // 玩家用自己的骰子掷的结果
 				h.Saved = t.Forced
 				addNote(map[bool]string{true: "玩家自己掷：成功", false: "玩家自己掷：失败"}[t.Forced == "yes"])
-			} else if autoFail {
-				h.Saved = "auto"
 			} else {
 				// advantage / disadvantage from the target's conditions and traits (they cancel out)
 				more, bonusNotes, advSrc := tr.saveMods(ab, a.Spell, magic, a.School, statusID, conds)
@@ -803,9 +830,10 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				if sb != 0 {
 					expr += ttSigned(sb)
 				}
-				if conds["blessed"] {
+				if conds["blessed"] { // 祝福、灾祸同时存在时各算各的
 					expr += "+1d4"
-				} else if conds["baned"] {
+				}
+				if conds["baned"] {
 					expr += "-1d4"
 				}
 				if lv := ttStatusLevel(it, "exhaustion"); lv > 0 {
@@ -823,7 +851,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				}
 			}
 			landed = h.Saved != "yes"
-			if h.Saved == "no" && tr.legendary {
+			if h.Saved == "no" && tr.legendary && room.setting("hintLegend", true) {
 				addNote("可用传奇抗性改为成功（GM 撤销后手动结算）")
 			}
 			// Evasion: a Dex save for half damage → no damage on a success, half on a failure
@@ -883,13 +911,19 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				types = append(types, ty)
 				amts = append(amts, v)
 			}
-			total, noted := 0, map[string]bool{}
+			total, noted, drUsed := 0, map[string]bool{}, 0
 			for i, amt := range amts {
 				if amt <= 0 {
 					continue
 				}
 				if ttPhysicalType(types[i]) {
 					h.Phys = true
+				}
+				if a.Kind == "attack" { // 专长模块的减伤（重甲大师）：只对攻击命中，每次攻击合计一次，在抗性之前减
+					var drNote string
+					if amt, drUsed, drNote = tr.damageReduce(amt, types[i], drUsed); drNote != "" {
+						addNote(drNote)
+					}
 				}
 				f, note := room.damageFactor(it, types[i], magic)
 				f, note = tr.damageMod(f, note, types[i], magic)
@@ -899,18 +933,12 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 					} else {
 						f = 2
 					}
-					note = "元素掌控：无视" + a.Pierce + "抗性"
+					note = "无视" + a.Pierce + "抗性（元素掌控 / 毒师 / 无敌攻势）"
 				}
 				if f == -1 {
 					amt = (amt / 2) * 2
 				} else if f != 1 {
 					amt = int(float64(amt) * f)
-				}
-				if f != 0 { // 专长模块的减伤（重甲大师等）
-					var drNote string
-					if amt, drNote = tr.damageReduce(amt, types[i]); drNote != "" {
-						addNote(drNote)
-					}
 				}
 				if note != "" {
 					if ty := strings.TrimSuffix(types[i], "伤害"); len(amts) > 1 && ty != "" && !strings.Contains(note, ty) {
@@ -940,21 +968,26 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			dmg = total
 		}
 		if dmg > 0 {
+			tempBefore, _ := ttNum(it["hpTemp"])
 			if applied, ok := ttApplyHP(it, -dmg); ok {
 				h.Amount = applied
 				changed = append(changed, it)
-				if hpBefore <= 0 && dmg > 0 {
-					if note := ttDamageAtZero(it, dmg, crit, room.isPC(it)); note != "" {
+				real := dmg - int(tempBefore) // 临时生命先吸收：即死 / 0 HP 受伤只看穿过临时生命的部分
+				if real < 0 {
+					real = 0
+				}
+				if hpBefore <= 0 && real > 0 {
+					if note := ttDamageAtZero(it, real, crit, room.isPC(it)); note != "" {
 						h.Note = strings.TrimSpace(h.Note + " " + note)
 					}
-				} else if note := room.dropToZero(it, hpBefore, dmg); note != "" {
+				} else if note := room.dropToZero(it, hpBefore, real); note != "" {
 					h.Note = strings.TrimSpace(h.Note + " " + note)
 				}
 			} else {
 				h.Amount = -dmg
 				h.Note = strings.TrimSpace(h.Note + " 没有血量，未扣除")
 			}
-			if dmg > 0 && conds["concentration"] {
+			if dmg > 0 && conds["concentration"] && ttStatusIDs(it)["concentration"] { // 倒地 / 失能已经中断的不再提示
 				dc := dmg / 2
 				if dc < 10 {
 					dc = 10
@@ -971,6 +1004,12 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		switch {
 		case a.Kind == "heal" && shared != nil:
 			heal := shared.Total
+			if conds["hope"] { // 希望信标：受到治疗时取骰子最大值
+				if mx, ok := ttCocDiceMax(a.Damage); ok && mx > heal {
+					heal = mx
+					addNote("希望信标：治疗取最大值")
+				}
+			}
 			if heal < 0 {
 				heal = 0
 			}
@@ -1005,18 +1044,56 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			name, _ := status["name"].(string)
 			addNote("免疫" + name + ttSrcTag(tr.condImmune[statusID]))
 		} else if landed && status != nil {
-			ttAddStatus(it, status)
+			st := status
+			if statusID == "exhaustion" { // 力竭按级叠加（2024：每级 d20 −2，6 级死亡）
+				add := 1
+				if v, ok := ttNum(status["lv"]); ok && v >= 1 {
+					add = int(v)
+				}
+				lv := ttStatusLevel(it, "exhaustion") + add
+				if lv > 6 {
+					lv = 6
+				}
+				st = make(map[string]interface{}, len(status)+1)
+				for k, v := range status {
+					st[k] = v
+				}
+				st["lv"] = float64(lv)
+				addNote("力竭 " + strconv.Itoa(lv) + " 级")
+				if lv >= 6 {
+					ttAddStatus(it, ttDeadStatus)
+					addNote("力竭 6 级：死亡")
+				}
+			}
+			if concTag != "" { // 专注法术施加的状态：专注结束时一起移除（endConc）
+				if st["conc"] == nil {
+					cp := make(map[string]interface{}, len(st)+1)
+					for k, v := range st {
+						cp[k] = v
+					}
+					st = cp
+				}
+				st["conc"] = concTag
+			}
+			ttAddStatus(it, st)
+			if ttIncapIDs[statusID] && ttStatusIDs(it)["concentration"] { // 失能（震慑 / 麻痹 / 石化 / 昏迷也算）即中断专注
+				ttRemoveStatus(it, "concentration")
+				addNote("陷入失能，专注中断")
+			}
 			h.Status, _ = status["name"].(string)
 			changed = append(changed, it)
+		}
+	}
+	for id, was := range concBefore { // 这次行动打断了谁的专注（倒地 / 失能）：它的专注法术状态一起结束
+		if it := sc.Items[id]; was && it != nil && !ttStatusIDs(it)["concentration"] {
+			changed = append(changed, room.endConc(sc, id, snap)...)
 		}
 	}
 
 	// concentration on the caster
 	if a.Concentration && a.Caster != "" {
 		if c := sc.Items[a.Caster]; c != nil && c["kind"] == "token" {
-			if !seen[a.Caster] {
-				undo = append(undo, ttSnapHP(sc, c))
-			}
+			snap(c)
 			ttAddStatus(c, map[string]interface{}{"id": "concentration", "name": "专注", "color": "#4682b4", "icon": "🧠", "spell": a.Name})
 			changed = append(changed, c)
 			if ttConcealed(c) {
@@ -1159,6 +1236,44 @@ func (room *TTRoom) dropToZero(it map[string]interface{}, hpBefore float64, dmg 
 	ttAddStatus(it, ttUnconsciousStatus)
 	return "倒地昏迷，需要死亡豁免"
 }
+
+// endConc: casterID 的专注结束——它的专注法术施加在任何棋子上的状态（status.conc == casterID，见 applyAction）一起移除。
+// snap 在改动每个棋子之前调用（撤销快照），可为 nil；返回改动过的棋子。
+func (room *TTRoom) endConc(sc *TTScene, casterID string, snap func(map[string]interface{})) []map[string]interface{} {
+	if sc == nil || casterID == "" {
+		return nil
+	}
+	var out []map[string]interface{}
+	for _, it := range sc.Items {
+		if it["kind"] != "token" {
+			continue
+		}
+		list := ttStatusList(it)
+		keep := make([]interface{}, 0, len(list))
+		for _, x := range list {
+			if m, ok := x.(map[string]interface{}); ok && m["conc"] == casterID {
+				continue
+			}
+			keep = append(keep, x)
+		}
+		if len(keep) == len(list) {
+			continue
+		}
+		if snap != nil {
+			snap(it)
+		}
+		if len(keep) == 0 {
+			delete(it, "status")
+		} else {
+			it["status"] = keep
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// 带「失能」的状态：施加时中断专注（2024 规则；docs/战斗规则.md）
+var ttIncapIDs = map[string]bool{"incapacitated": true, "paralyzed": true, "petrified": true, "stunned": true, "unconscious": true}
 
 var ttUnconsciousStatus = map[string]interface{}{"id": "unconscious", "name": "昏迷", "color": "#5d4037", "icon": "😵"}
 

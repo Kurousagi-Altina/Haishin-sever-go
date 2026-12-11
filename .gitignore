@@ -1,5 +1,6 @@
 # IDE / Editor
-.claude/
+.claude/*
+!.claude/skills/
 
 # Binaries
 backend/server.exe
@@ -25,3 +26,6 @@ backend/data.db-shm
 Thumbs.db
 liveserver.service
 backend/game
+
+# 跑团房间核查脚本的输出（scripts/tt-audit/spells.js --all）
+scripts/tt-audit/out/

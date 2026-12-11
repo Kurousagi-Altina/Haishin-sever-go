@@ -245,13 +245,33 @@ func ttSheetEntries(sh map[string]interface{}) [][2]string {
 		}
 		kept := out[:0]
 		for _, e := range out {
-			if !off[ttFeatKey(e[0])] {
+			if k := ttFeatKey(e[0]); !off[k] && !off[ttFeatBase(k)] { // 「巨武器大师（Great Weapon Master）」停用「巨武器大师」也算
 				kept = append(kept, e)
 			}
 		}
 		out = kept
 	}
 	return out
+}
+
+// ttFeatBase: 去掉名字后面的括号部分（英文名 / 注释）
+func ttFeatBase(k string) string {
+	if i := strings.IndexAny(k, "（("); i > 0 {
+		return k[:i]
+	}
+	return k
+}
+
+// ttFeatOff: 这张卡在专长栏里停用了这个名字
+func ttFeatOff(sh map[string]interface{}, name string) bool {
+	list, _ := sh["featsOff"].([]interface{})
+	k := ttFeatKey(name)
+	for _, x := range list {
+		if n, _ := x.(string); n != "" && (ttFeatKey(n) == k || ttFeatKey(n) == ttFeatBase(k)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ttFeatKey: 专长名的比较键（去掉空格和点号，英文小写）——和客户端 featNameKey 一致
@@ -321,7 +341,12 @@ func (room *TTRoom) traitsOf(it map[string]interface{}) *ttTraits {
 		// 1. manual modifiers
 		mods := ttSheetList(sh, "mods")
 		if room.setting("hintFeat", true) { // 专长模块同步过来的（tabletop-feats.js）；房间关了「专长」就不算
-			mods = append(mods, ttSheetList(sh, "featMods")...)
+			for _, m := range ttSheetList(sh, "featMods") {
+				if n, _ := m["name"].(string); n != "" && ttFeatOff(sh, n) { // 停用了的专长：客户端还没来得及同步，这里先不算
+					continue
+				}
+				mods = append(mods, m)
+			}
 		}
 		for _, m := range mods { // 手动修正 + 专长
 			if ttBool(m["off"]) {
@@ -460,8 +485,7 @@ func (room *TTRoom) traitsOf(it map[string]interface{}) *ttTraits {
 		}
 	}
 	if conds["petrified"] {
-		t.resist["全部"] = "石化"
-		t.immune["毒素"] = "石化"
+		t.resist["全部"] = "石化" // 2024：全部伤害抗性 + 免疫「中毒」状态（毒素伤害按抗性减半，不是免疫）
 		t.condImmune["poisoned"] = "石化"
 	}
 	return t
@@ -683,8 +707,8 @@ func (room *TTRoom) reduceHit(it map[string]interface{}, logID string, taken, le
 		}
 		return room.dropToZero(it, hpBefore, left-int(newT)), true // 溢出伤害 = 扣完临时生命后的伤害 − 原生命值
 	}
-	if left > 0 {
-		return ttDamageAtZero(it, left, crit, room.isPC(it)), true
+	if left-int(newT) > 0 {
+		return ttDamageAtZero(it, left-int(newT), crit, room.isPC(it)), true
 	}
 	return "", true
 }
@@ -763,6 +787,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 	absorbType := ""
 	var redirect map[string]interface{}                   // 云雾符文：改成的新目标
 	reapply, reapplyCrit, failFlip := false, false, false // 导引打击 / 预兆：失手改命中、豁免成功改失败 → 重新结算
+	hitFlip, saveFlip := false, false                       // 命中改为未命中 / 豁免失败改为成功（写回原记录，见下）
 	noReaction := mode == "portent"                       // 预兆不是反应
 	switch mode {
 	case "deflect":
@@ -806,24 +831,22 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		name = "直觉闪避"
 		note = "伤害减半：" + strconv.Itoa(taken) + " → " + strconv.Itoa(left)
 	case "shield":
-		if !ttSheetHasSpell(sh, "盾牌术") && !ttSheetHas(sh, "盾牌术") {
-			return http.StatusBadRequest, "角色卡上没有「盾牌术」"
+		if !ttSheetHasSpell(sh, "盾牌术") && !ttSheetHasSpell(sh, "护盾术") && !ttSheetHas(sh, "盾牌术", "护盾术") { // 2024 译名「护盾术」
+			return http.StatusBadRequest, "角色卡上没有「护盾术」"
 		}
 		if h.Attack == nil || ttNaturalD20(h.Attack) == 20 {
 			return http.StatusBadRequest, "天然 20 必定命中，盾牌术挡不住"
 		}
-		ac, ok := room.tokenBaseAC(it)
+		ac, ok := room.ttTargetAC(it) // 加速 / 缓慢术 / 判定修正都算
 		if !ok || ac <= 0 {
 			return http.StatusBadRequest, "棋子没有 AC"
 		}
-		if ttStatusIDs(it)["hasted"] {
-			ac += 2
-		}
-		ac += float64(room.traitsOf(it).ac) + 5
+		ac += 5
 		if float64(h.Attack.Total) >= ac+float64(h.Cover) {
 			return http.StatusBadRequest, "加上盾牌术后 AC " + strconv.Itoa(int(ac)) + "，攻击 " + strconv.Itoa(h.Attack.Total) + " 仍然命中"
 		}
 		back, after = taken, 0
+		hitFlip = true
 		removeStatus = h.Status != ""
 		name = "盾牌术"
 		note = "AC " + strconv.Itoa(int(ac)) + "（+5），攻击 " + strconv.Itoa(h.Attack.Total) + " 改为未命中"
@@ -837,19 +860,17 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if h.Attack == nil || ttNaturalD20(h.Attack) == 20 {
 			return http.StatusBadRequest, "天然 20 必定命中，招架挡不住"
 		}
-		ac, ok := room.tokenBaseAC(it)
+		ac, ok := room.ttTargetAC(it)
 		if !ok || ac <= 0 {
 			return http.StatusBadRequest, "棋子没有 AC"
 		}
-		if ttStatusIDs(it)["hasted"] {
-			ac += 2
-		}
 		pb := ttSheetProf(sh)
-		ac += float64(room.traitsOf(it).ac + pb)
+		ac += float64(pb)
 		if float64(h.Attack.Total) >= ac+float64(h.Cover) {
 			return http.StatusBadRequest, "加上熟练加值后 AC " + strconv.Itoa(int(ac)) + "，攻击 " + strconv.Itoa(h.Attack.Total) + " 仍然命中"
 		}
 		back, after = taken, 0
+		hitFlip = true
 		removeStatus = h.Status != ""
 		name = "防御式决斗"
 		note = "AC " + strconv.Itoa(int(ac)) + "（+" + strconv.Itoa(pb) + "），攻击 " + strconv.Itoa(h.Attack.Total) + " 改为未命中"
@@ -947,6 +968,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		} else {
 			left := ttSaveLeft(e.Act, taken)
 			back, after = taken-left, left
+			saveFlip = true
 			removeStatus = h.Status != ""
 			note += "，达到 DC " + strconv.Itoa(e.Act.DC) + "：豁免成功"
 			if taken > 0 {
@@ -960,14 +982,10 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if h.Attack == nil {
 			return http.StatusBadRequest, "这次攻击没有命中骰"
 		}
-		ac, ok := room.tokenBaseAC(it)
+		ac, ok := room.ttTargetAC(it)
 		if !ok || ac <= 0 {
 			return http.StatusBadRequest, "棋子没有 AC"
 		}
-		if ttStatusIDs(it)["hasted"] {
-			ac += 2
-		}
-		ac += float64(room.traitsOf(it).ac)
 		r, err := RollTabletopDice("1d20")
 		if err != nil {
 			return http.StatusBadRequest, err.Error()
@@ -980,6 +998,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			note = ttItemLabel(rx) + " 的符文之盾：攻击者重掷 d20 = " + strconv.Itoa(r.Total) + "，攻击 " + strconv.Itoa(nt) + "：仍然命中"
 		} else {
 			back, after = taken, 0
+			hitFlip = true
 			removeStatus = h.Status != ""
 			note = ttItemLabel(rx) + " 的符文之盾：攻击者重掷 d20 = " + strconv.Itoa(r.Total) + "，攻击 " + strconv.Itoa(nt) + "：改为未命中"
 		}
@@ -992,6 +1011,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			return http.StatusBadRequest, "新目标无效（不能是原目标或攻击者）"
 		}
 		back, after = taken, 0
+		hitFlip = true
 		removeStatus = h.Status != ""
 		name = "云雾符文"
 		note = ttItemLabel(rx) + " 的云雾符文：这次攻击改为指向 " + ttItemLabel(redirect)
@@ -1033,6 +1053,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		if nt >= e.Act.DC {
 			left := ttSaveLeft(e.Act, taken)
 			back, after = taken-left, left
+			saveFlip = true
 			removeStatus = h.Status != ""
 			note += "，达到 DC " + strconv.Itoa(e.Act.DC) + "：豁免成功"
 		} else {
@@ -1046,18 +1067,21 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		}
 		vf, _ := ttNum(vals[idx])
 		val := int(vf)
-		rest := append(append([]interface{}{}, vals[:idx]...), vals[idx+1:]...)
-		if len(rest) > 0 {
-			rx["portent"] = rest
-		} else {
-			delete(rx, "portent")
+		spend := func() { // 校验都通过了才用掉这个预兆
+			rest := append(append([]interface{}{}, vals[:idx]...), vals[idx+1:]...)
+			if len(rest) > 0 {
+				rx["portent"] = rest
+			} else {
+				delete(rx, "portent")
+			}
+			room.broadcastItems([]map[string]interface{}{rx})
 		}
-		room.broadcastItems([]map[string]interface{}{rx})
 		name = "预兆"
 		if e.Act.Kind == "save" {
 			if h.Save == nil {
 				return http.StatusBadRequest, "这个目标没有掷豁免"
 			}
+			spend()
 			nat := ttNaturalD20(h.Save)
 			nt := val + h.Save.Total - nat
 			was, now := h.Saved == "yes", nt >= e.Act.DC
@@ -1066,6 +1090,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			case !was && now:
 				left := ttSaveLeft(e.Act, taken)
 				back, after = taken-left, left
+				saveFlip = true
 				removeStatus = h.Status != ""
 				note += "，改为成功"
 			case was && !now:
@@ -1082,6 +1107,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			if !ok {
 				return http.StatusBadRequest, "目标没有 AC"
 			}
+			spend()
 			nat := ttNaturalD20(h.Attack)
 			nt := val + h.Attack.Total - nat
 			wasHit, nowHit := h.Hit == "hit" || h.Hit == "crit", val == 20 || (val != 1 && float64(nt) >= ac+float64(h.Cover))
@@ -1089,6 +1115,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			switch {
 			case wasHit && !nowHit:
 				back, after = taken, 0
+				hitFlip = true
 				removeStatus = h.Status != ""
 				note += "，改为未命中"
 			case !wasHit && nowHit:
@@ -1113,6 +1140,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		lr["cur"] = cur - 1
 		left := ttSaveLeft(e.Act, taken)
 		back, after = taken-left, left
+		saveFlip = true
 		removeStatus = h.Status != ""
 		name = "传奇抗性"
 		max, _ := ttNum(lr["max"])
@@ -1156,6 +1184,9 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 				if dc < 10 {
 					dc = 10
 				}
+				if dc > 30 { // 2024：专注豁免 DC 上限 30
+					dc = 30
+				}
 				note += "；专注豁免改为 DC " + strconv.Itoa(dc)
 			} else {
 				note += "；不用再做专注豁免"
@@ -1181,6 +1212,24 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			"resist": []interface{}{absorbType}, "until": "start"})
 	}
 	room.broadcastItems([]map[string]interface{}{it})
+	// 结果写回原记录：之后别的反应 / 翻转按当前结果判断——同一次攻击、豁免不会被重复翻转，减伤也按剩下的伤害算
+	if back > 0 && taken > 0 {
+		h.Amount = -after
+	}
+	switch {
+	case failFlip:
+		h.Saved = "no"
+	case saveFlip:
+		h.Saved = "yes"
+	}
+	switch {
+	case reapply && reapplyCrit:
+		h.Hit = "crit"
+	case reapply:
+		h.Hit = "hit"
+	case hitFlip:
+		h.Hit = "miss"
+	}
 	ne := newLogEntry("action", u.name)
 	ne.Label = name
 	ne.Ref = ref
@@ -1507,6 +1556,13 @@ func (room *TTRoom) auraOfProtection(it map[string]interface{}, t *ttTraits) {
 		if osh == nil || !ttSheetHas(osh, "守护灵光", "守护光环", "auraofprotection") || room.ttSideOf(o) != side {
 			continue
 		}
+		if oid == id && t.ownAura == "" { // 自己的灵光在卡上「判定修正」里关掉了（豁免数值已经含魅力）
+			continue
+		}
+		reach := 10.0
+		if ttClassLevel(osh, "圣武士") >= 18 || ttSheetHas(osh, "灵光增效", "auraexpansion") { // 18 级灵光增效：30 尺
+			reach = 30
+		}
 		conds := ttStatusIDs(o)
 		if ttIncapacitated(conds) || conds["dead"] {
 			continue
@@ -1514,7 +1570,7 @@ func (room *TTRoom) auraOfProtection(it map[string]interface{}, t *ttTraits) {
 		ox, oy := ttItemCenter(o)
 		ow, _ := ttNum(o["w"])
 		ft := math.Hypot(cx-ox, cy-oy) / g * scale
-		if ft > 10+(w+ow)/2/g*scale+0.5 { // 10 尺内（中心距离减去两边各自的半个身位）
+		if ft > reach+(w+ow)/2/g*scale+0.5 { // 10 尺内（中心距离减去两边各自的半个身位）
 			continue
 		}
 		v := ttSheetAbilityMod(osh, "cha")
@@ -1531,10 +1587,11 @@ func (room *TTRoom) auraOfProtection(it map[string]interface{}, t *ttTraits) {
 }
 
 // damageReduce: flat reduction for one damage amount of this type (专长模块的 dr 修正：物理 = 钝穿挥，全部 = 任何类型)。
-func (t *ttTraits) damageReduce(amt int, dtype string) (int, string) {
+// used = 这次攻击里已经减掉的量：减伤是「每次被攻击命中」一次，几段同类伤害合起来最多减这么多。返回减后的伤害、累计已减、说明。
+func (t *ttTraits) damageReduce(amt int, dtype string, used int) (int, int, string) {
 	dtype = strings.TrimSuffix(strings.TrimSpace(dtype), "伤害")
 	if amt <= 0 || len(t.dr) == 0 {
-		return amt, ""
+		return amt, used, ""
 	}
 	cut, src := 0, ""
 	for k, v := range t.dr {
@@ -1543,13 +1600,14 @@ func (t *ttTraits) damageReduce(amt int, dtype string) (int, string) {
 			src = t.drSrc[k]
 		}
 	}
+	cut -= used
 	if cut <= 0 {
-		return amt, ""
+		return amt, used, ""
 	}
 	if cut > amt {
 		cut = amt
 	}
-	return amt - cut, src + " 减伤 " + strconv.Itoa(cut)
+	return amt - cut, used + cut, src + " 减伤 " + strconv.Itoa(cut)
 }
 
 // ttSaveLeft: damage that stays after a save turns into a success (half / none; KeepDmg = the save never affected the damage)
