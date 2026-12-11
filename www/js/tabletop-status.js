@@ -57,6 +57,7 @@ var STATUS_DEFS = [
     { id: 'hidden', name: '躲藏', icon: '🫥', color: '#607d8b', desc: '躲藏中（隐匿检定成功）：被发现前视为隐形。GM 的单位躲藏时，玩家地图和先攻条上都看不到它。' },
     { id: 'hexcurse', name: '咒剑诅咒', icon: '☠', color: '#6a1b9a', desc: '被咒剑诅咒：施加者对它的伤害 + 熟练加值，攻击掷出 19–20 就是重击；它死亡时施加者回复生命。' },
     { id: 'innate', name: '先天术法', icon: '✨', color: '#ba68c8', desc: '术士的先天术法：术士法术豁免 DC +1，术士法术的攻击检定具有优势（1 分钟）。' },
+    { id: 'holyaura', name: '圣洁灵光', icon: '🌟', color: '#fff59d', adv: ['str', 'dex', 'con', 'int', 'wis', 'cha'], desc: '圣洁灵光：所有豁免具有优势（服务器掷豁免时自动生效），针对它的攻击检定劣势（自动）；邪魔或亡灵近战命中它时须体质豁免，失败目盲（手动）。' },
     { id: 'watchwill', name: '守望者的意志', icon: '🛡', color: '#26a69a', adv: ['int', 'wis', 'cha'], desc: '智力、感知、魅力豁免具有优势（1 分钟；服务器掷豁免时自动生效）。' },
     { id: 'turned', name: '受驱散', icon: '🏳', color: '#8d6e63', desc: '必须用移动尽量远离驱散者，不能靠近它 30 尺内，不能执行反应；动作只能疾走或挣脱。受到伤害时结束。' },
     { id: 'heroic', name: '英雄激励', icon: '⭐', color: '#ffca28', desc: '持有英雄激励：可以重掷一次任意 d20（用掉后去掉这个标记）。' },
@@ -214,7 +215,7 @@ function statusAttackMods(att, tgt, dist) {
     [['blinded', '目盲'], ['paralyzed', '麻痹'], ['petrified', '石化'], ['restrained', '束缚'], ['stunned', '震慑'], ['unconscious', '昏迷']].forEach(function(c) {
         if (hasStatus(tgt, c[0])) r.adv.push(tName + c[1]);
     });
-    [['invisible', '隐形'], ['hidden', '躲藏'], ['dodging', '闪避']].forEach(function(c) {
+    [['invisible', '隐形'], ['hidden', '躲藏'], ['dodging', '闪避'], ['holyaura', '圣洁灵光']].forEach(function(c) {
         if (hasStatus(tgt, c[0]) && !(c[0] === 'invisible' && hasStatus(tgt, 'shining'))) r.dis.push(tName + c[1]); // 闪耀斩：不能受益于隐形
     });
     if (hasStatus(tgt, 'shining')) r.adv.push(tName + '被闪耀斩照亮'); // 对它的攻击优势
