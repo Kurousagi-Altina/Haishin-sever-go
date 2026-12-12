@@ -49,6 +49,16 @@ function sheetRoll(sh, label, expr) {
     roll(expr, (sh ? sh.name + '·' : '') + label, $('diceHidden').checked);
 }
 
+// 角色卡武器行的伤害按钮：普通伤害；有巨武器战斗时双手武器直接保底 3、多用武器多一个「双手」按钮（gwfSheetDamage，tabletop-class.js）；凶蛮打手掷两次
+function attackDamageBtns(sh, a) {
+    if (!a.damage) return '';
+    var d = String(a.damage).replace(/\s/g, ''), ty = a.type ? '（' + a.type + '）' : '', tt = a.type ? ' ' + a.type : '';
+    var gw = typeof gwfSheetDamage === 'function' ? gwfSheetDamage(sh, a) : null, main = gw && !gw.two ? gw.expr : d, h = '';
+    h += rollBtn('roll', main, a.name + ' 伤害' + ty + (main !== d ? '·巨武器战斗' : ''), a.damage + tt + (main !== d ? ' · 1、2 按 3' : ''));
+    if (gw && gw.two) h += rollBtn('roll', gw.expr, a.name + ' 双手伤害' + ty + '·巨武器战斗', '双手 ' + gw.shown + tt + ' · 1、2 按 3');
+    if (sheetHasEntry(sh, /凶蛮打手|savageattacker/i)) h += rollBtn('roll', 'repeat(2,' + main + ')', a.name + ' 伤害（凶蛮打手：掷两次取一）' + (main !== d ? '·巨武器战斗' : ''), '凶蛮打手');
+    return h;
+}
 function rollBtn(kind, value, label, text) {
     return '<button class="roll-btn" data-' + kind + '="' + escapeHtml(value) + '" data-label="' + escapeHtml(label) + '">' + escapeHtml(text) + '</button>';
 }
@@ -421,8 +431,7 @@ function sheetHtml(sh, preview) {
                 (a.atk || a.damage ? '<button class="tt-btn small cast-btn" data-act="cast" data-kind="atk" data-idx="' + ai + '" title="选择目标、显示射程并自动结算命中与伤害">⚡</button>' : '') +
                 (a.atk ? '<button class="roll-btn" data-d20="' + escapeHtml(a.atk) + '" data-atk="1" data-range="' + escapeHtml((a.props || '') + ' ' + (a.range || '')) +
                     '" data-label="' + escapeHtml(a.name + ' 命中') + '">命中 ' + escapeHtml(a.atk) + '</button>' : '') +
-                (a.damage ? rollBtn('roll', a.damage, a.name + ' 伤害' + (a.type ? '（' + a.type + '）' : ''), a.damage + (a.type ? ' ' + a.type : '')) : '') +
-                (a.damage && sheetHasEntry(sh, /凶蛮打手|savageattacker/i) ? rollBtn('roll', 'repeat(2,' + String(a.damage).replace(/\s/g, '') + ')', a.name + ' 伤害（凶蛮打手：掷两次取一）', '凶蛮打手') : '') +
+                attackDamageBtns(sh, a) +
                 (a.props || a.mastery ? '<div class="tt-hint">' + escapeHtml([a.props, a.mastery ? '精通：' + a.mastery + (weaponMastered(sh, a) ? '' : '（未精通）') : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
                 '</div>';
         }).join('') + '</div>';
