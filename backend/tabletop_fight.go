@@ -876,6 +876,73 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 	return 0, ""
 }
 
+// applyZoneHint: op "zone.hint" — IDs = [zone item, mover]. Sent by the mover's client after a move:
+// Mode "move" = it travelled Text feet inside a zone that hurts per 5 ft moved (荆棘丛生),
+// Mode "enter" = it entered a zone that triggers on entering (死云术…), Mode "aura" = a following aura
+// (灵体卫士) was carried onto it. Logs a hint for the
+// zone's controller (GM-only, For = zone owner); the client's button opens the zone's resolve.
+func (room *TTRoom) applyZoneHint(u ttUser, gm bool, req *ttOpRequest) (int, string) {
+	sc := room.activeScene()
+	if len(req.IDs) < 2 {
+		return http.StatusBadRequest, "缺少目标"
+	}
+	z, mover := sc.Items[req.IDs[0]], sc.Items[req.IDs[1]]
+	if z == nil || mover == nil || mover["kind"] != "token" {
+		return http.StatusBadRequest, "棋子不在当前场景"
+	}
+	zone, _ := z["zone"].(map[string]interface{})
+	act, _ := zone["act"].(map[string]interface{})
+	if act == nil {
+		return http.StatusBadRequest, "不是持续区域"
+	}
+	mo, _ := mover["owner"].(string)
+	zo, _ := z["owner"].(string)
+	if !gm && (mo == "" || mo != u.name) && (zo == "" || zo != u.name) { // 自己的棋子走进区域，或自己的光环跟着自己移到别人身上
+		return http.StatusForbidden, "无权操作"
+	}
+	name, _ := act["name"].(string)
+	if name == "" {
+		name = ttItemLabel(z)
+	}
+	e := newLogEntry("sys", "⚡")
+	switch req.Mode {
+	case "move":
+		ft, _ := ttNum(req.Text)
+		n := int(ft) / 5
+		if n < 1 {
+			return 0, ""
+		}
+		if n > 40 {
+			n = 40
+		}
+		dmg, _ := act["damage"].(string)
+		dt, _ := act["dtype"].(string)
+		e.Text = ttItemLabel(mover) + " 在「" + name + "」里移动了 " + strconv.Itoa(n*5) + " 尺：每 5 尺受 " + dmg + " " + dt + "，共 " + strconv.Itoa(n) + " 次"
+		e.Ref = "zm:" + req.IDs[0] + ":" + req.IDs[1] + ":" + strconv.Itoa(n) + ":" + e.ID // 每次移动单独结算
+	case "enter", "aura":
+		ref := "zn:" + req.IDs[0] + ":" + req.IDs[1]
+		for i := len(room.Log) - 1; i >= 0 && i >= len(room.Log)-5; i-- { // 同一次移动不重复提示
+			if room.Log[i].Ref == ref {
+				return 0, ""
+			}
+		}
+		if req.Mode == "aura" {
+			e.Text = "「" + name + "」的光环移到了 " + ttItemLabel(mover) + " 身上：要结算这个区域对它的效果"
+		} else {
+			e.Text = ttItemLabel(mover) + " 进入了「" + name + "」：要结算这个区域对它的效果"
+		}
+		e.Ref = ref
+	default:
+		return http.StatusBadRequest, "未知模式"
+	}
+	e.GMOnly = true
+	if !ttConcealed(mover) { // 隐藏的怪物移动不告诉玩家
+		e.For, _ = z["owner"].(string)
+	}
+	room.addLog(e)
+	return 0, ""
+}
+
 // ttCombatTurnKey: 当前回合的标识「轮数:行动者」
 func ttCombatTurnKey(c map[string]interface{}) string {
 	r, _ := ttNum(c["round"])

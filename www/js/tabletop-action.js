@@ -20,6 +20,14 @@ var AREA_PICK = { '缓慢术': 'pick', '群体疗伤术': 'pick', '英雄宴': '
     '悠兰德王者威仪': 'choose', '咒唤圣光': 'choose', '圣洁灵光': 'choose', '生命灵光': 'choose', '咒唤林地卫士': 'choose' };
 // 范围只在施放那一刻圈目标、效果跟着生物走的持续法术：不在地图上留区域（否则移动区域会提示重新结算）
 var NO_ZONE = { '缓慢术': 1, '催眠图纹': 1, '恐惧术': 1, '妖火': 1, '安定心神': 1, '困惑术': 1, '睡眠术': 1, '怪影杀手': 1, '龙息术': 1 };
+// 持续区域什么时候再结算（12/12 按不全书 2024 原文核对；规则库摘要大多没写）：w = e 在区域里结束回合 / s 开始回合 / n 进入（含区域移到生物身上）/ m 每移动 5 尺，
+// once = 一个生物每回合只结算一次，trigKind / trigType = 之后触发时跟施放当下不一样（火墙：直接受伤不豁免；棘墙：挥砍）
+var ZONE_TIMING = {
+    '剑刃护壁': { w: 'en', once: 1 }, '匕首之云': { w: 'en', once: 1 }, '月华之光': { w: 'en', once: 1 }, '死云术': { w: 'en', once: 1 }, '焚云术': { w: 'en', once: 1 },
+    '疫病虫群': { w: 'en', once: 1 }, '艾伐黑触手': { w: 'en', once: 1 }, '贾拉兹光辉风暴': { w: 'en', once: 1 }, '棘墙术': { w: 'en', once: 1, trigType: '挥砍' },
+    '火墙术': { w: 'en', trigKind: 'auto' }, '灵体卫士': { w: 'en', once: 1 }, '咒唤林地卫士': { w: 'en', once: 1 }, '悠兰德王者威仪': { w: 'en', once: 1 },
+    '荆棘丛生': { w: 'm' }, '哈达之欲': { w: 's' }, '臭云术': { w: 's' }, '蛛网术': { w: 'sn' }
+};
 // 规则库数据跟法术本身对不上的地方
 var SPELL_FIX = {
     '解离术': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.targets = 1; }, // 一道射线打一个目标；10尺立方只用于大型物件
@@ -49,8 +57,23 @@ var SPELL_FIX = {
     '律令巩固': function(a) { if (a.kind === 'temp') a.temp = '20'; // 共 120 点临时生命分给至多六名：默认平均每人 20
         a.scaleNote = '律令巩固：共 120 点临时生命分给至多六名生物，默认每人 20（不平均分配请改「临时生命」）'; },
     '魅影之力': function(a) { a.area = { shape: '', size: 0, width: 5, self: false }; a.targets = 1; }, // 一个目标看到的幻象，10尺立方只是幻象大小
-    '哈达之欲': function(a) { a.kind = 'auto'; a.save = ''; a.half = false; a.status = 'blinded'; // 区域里目盲；回合开始 2d6 寒冷（不豁免）
-        a.scaleNote = '哈达之欲：施放时不造成伤害——放下范围后点「只放区域」；之后在区域里开始回合受 2d6 寒冷并目盲（回合提示里结算）；在区域里结束回合要敏捷豁免，失败受 2d6 强酸（手动）'; },
+    '哈达之欲': function(a) { a.kind = 'auto'; a.save = ''; a.half = false; a.status = 'blinded'; a.noCast = true; a.zoneWhen = 's'; // 区域里目盲；回合开始 2d6 寒冷（不豁免）
+        a.scaleNote = '哈达之欲：施放时不造成伤害（确认后只放区域）；之后在区域里开始回合受 2d6 寒冷并目盲（回合提示里结算）；在区域里结束回合要敏捷豁免，失败受 2d6 强酸（手动）'; },
+    // 12/12 核对：施放当下不造成伤害、之后靠「进入 / 移动 / 回合开始结束」触发的区域法术（a.noCast → 确认时只放区域）
+    '荆棘丛生': function(a) { a.kind = 'auto'; a.save = ''; a.half = false; a.noCast = true; a.zoneWhen = 'm';
+        a.scaleNote = '荆棘丛生：施放时不造成伤害。生物进入区域或在其中移动，每移动 5 尺受 2d4 穿刺（拖动棋子后自动提示，按移动的尺数结算）；区域是困难地形'; },
+    '灵体卫士': function(a) { a.noCast = true; a.zoneWhen = 'en'; // 规则库摘要写成「回合开始」，原文是进入或结束回合
+        a.scaleNote = '灵体卫士：施放时不结算。光环进入生物所在的空间、生物进入光环或在光环里结束回合时，感知豁免（每回合一次）；指定的生物不受影响，其余生物在光环里速度减半（手动）'; },
+    '咒唤林地卫士': function(a) { a.noCast = true; a.zoneWhen = 'en';
+        a.scaleNote = '咒唤林地卫士：施放时不结算。光环进入你看得见的生物的空间、它进入光环或在光环里结束回合时，你可以让它感知豁免（每回合一次）'; },
+    '悠兰德王者威仪': function(a) { a.noCast = true; a.zoneWhen = 'en';
+        a.scaleNote = '悠兰德王者威仪：施放时不结算。光环进入你看得见的生物的空间、它进入光环或在光环里结束回合时，你可以让它感知豁免（每回合一次），失败还可以把它推开 10 尺（手动）'; },
+    '蛛网术': function(a) { a.kind = 'save'; a.save = 'dex'; a.half = false; a.damage = ''; a.parts = []; a.status = 'restrained'; a.noCast = true; a.zoneWhen = 'sn';
+        a.scaleNote = '蛛网术：施放时不结算。生物在一个回合里第一次进入蛛网、或在蛛网里开始回合时敏捷豁免，失败束缚（用动作进行力量（运动）检定挣脱）；被火烧的 5 尺蛛网对在火里开始回合的生物造成 2d4 火焰（手动）'; },
+    '臭云术': function(a) { a.noCast = true; a.zoneWhen = 's';
+        a.scaleNote = '臭云术：施放时不结算。在云团里开始回合的生物体质豁免，失败中毒到这个回合结束，期间不能执行动作和附赠动作（回合结束请移除中毒）'; },
+    '魔法飞弹': function(a) { a.each = true; // 原文「每发飞镖对目标造成 1d4+1」：每发单独掷
+        a.scaleNote = '魔法飞弹：每发飞镖单独掷 1d4+1 力场（同一个目标点几次就中几发）'; },
     '冰刃': function(a) { a.noUpcast = true; // 升环加的是爆炸的寒冷伤害，不是穿刺
         a.scaleNote = '冰刃：命中与否都会爆炸——目标和它 5 尺内的生物敏捷豁免，失败受 2d6 寒冷（每升一环 +1d6），请另外结算'; }
 };
@@ -86,6 +109,8 @@ function zoneWhenOf(t) {
     var w = '';
     if (/(?:在|于)(?:其中|该区域内?|区域内|范围内|光环内|其内)?\s*开始(?:其|它的|他的|该生物的)?回合|(?:进入|或)[^。；;]{0,6}回合开始|回合开始时(?:位于|处于|仍在|身处)/.test(t)) w += 's';
     if (/(?:在|于)(?:其中|该区域内?|区域内|范围内|光环内|其内)\s*结束(?:其|它的|他的|该生物的)?回合|结束(?:其|它的)?回合时(?:位于|处于|仍在|身处)|回合结束时(?:位于|处于|仍在|身处)|(?:进入|或)[^。；;]{0,6}回合结束/.test(t)) w += 'e';
+    if (/每移动\s*5\s*尺/.test(t)) w += 'm'; // 荆棘丛生：在区域里每移动 5 尺受一次伤害
+    else if (/进入(?:或|该|此|这|区域|光环|球状|立方|柱状|云|墙|棘墙|蛛网|漩涡|风暴|虫群)/.test(t)) w += 'n'; // 进入区域时结算（移动后提示）
     return w;
 }
 
@@ -379,6 +404,8 @@ function finishAction(a, sh) {
     var c = sheetCasting(sh);
     var fix = SPELL_FIX[String(a.name || '').trim()];
     if (fix) fix(a);
+    var zt = ZONE_TIMING[String(a.name || '').trim()];
+    if (zt) { a.zoneWhen = zt.w; if (zt.once) a.oncePerTurn = true; a.trigKind = zt.trigKind || ''; a.trigType = zt.trigType || ''; }
     var mk = MARK_SPELLS[String(a.name || '').trim()];
     if (mk) { // 脆弱诅咒 / 猎人印记：施放 = 给目标挂标记（不造成伤害），之后命中它时自动加伤
         a.kind = 'effect'; a.status = mk.st; a.damage = ''; a.parts = []; a.save = ''; a.spellAttack = false; a.dmgMod = false;
@@ -1446,8 +1473,8 @@ function renderActionBar() {
     bar.innerHTML = '<div class="ab-line"><b>⚡ ' + escapeHtml(a.name) + '</b><span class="tt-hint">' + escapeHtml(hint) + '</span></div>' +
         (sizeTxt ? '<div class="ab-line">' + sizeTxt + '</div>' : '') + zDone +
         '<div class="ab-line"><span>目标 ' + n + (a.pick && ar.shape && !m0.zoneId ? ' / ' + (a.targets || 1) : '') + '：' + escapeHtml(names.join('、') || '—') + '</span>' +
-        '<button class="tt-btn small primary" data-ab="go">' + (m0.zoneMoved ? '⚡ 结算（Enter）' : '结算（Enter）') + '</button>' +
-        (a.zone && ar.shape && !m0.zoneId && (m0.locked || isPathShape(ar)) ? '<button class="tt-btn small" data-ab="place" title="只把区域放到地图上（施法、扣法术位、专注），现在不结算伤害">只放置，不结算</button>' : '') +
+        '<button class="tt-btn small primary" data-ab="go"' + (a.noCast && a.zone && !m0.zoneId ? ' title="这个法术施放时不造成伤害：只把区域放到地图上（施法、扣法术位、专注），之后进入 / 移动 / 回合开始结束时再按提示结算">放置区域（Enter）' : '>' + (m0.zoneMoved ? '⚡ 结算（Enter）' : '结算（Enter）')) + '</button>' +
+        (a.zone && !a.noCast && ar.shape && !m0.zoneId && (m0.locked || isPathShape(ar)) ? '<button class="tt-btn small" data-ab="place" title="只把区域放到地图上（施法、扣法术位、专注），现在不结算伤害">只放置，不结算</button>' : '') +
         (m0.zoneId ? '' : '<button class="tt-btn small" data-ab="edit">修改</button>') +
         '<button class="tt-btn small" data-ab="cancel" title="右键：撤销上一个目标 / 点，没有可撤的时候取消">' + (m0.zoneMoved ? '不结算（Esc）' : '取消（Esc）') + '</button>' +
         '<span class="tt-hint">右键撤销上一个</span></div>';
@@ -1459,6 +1486,7 @@ function confirmActionTargeting() {
     var m = actionMode;
     if (!m) return;
     if (m.caster) m.caster = scene.items[m.caster.id] || null; // 用最新的棋子数据（状态可能变了）
+    if (m.act.noCast && m.act.zone && !m.zoneId && m.act.area && m.act.area.shape) { placeZoneOnly(); return; } // 荆棘丛生这类：施放时不结算，只放区域
     var a = m.act, ids = [];
     Object.keys(m.targets).forEach(function(id) { if (scene.items[id]) for (var k = 0; k < (multiHit(a) ? +m.targets[id] || 1 : 1); k++) ids.push(id); }); // 同一个目标选了几次就结算几次
     if (!ids.length && !a.conc) { notice('还没有选择目标', true); return; }
@@ -1523,7 +1551,7 @@ function confirmActionTargeting() {
         zone: !!m.zoneId, concBy: zoneConcBy(m.zoneId), // 区域重新结算：不能被反制；施加的状态算在施放者的专注上
         magic: !!(a.magic || a.isSpell), school: a.school || '', parts: a.parts || [], mastery: a.kind === 'attack' ? a.mastery || '' : '',
         slotLevel: !m.zoneId && slotWillSpend(a, m.sheetId) ? a.slotLevel : 0, melee: melee, onceDice: a.onceDice || '', // 真的会扣位才记（被反制时退还）
-        savage: !!a.savage, empower: a.empower || 0, pierce: a.pierce || '',
+        savage: !!a.savage, empower: a.empower || 0, pierce: a.pierce || '', each: !!a.each && a.kind === 'auto',
         keepDmg: a.kind === 'save' && !!a.keepDmg, condHp: a.kind === 'save' ? a.condHp || 0 : 0, missHalf: a.kind === 'attack' && !!a.missHalf, // 斩击法术 / 放逐斩 / 闪电箭矢（tabletop-wspell.js）
         status: def ? statusWithTurnEffects(Object.assign({ id: def.id, name: def.name, color: def.color, icon: def.icon, rounds: a.rounds || 0 }, statusDefExtras(def),
             (def.id === 'hexcurse' || def.id === 'hexed' || def.id === 'huntmark') && m.caster ? { by: m.caster.id } : {}, statusGroupExtras(a)), a) : null // 诅咒 / 印记记下施加者（只有他的攻击加伤）
@@ -1575,7 +1603,7 @@ function endOldConcZones(casterId) {
 // 选中后可「对区域内结算」（生物进入 / 在其中结束回合时）；施放者失去专注时自动移除
 function zoneAct(a) {
     return { name: a.name, kind: a.kind, attack: a.attack || '', damage: a.damage || '', dtype: a.dtype || '', save: a.save || '', dc: a.dc || 0,
-        half: !!a.half, status: a.status || '', rounds: a.rounds || 0, oncePerTurn: !!a.oncePerTurn, isSpell: !!a.isSpell,
+        half: !!a.half, status: a.status || '', rounds: a.rounds || 0, oncePerTurn: !!a.oncePerTurn, isSpell: !!a.isSpell, trigKind: a.trigKind || '', trigType: a.trigType || '',
         magic: !!a.magic, school: a.school || '', parts: a.parts || [], enemiesOnly: !!a.enemiesOnly, zoneWhen: a.zoneWhen || '',
         choose: !!(a.choose || a.pick), repeatSave: !!a.repeatSave, dot: a.dot || '', until: a.until || '', keepDmg: !!a.keepDmg, hidden: !!a.hidden,
         also: a.also || [], dmgEnd: !!a.dmgEnd, dmgSave: !!a.dmgSave, stSpd0: !!a.stSpd0, stDep: !!a.stDep, stResist: a.stResist || null };
@@ -1659,6 +1687,8 @@ function zoneShapeOf(z) {
 function zoneRetrigger(z, moved) {
     if (!z || !z.zone || !z.zone.act) return;
     var a = JSON.parse(JSON.stringify(z.zone.act));
+    if (a.trigKind === 'auto') { a.kind = 'auto'; a.save = ''; a.half = false; } // 火墙：之后进入 / 回合结束直接受伤，不豁免
+    if (a.trigType) a.dtype = a.trigType; // 棘墙：之后的伤害是挥砍
     a.area = { shape: '', size: 0, width: 5, self: false };
     a.targets = 99; a.range = 0; a.rangeLong = 0; a.reach = 0;
     actionMode = { act: a, caster: scene.items[z.zone.caster] || null, targets: {}, aim: null, locked: false, zoneId: z.id, zoneMoved: !!moved };
@@ -1675,16 +1705,77 @@ function zoneRetrigger(z, moved) {
     requestRender();
 }
 
-function zoneResolveOn(z, tokId) {
+// times > 1：荆棘丛生按移动的尺数结算（每 5 尺一次，伤害骰 ×次数）；anyway = 不检查现在是否还在区域里（已经走出去了也要算路上的伤害）
+function zoneResolveOn(z, tokId, times, anyway) {
     var t = scene.items[tokId];
     if (!z || !z.zone || !z.zone.act || !t) return;
     zoneRetrigger(z);
     if (!actionMode) return;
     actionMode.targets = {};
-    if (tokenInShape(t, zoneShapeOf(z))) actionMode.targets[t.id] = true;
+    if (anyway || tokenInShape(t, zoneShapeOf(z))) actionMode.targets[t.id] = true;
     else notice('「' + (t.label || '') + '」已经不在「' + (z.label || '区域') + '」里了', true);
+    if (times > 1) {
+        var a = actionMode.act;
+        a.damage = diceTimes(a.damage, times);
+        (a.parts || []).forEach(function(p) { p.dice = diceTimes(p.dice, times); });
+        a.name = (a.name || '') + '（移动 ' + times * 5 + ' 尺）';
+    }
     renderActionBar();
     requestRender();
+}
+// 「2d4」×3 →「6d4」，「1d6+2」×2 →「2d6+4」
+function diceTimes(expr, n) {
+    return String(expr || '').replace(/\s/g, '').replace(/(\d*)d(\d+)|(\d+)/g, function(m0, c, sd, flat) {
+        return flat != null ? String(+flat * n) : ((+c || 1) * n) + 'd' + sd;
+    });
+}
+
+// 棋子移动后（拖动 / 方向键，由移动的那一端发）：在「每移动 5 尺受伤」的区域里走了多远、有没有走进「进入时结算」的区域，
+// 以及自己跟着走的光环有没有移到别的生物身上 → 服务器记一条给区域主人 / GM 的提示（op zone.hint），记录里点按钮结算
+function zoneMoveCheck(id, orig, trail) {
+    var t = scene.items[id];
+    if (!t || t.kind !== 'token' || !orig || isDeadToken(t)) return;
+    var g = gridSize(), hw = (t.w || g) / 2, hh = (t.h || g) / 2;
+    var pts = [{ x: orig.x + hw, y: orig.y + hh }];
+    (trail || []).forEach(function(p) { pts.push({ x: orig.x + hw + p.x, y: orig.y + hh + p.y }); });
+    pts.push({ x: t.x + hw, y: t.y + hh });
+    var total = 0;
+    for (var i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    if (total < 1) return;
+    // 沿路径每 ~1/8 格取一个点（最多 400 个）
+    var step = Math.max(g / 8, total / 400), samples = [pts[0]];
+    for (var k = 1; k < pts.length; k++) {
+        var a0 = pts[k - 1], b0 = pts[k], L = Math.hypot(b0.x - a0.x, b0.y - a0.y), n = Math.max(1, Math.ceil(L / step));
+        for (var j = 1; j <= n; j++) samples.push({ x: a0.x + (b0.x - a0.x) * j / n, y: a0.y + (b0.y - a0.y) * j / n });
+    }
+    var at = function(p) { var c = {}; for (var key in t) c[key] = t[key]; c.x = p.x - hw; c.y = p.y - hh; return c; };
+    sortedItems().forEach(function(z) {
+        var w = z.zone && z.zone.act && z.zone.act.zoneWhen;
+        if (!w || z.id === id) return;
+        if (z.follow === id) { // 自己的光环跟着自己走：移到了哪些生物身上
+            if (w.indexOf('n') < 0) return;
+            var shp0 = zoneShapeOf(z), dx = pts[pts.length - 1].x - pts[0].x, dy = pts[pts.length - 1].y - pts[0].y;
+            if (shp0.type !== 'circle') return;
+            var moved = Math.hypot((z.x || 0) - (orig.x + hw), (z.y || 0) - (orig.y + hh)) > 1; // 服务器可能已经把光环挪过来了
+            var before = { type: 'circle', x: moved ? shp0.x - dx : shp0.x, y: moved ? shp0.y - dy : shp0.y, r: shp0.r };
+            var after = { type: 'circle', x: before.x + dx, y: before.y + dy, r: shp0.r };
+            sortedItems().forEach(function(o) {
+                if (o.kind !== 'token' || o.id === id || !zoneEligible(z, o) || tokenInShape(o, before) || !tokenInShape(o, after)) return;
+                op({ op: 'zone.hint', ids: [z.id, o.id], mode: 'aura' });
+            });
+            return;
+        }
+        if (!zoneEligible(z, t)) return;
+        var shp = zoneShapeOf(z), inside = samples.map(function(p) { return tokenInShape(at(p), shp); });
+        if (w.indexOf('m') >= 0) { // 在区域里移动的距离（取样点都在区域里的那一段）
+            var px = 0;
+            for (var q = 1; q < samples.length; q++) if (inside[q]) px += Math.hypot(samples[q].x - samples[q - 1].x, samples[q].y - samples[q - 1].y);
+            var ft = pxToFt(px);
+            if (ft >= 4.5) op({ op: 'zone.hint', ids: [z.id, id], mode: 'move', text: String(Math.round(ft)) });
+        } else if (w.indexOf('n') >= 0 && !inside[0] && inside.some(Boolean)) {
+            op({ op: 'zone.hint', ids: [z.id, id], mode: 'enter' });
+        }
+    });
 }
 
 // 换回合：刚结束回合 / 刚开始回合的生物在持续区域里 → 给控制区域的一端（GM 或施放者的玩家）一个结算按钮

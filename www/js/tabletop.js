@@ -2808,7 +2808,7 @@ function onPointerUp(e) {
         if (movedZones.length === 1) { var mz = movedZones[0]; setTimeout(function() { if (!actionMode && scene.items[mz.id]) zoneRetrigger(scene.items[mz.id], true); }, 50); }
         queueItems(patches);
         if (!blocked) setTimeout(function() { if (!portalAfterMove(g.orig)) checkPortals(Object.keys(g.orig)); }, 50);
-        Object.keys(g.orig).forEach(function(mid) { oaCheckMove(mid, g.orig[mid], g.trail); }); // 借机攻击提示
+        Object.keys(g.orig).forEach(function(mid) { oaCheckMove(mid, g.orig[mid], g.trail); if (!blocked) zoneMoveCheck(mid, g.orig[mid], g.trail); }); // 借机攻击提示；区域：移动 / 进入
         break;
     case 'wvert':
         wallVertexUp(g);
@@ -3045,6 +3045,7 @@ function onKeyDown(e) {
             patches.forEach(function(p) { before[p.id] = { x: scene.items[p.id].x || 0, y: scene.items[p.id].y || 0 }; });
             patchItems(patches);
             setTimeout(function() { portalAfterMove(before); }, 50); // 方向键走进自动传送门
+            Object.keys(before).forEach(function(mid) { zoneMoveCheck(mid, before[mid], null); }); // 区域：移动 / 进入
         }
     }
 }

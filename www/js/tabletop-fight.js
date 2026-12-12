@@ -229,6 +229,8 @@ function fightLogBtns(e) {
     if ((p[0] === 'ssave' || p[0] === 'ssavea') && mine(p[1])) return ' <button class="tt-btn small primary" data-ssave="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '"' +
         (p[0] === 'ssavea' ? ' data-sadv="1" title="受到伤害触发的豁免：具有优势（塔莎狂笑术）">🎲 豁免（优势）' : '>🎲 豁免') + '</button>';
     if (p[0] === 'mv' && mine(p[1])) return ' <button class="tt-btn small primary" data-mv="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '" title="主动移动了 5 尺以上才点（被推开等不算）">💥 结算伤害</button>';
+    if ((p[0] === 'zm' || p[0] === 'zn') && scene.items[p[1]] && scene.items[p[2]] && (me.gm || mineTok(scene.items[p[1]]))) // 区域：移动 / 进入（zoneMoveCheck）
+        return ' <button class="tt-btn small primary" data-zm="' + escapeHtml(p[1] + ':' + p[2] + ':' + (p[0] === 'zm' ? p[3] : '0')) + '">⚡ 结算</button><button class="tt-btn small" data-trigfocus="' + escapeHtml(p[2]) + '">定位</button>';
     if (p[0] === 'dot' && mine(p[1])) return ' <button class="tt-btn small primary" data-dot="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '">🔥 结算伤害</button>';
     if (p[0] === 'la' && me.gm) return ' ' + p[1].split(',').map(function(id) {
         var t = scene.items[id];
@@ -262,6 +264,7 @@ function fightLogClick(el) {
     if (d.oa) { var p = d.oa.split(':'); startOA(p[0], p[1]); return true; }
     if (d.ssave) { op({ op: 'fight.save', ids: [d.ssave], mode: d.sadv ? 'statusadv' : 'status', text: d.st }); el.disabled = true; return true; }
     if (d.dot) { op({ op: 'fight.dot', ids: [d.dot], text: d.st }); el.disabled = true; return true; }
+    if (d.zm) { var zq = d.zm.split(':'), zn = +zq[2] || 0; zoneResolveOn(scene.items[zq[0]], zq[1], zn, zn > 0); el.disabled = true; return true; }
     if (d.mv) { op({ op: 'fight.mv', ids: [d.mv], text: d.st }); el.disabled = true; return true; }
     if (d.concsave) { op({ op: 'fight.save', ids: [d.concsave], mode: 'conc', dc: parseInt(d.dc, 10) || 10, text: d.log || '' }); el.remove(); return true; }
     if (d.mst) return masteryClick(el);
