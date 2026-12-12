@@ -49,6 +49,7 @@ type TTActionReq struct {
 	Melee         bool                   `json:"melee"`     // a melee attack (防御式决斗, 顺势斩)
 	OnceDice      string                 `json:"onceDice"`  // 多目标攻击只加一次的骰子（奥法火器 +1d8）：加在第一个命中的目标上
 	Savage        bool                   `json:"savage"`    // 凶蛮打手：第一个命中的目标，武器伤害掷两次取高
+	Each          bool                   `json:"each"`      // auto：每个目标（每发飞镖）单独掷伤害（魔法飞弹）
 	Empower       int                    `json:"empower"`   // 强效法术：伤害骰里至多 N 颗低于平均值的重掷一次
 	Pierce        string                 `json:"pierce"`    // 元素掌控：这种伤害类型无视抗性
 	KeepDmg       bool                   `json:"keepDmg"`   // 豁免只决定状态，伤害照常全额（斩击法术：额外伤害随攻击造成，豁免只防倒地 / 恐慌…）
@@ -474,6 +475,11 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		a.Empower = 0
 	}
 	a.Pierce = ttCleanName(strings.TrimSuffix(strings.TrimSpace(a.Pierce), "伤害"), 8, "")
+	if a.Each && a.Kind == "auto" && a.Damage != "" { // 每个目标单独掷：先校验表达式
+		if _, err := RollTabletopDice(a.Damage); err != nil {
+			return http.StatusBadRequest, err.Error()
+		}
+	}
 	if a.Kind == "attack" && a.Damage != "" { // a crit doubles the dice: make sure that still rolls
 		if _, err := RollTabletopDice(ttDoubleDice(a.Damage)); err != nil {
 			return http.StatusBadRequest, err.Error()
@@ -499,8 +505,9 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 	}
 	magic := a.Magic || a.Spell
 	res.Magic = magic
+	each := a.Each && a.Kind == "auto" // 魔法飞弹：每发飞镖单独掷
 	var sharedParts []*TTDiceResult
-	if a.Kind == "save" || a.Kind == "auto" {
+	if a.Kind == "save" || (a.Kind == "auto" && !each) {
 		for _, p := range parts {
 			r, err := RollTabletopDice(p.Dice)
 			if err != nil {
@@ -513,7 +520,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 
 	// one shared roll for area / save / healing effects
 	var shared *TTDiceResult
-	if a.Damage != "" && a.Kind != "attack" && a.Kind != "effect" {
+	if a.Damage != "" && a.Kind != "attack" && a.Kind != "effect" && !each {
 		r, err := RollTabletopDice(a.Damage)
 		if err != nil {
 			return http.StatusBadRequest, err.Error()
@@ -924,6 +931,20 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 			for _, r := range sharedParts {
 				extra = append(extra, r.Total)
+			}
+			if each { // 每个目标单独掷（表达式开头已校验过）
+				if a.Damage != "" {
+					if r, err := RollTabletopDice(a.Damage); err == nil {
+						h.Damage = r
+						dmg = r.Total
+					}
+				}
+				for _, p := range parts {
+					if r, err := RollTabletopDice(p.Dice); err == nil {
+						h.Parts = append(h.Parts, r)
+						extra = append(extra, r.Total)
+					}
+				}
 			}
 
 		case "heal", "temp", "effect":

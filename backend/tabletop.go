@@ -1034,6 +1034,11 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			return st, msg
 		}
 
+	case "zone.hint": // 生物在持续区域里移动 / 进入区域（tabletop_fight.go）
+		if st, msg := room.applyZoneHint(u, gm, req); st != 0 {
+			return st, msg
+		}
+
 	case "table", "table.delete", "table.roll":
 		if st, msg := room.applyTable(u, req); st != 0 {
 			return st, msg

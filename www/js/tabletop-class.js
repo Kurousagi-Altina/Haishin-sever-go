@@ -1117,6 +1117,38 @@ function pendingSaveNotice(entry) {
 
 // ===== 行动框：巨武器战斗（双手近战武器，伤害骰掷出 1 或 2 按 3 算） =====
 var RE_GWF = /巨武器战斗|great\s*weapon\s*fighting/i;
+// 武器怎么握：{grip: 'two' 双手 / 'vers' 多用（可双手握）/ '' 不适用, one, die（多用的单手 / 双手伤害骰）}。
+// 先看武器词条；卡上常常只写名字（「月影·白牙·巨锤」），没写词条就按名字里的基础武器认（玩家手册 2024 武器表）
+var GWF_TWO_NAME = /巨斧|巨剑|巨锤|巨棒|(?<!三叉)戟|长柄刀|长矛|骑枪|greataxe|greatsword|maul|greatclub|halberd|glaive|pike|lance/i;
+var GWF_VERS_NAME = [[/三叉戟|trident/i, '1d8', '1d10'], [/长剑|longsword/i, '1d8', '1d10'], [/战斧|battleaxe/i, '1d8', '1d10'], [/战锤|warhammer/i, '1d8', '1d10'],
+    [/战镐|war\s*pick/i, '1d8', '1d10'], [/长棍|quarterstaff/i, '1d6', '1d8'], [/矛|spear/i, '1d6', '1d8']];
+function gwfGrip(at) {
+    var props = String(at && at.props || ''), name = String(at && at.name || '').replace(/\s/g, '');
+    if (/弓|弩|bow|弹药|ammunition|枪械|firearm/i.test(name + ' ' + props)) return { grip: '' }; // 双手远程武器不算（巨武器战斗只管近战）
+    var vm = props.match(/(?:多用|versatile|双手)\s*[（(]?\s*(\d*d\d+)/i); // 「多用（1d10）」「双手 1d10」= 多用武器的双手伤害骰
+    var vn = GWF_VERS_NAME.filter(function(v) { return v[0].test(name); })[0];
+    if (/多用|versatile/i.test(props) || vm) return { grip: 'vers', one: vn ? vn[1] : '', die: vm ? vm[1] : vn ? vn[2] : '' };
+    if (/双手|two-?handed/i.test(props) || GWF_TWO_NAME.test(name) || /双手/.test(name)) return { grip: 'two' };
+    if (vn) return { grip: 'vers', one: vn[1], die: vn[2] };
+    return { grip: '' };
+}
+// 伤害骰全部保底 3（「2d6+5」→「2d6mi3+5」）
+function gwfDice(s) { return String(s || '').replace(/(\d*d\d+)(?![\dmr!k])/gi, '$1mi3'); }
+// 多用武器双手握：单手伤害骰换成双手的（只在卡上写的正好是单手骰时换）
+function gwfTwoHand(dmg, g) {
+    dmg = String(dmg || '').replace(/\s/g, '');
+    if (!g || !g.die || !g.one || g.one === g.die) return dmg;
+    var re = new RegExp('^' + g.one.replace(/^1d/, '1?d') + '(?!\\d)', 'i');
+    return re.test(dmg) ? dmg.replace(re, g.die) : dmg;
+}
+// 角色卡武器行：有巨武器战斗时，双手武器的「伤害」按钮直接保底 3；多用武器另给一个「双手」按钮（换成双手伤害骰再保底 3）
+function gwfSheetDamage(sh, at) {
+    if (!at || !at.damage || !sh || !sheetHasEntry(sh, RE_GWF)) return null;
+    var g = gwfGrip(at), d = String(at.damage).replace(/\s/g, '');
+    if (g.grip === 'two') return { two: false, expr: gwfDice(d) };
+    if (g.grip === 'vers') return { two: true, expr: gwfDice(gwfTwoHand(d, g)), shown: gwfTwoHand(d, g) };
+    return null;
+}
 function gwfSync(a, caster, sh) {
     var lab = $('acGwfWrap');
     if (!lab) return false;
@@ -1124,17 +1156,18 @@ function gwfSync(a, caster, sh) {
     $('acGwf').checked = false;
     var s = sh || (caster && caster.sheet && sheets[caster.sheet]);
     if (!caster || a.kind !== 'attack' || a.isSpell || a.gwfAdded || !s || !hintOn('hintFeat') || !sheetHasEntry(s, RE_GWF)) return false;
-    var props = String(a.props || ''), melee = !(a.range > 0) || a.reach > 0;
-    if (!melee || !/双手|多用|two-?handed|versatile/i.test(props)) return false;
-    $('acGwf').checked = /双手|two-?handed/i.test(props); // 多用武器默认不勾（双手握持时自己勾上）
+    var g = gwfGrip(a), melee = !(a.range > 0) || a.reach > 0 || /投掷|thrown/i.test(String(a.props || ''));
+    if (!melee || !g.grip) return false;
+    a.gwfGrip = g;
+    $('acGwf').checked = g.grip === 'two'; // 多用武器默认不勾（双手握持时自己勾上，伤害骰换成双手的）
     lab.style.display = '';
     return true;
 }
 function gwfApply(a) {
     if (!$('acGwfWrap') || $('acGwfWrap').style.display === 'none' || !$('acGwf').checked || a.gwfAdded) return;
-    var mi = function(s) { return String(s || '').replace(/(\d*d\d+)(?![\dmr!k])/gi, '$1mi3'); };
-    a.damage = mi(a.damage);
-    (a.parts || []).forEach(function(p) { p.dice = mi(p.dice); });
+    if (a.gwfGrip && a.gwfGrip.grip === 'vers') a.damage = gwfTwoHand(a.damage, a.gwfGrip);
+    a.damage = gwfDice(a.damage);
+    (a.parts || []).forEach(function(p) { p.dice = gwfDice(p.dice); });
     a.gwfAdded = true;
 }
 
