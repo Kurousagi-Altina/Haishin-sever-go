@@ -272,7 +272,7 @@ function wbTargetMods(a, caster, tgt, o, notes) {
     var unarmed = /徒手|unarmed/i.test(a.name || ''), side = tokenSide(caster);
     var src = statusList(caster).filter(function(s) { return s.wb && !s.wb.aura; }).map(function(s) { return { s: s, by: caster }; });
     sortedItems().forEach(function(t) { // 光环（十字军披风）：盟友或自己在范围内
-        if (t.kind !== 'token' || isDeadToken(t)) return;
+        if (t.kind !== 'token' || outOfPlay(t)) return;
         statusList(t).forEach(function(s) {
             if (!s.wb || !s.wb.aura) return;
             if (t.id !== caster.id && (tokenSide(t) !== side || creatureDist(t, caster) > s.wb.aura)) return;
@@ -326,7 +326,7 @@ function wsLogClick(d, ent, c, csh, tgt, el) {
         el.remove();
         var tier = wsTier(csh), cm = castingMod(csh), dmg = (tier ? tier + 'd8' : '') + (cm ? signed(cm) : '');
         dmg = dmg.replace(/^\+/, '') || '0';
-        var near = sortedItems().filter(function(o) { return o.kind === 'token' && o.id !== tgt.id && o.id !== c.id && isCreature(o) && !isDeadToken(o) && creatureDist(o, tgt) <= 5; });
+        var near = sortedItems().filter(function(o) { return o.kind === 'token' && o.id !== tgt.id && o.id !== c.id && isCreature(o) && !outOfPlay(o) && creatureDist(o, tgt) <= 5; });
         openActionDialog(cxBase({ name: '翠炎剑·跳跃', kind: 'auto', damage: dmg, dtype: '火焰', cost: 'n', magic: true, range: 60,
             scaleNote: '翠炎剑：选「' + (tgt.label || '目标') + '」5 尺内另一个你看得见的生物（' + (near.length ? '附近：' + near.map(function(o) { return o.label || '未命名'; }).join('、') : '附近没有别的生物') + '）' }), c, csh);
         if (near.length === 1) act.presetTargets = [near[0].id];
@@ -336,7 +336,7 @@ function wsLogClick(d, ent, c, csh, tgt, el) {
         masteryDone[d.log + ':splash'] = true;
         el.remove();
         var L = Math.max(3, parseInt(String(r.name || '').match(/(\d)\s*环/) ? RegExp.$1 : 3, 10));
-        var around = sortedItems().filter(function(o) { return o.kind === 'token' && o.id !== tgt.id && isCreature(o) && !isDeadToken(o) && creatureDist(o, tgt) <= 10; });
+        var around = sortedItems().filter(function(o) { return o.kind === 'token' && o.id !== tgt.id && isCreature(o) && !outOfPlay(o) && creatureDist(o, tgt) <= 10; });
         openActionDialog(cxBase({ name: '闪电箭矢·溅射', kind: 'save', save: 'dex', dc: spellDCOf(csh), half: true, damage: (2 + L - 3) + 'd8', dtype: '闪电', cost: 'n', magic: true, isSpell: true, range: 600, targets: Math.max(1, around.length),
             scaleNote: '闪电箭矢：「' + (tgt.label || '目标') + '」周围 10 尺内的每个生物（已选好 ' + around.length + ' 个，可以增减）；升环了请把伤害改成多几 d8' }), c, csh);
         act.presetTargets = around.map(function(o) { return o.id; });

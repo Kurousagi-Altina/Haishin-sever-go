@@ -283,7 +283,7 @@ func (room *TTRoom) applyInit(u ttUser, gm bool, req *ttOpRequest) (int, string)
 	var changed []map[string]interface{}
 	for _, id := range req.IDs {
 		it := sc.Items[id]
-		if it == nil || it["kind"] != "token" {
+		if it == nil || it["kind"] != "token" || ttBool(it["hidden"]) { // GM 隐藏的棋子不掷先攻
 			continue
 		}
 		owner, _ := it["owner"].(string)
@@ -379,11 +379,21 @@ func (room *TTRoom) applyCombat(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		if len(order) == 0 {
 			return http.StatusBadRequest, "先攻列表是空的"
 		}
-		sc.Props["combat"] = ttCombatState(1, order[0])
+		first := -1
+		for i, it := range order { // 从第一个没有死亡 / 隐藏的开始
+			if !ttOutOfTurn(it) {
+				first = i
+				break
+			}
+		}
+		if first < 0 {
+			return http.StatusBadRequest, "先攻列表里没有可以行动的单位（都隐藏或死亡了）"
+		}
+		sc.Props["combat"] = ttCombatState(1, order[first])
 		sys("开始了战斗 · 第 1 轮")
 		room.ensureCombatRes(order)
-		room.turnStart(sc, order[0])
-		for _, c := range room.companionsOf(sc, order[0]) {
+		room.turnStart(sc, order[first])
+		for _, c := range room.companionsOf(sc, order[first]) {
 			room.turnStart(sc, c)
 		}
 	case "next", "prev":
@@ -405,14 +415,14 @@ func (room *TTRoom) applyCombat(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			if gone {
 				idx = after - 1
 			}
-			for step := 0; step < len(order); step++ { // dead creatures are skipped
+			for step := 0; step < len(order); step++ { // dead / GM-hidden creatures are skipped
 				idx++
 				if idx >= len(order) {
 					idx = 0
 					round++
 					sys("第 " + strconv.Itoa(round) + " 轮")
 				}
-				if !ttStatusIDs(order[idx])["dead"] {
+				if !ttOutOfTurn(order[idx]) {
 					break
 				}
 			}
@@ -432,7 +442,7 @@ func (room *TTRoom) applyCombat(u ttUser, gm bool, req *ttOpRequest) (int, strin
 					}
 					idx = len(order) - 1
 				}
-				if !ttStatusIDs(order[idx])["dead"] {
+				if !ttOutOfTurn(order[idx]) {
 					break
 				}
 			}
@@ -780,7 +790,7 @@ func (room *TTRoom) companionsOf(sc *TTScene, it map[string]interface{}) []map[s
 			continue
 		}
 		sh := room.tokenSheet(o)
-		if sh == nil || sh["kind"] != "summon" || sh["master"] != mid || sh["initMode"] == "own" || room.isDeadToken(o) { // 倒下的随从：没有回合效果
+		if sh == nil || sh["kind"] != "summon" || sh["master"] != mid || sh["initMode"] == "own" || room.isDeadToken(o) || ttBool(o["hidden"]) { // 倒下的 / 隐藏的随从：没有回合效果
 			continue
 		}
 		out = append(out, o)
@@ -805,6 +815,11 @@ func (room *TTRoom) partyToken(it map[string]interface{}) bool {
 		}
 	}
 	return false
+}
+
+// ttOutOfTurn: 先攻轮转跳过的单位——死亡状态，或被 GM 隐藏（隐藏的棋子不参与任何判定，显示出来后再加入）
+func ttOutOfTurn(it map[string]interface{}) bool {
+	return ttStatusIDs(it)["dead"] || ttBool(it["hidden"])
 }
 
 // isDeadToken: 死亡状态，或不是玩家角色、生命值归零（和客户端 isDeadToken 一致）——不参与任何判定

@@ -383,7 +383,7 @@ function coverInfo(att, tgt) {
     var by = '';
     if (level >= 0 && level < 2) {
         sortedItems().some(function(t) {
-            if (t.kind !== 'token' || t.id === att.id || t.id === tgt.id || (t.hidden && !me.gm) || !isCreature(t) || isDeadToken(t) || !visibleToMe(t)) return false; // 尸体不提供掩护
+            if (t.kind !== 'token' || t.id === att.id || t.id === tgt.id || (t.hidden && !me.gm) || !isCreature(t) || outOfPlay(t) || !visibleToMe(t)) return false; // 尸体不提供掩护
             var c = tokenCenter(t);
             if (distToSeg(c.x, c.y, a.x, a.y, b.x, b.y) < hitPx(t)) { by = t.label || '其他生物'; return true; }
             return false;
@@ -462,7 +462,7 @@ function rangeVerdict(rng, dist) {
 // 2024：5 尺内有看得见你、没失能的敌人 → 远程攻击劣势（怪物被玩家贴身也一样）
 function hostileAdjacent(att) {
     return sortedItems().some(function(t) {
-        return t.kind === 'token' && !t.hidden && t.id !== att.id && isCreature(t) && visibleToMe(t) && hostileTo(att, t) && !isDeadToken(t) &&
+        return t.kind === 'token' && !t.hidden && t.id !== att.id && isCreature(t) && visibleToMe(t) && hostileTo(att, t) && !outOfPlay(t) &&
             !['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified'].some(function(id) { return hasStatus(t, id); }) && creatureDist(att, t) <= 5;
     });
 }
@@ -581,7 +581,7 @@ function initText(it) {
 }
 
 // 「自动掷先攻」没勾（manualInit）的单位：群体自动掷时跳过（玩家自己点「掷先攻」掷自己的除外）
-function autoInitOK(t) { return !t.manualInit || (!me.gm && t.owner === me.name); }
+function autoInitOK(t) { return !t.hidden && (!t.manualInit || (!me.gm && t.owner === me.name)); } // GM 隐藏的棋子不掷先攻
 function initPending(t) { return !t.initRolled && !num(t.init, 0); } // 还没有先攻值
 // 提示自己控制的、要自己掷先攻的角色
 function promptManualInit() {
@@ -805,7 +805,7 @@ function renderCombatHud() {
             var down = (t.hpMax > 0 && num(t.hp, t.hpMax) <= 0) || hasStatus(t, 'dead');
             var cls = 'init-chip' + (c && t.id === c.turn ? ' active' : '') + (t.owner && t.owner === me.name ? ' mine' : '') +
                 (t.hidden || initHiddenFor(t) ? ' hid' : '') + (down ? ' down' : '');
-            var tip = escapeHtml((t.label || '未命名') + ' · 先攻 ' + (initText(t) || num(t.init, 0)) + (t.hidden ? ' · 地图上隐藏' : initHiddenFor(t) ? ' · 玩家看不到' : ''));
+            var tip = escapeHtml((t.label || '未命名') + ' · 先攻 ' + (initText(t) || num(t.init, 0)) + (t.hidden ? ' · 地图上隐藏：不参与判定，轮到时跳过（显示出来后恢复）' : initHiddenFor(t) ? ' · 玩家看不到' : ''));
             var col = escapeHtml(t.color || (t.owner ? '#1e88e5' : '#c62828'));
             var kb = initBreak(t), ib = kb ? '<span class="ib">' + kb.d + (signed(kb.b) || '+0') + '</span>' : ''; // 骰值 + 加值
             if (portrait) { // 带立绘：棋子图片 + 先攻值 + 名字

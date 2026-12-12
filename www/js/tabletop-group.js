@@ -8,7 +8,7 @@ var groupSel = { ids: [], area: null, results: {}, label: '', hideNums: false, q
 
 function groupHasAbilities(t) {
     var sh = abilSheet(t && t.sheet && sheets[t.sheet]);
-    return !!(sh && Array.isArray(sh.abilities) && sh.abilities.length) && !isDeadToken(t); // 死亡的不掷
+    return !!(sh && Array.isArray(sh.abilities) && sh.abilities.length) && !outOfPlay(t); // 死亡的不掷
 }
 
 function groupTokens() {

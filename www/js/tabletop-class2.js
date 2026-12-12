@@ -473,15 +473,15 @@ function x2TargetBtns(e, t, r) {
     if (!c || !csh || !mine || !tok) return h;
     var weaponHit = r.kind === 'attack' && hit && !r.spell && !/法术|戏法/.test(r.name || '');
     // 至圣斩：近战武器（或徒手）命中后，附赠动作
-    if (weaponHit && r.melee && clsOn('hcPaladin') && !isDeadToken(tok) && hasDivineSmite(csh) && !masteryDone[e.id + ':' + t.id + ':smite'])
+    if (weaponHit && r.melee && clsOn('hcPaladin') && !outOfPlay(tok) && hasDivineSmite(csh) && !masteryDone[e.id + ':' + t.id + ':smite'])
         h += btn('pldsm', '✨ 至圣斩', '至圣斩（附赠动作）：2d8 光耀，每高一环 +1d8；对邪魔 / 亡灵再 +1d8。' + (t.hit === 'crit' ? '这次是重击，骰子自动翻倍。' : '') + '可以选免费（圣武斩）或花法术位');
     // 命中后施放的法术（斩击法术、捕获打击、荆棘之雨）：卡上有就出按钮，不看职业开关（tabletop-wspell.js）
-    var rlist = weaponHit && !isDeadToken(tok) ? wsRiderList(csh, r, t) : [];
+    var rlist = weaponHit && !outOfPlay(tok) ? wsRiderList(csh, r, t) : [];
     if (rlist.length && !masteryDone[e.id + ':' + t.id + ':smite2'])
         h += btn('plsmite', '⚡ 命中后施法', '命中后附赠动作施放：' + rlist.map(function(x) { return x.s.name; }).join('、') + '。额外伤害随这次攻击造成' + (t.hit === 'crit' ? '（这次重击，骰子自动翻倍）' : '') + '，豁免只决定状态；目标自动选好');
     h += wsLogBtns(e, t, r, btn); // 翠炎跳跃 / 闪电溅射
     // 盾牌大师·盾击：攻击动作中的近战武器攻击命中 5 尺内的生物，每回合一次
-    if (weaponHit && r.melee && hintOn('hintFeat') && sheetFeat(csh, 'shieldmaster') && !isDeadToken(tok) && creatureDist(c, tok) <= 5 && !onceBtnUsed(c, 'sbKey') && !masteryDone[e.id + ':bash'])
+    if (weaponHit && r.melee && hintOn('hintFeat') && sheetFeat(csh, 'shieldmaster') && !outOfPlay(tok) && creatureDist(c, tok) <= 5 && !onceBtnUsed(c, 'sbKey') && !masteryDone[e.id + ':bash'])
         h += btn('ftbash', '🛡 盾击', '盾牌大师·盾击（每回合一次，装备着盾牌）：目标力量豁免（DC ' + (8 + abilMod(csh, 'str') + sheetProf(csh)) + '），失败推离 5 尺或倒地（你选）');
     // 双持：攻击动作用轻型武器攻击后，附赠动作用另一把武器追加攻击
     // 第一击必须是轻型武器；没有双持客时副手也要轻型，有双持客时副手是任何非双手近战武器
@@ -522,7 +522,7 @@ function x2Click(el, d) {
             el.remove();
             var tg = [tgt.id], key = wsRiderName(csh.spells[i] && csh.spells[i].name);
             if (key && WS_RIDERS[key].splash) sortedItems().forEach(function(o) { // 荆棘之雨：目标和它周围 5 尺内的每个生物
-                if (o.kind === 'token' && o.id !== tgt.id && isCreature(o) && !isDeadToken(o) && creatureDist(o, tgt) <= WS_RIDERS[key].splash) tg.push(o.id);
+                if (o.kind === 'token' && o.id !== tgt.id && isCreature(o) && !outOfPlay(o) && creatureDist(o, tgt) <= WS_RIDERS[key].splash) tg.push(o.id);
             });
             actPreset = { caster: c, targets: tg, cost: 'b', at: Date.now(), crit: crit };
             castFromSheet(csh, { kind: 'spell', idx: String(i) });

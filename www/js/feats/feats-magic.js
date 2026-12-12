@@ -166,7 +166,7 @@ registerFeat({
         if (sub !== 'swap') return;
         if (!combatState()) { notice('只有战斗中才能互换先攻', true); return; }
         if (fmIncap(it)) { notice('你处于失能状态，不能交换先攻', true); return; }
-        var side = tokenSide(it), cand = initOrder().filter(function(t) { return t.id !== it.id && tokenSide(t) === side && !fmIncap(t) && !isDeadToken(t); });
+        var side = tokenSide(it), cand = initOrder().filter(function(t) { return t.id !== it.id && tokenSide(t) === side && !fmIncap(t) && !outOfPlay(t); });
         if (!cand.length) { notice('先攻里没有可以交换的盟友', true); return; }
         ttAsk({
             title: '警戒：先攻互换', text: '选一名自愿的盟友交换先攻（你现在是 ' + it.init + '）',
