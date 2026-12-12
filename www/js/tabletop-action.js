@@ -1125,7 +1125,7 @@ function actionCandidates() {
 // 点选目标：同一位置叠着尸体和活着的生物时，优先活着的
 function actionHitAt(w) {
     var list = sortedItems().reverse().filter(function(t) { return t.kind === 'token' && hitItem(t, w) && seeable(t) && isCreatureToken(t) && visibleToMe(t); });
-    return list.filter(function(t) { return !isDeadToken(t); })[0] || list[0] || null;
+    return list.filter(function(t) { return !outOfPlay(t); })[0] || list[0] || null;
 }
 
 function inActionRange(t) {
@@ -1143,7 +1143,7 @@ function recomputeAreaTargets() {
     var sel = !!(a.pick || a.choose), help = sel && areaHelps(a), list = [];
     actionCandidates().forEach(function(t) {
         if (a.area.self && m.caster && t.id === m.caster.id && !help) return; // 从自身展开的范围默认不含自己（「由你选择」的增益可以含自己）
-        if (isDeadToken(t)) return; // 尸体不算
+        if (outOfPlay(t)) return; // 尸体不算
         if (a.enemiesOnly && m.caster && !hostileTo(m.caster, t)) return; // 灵体卫士这类：只影响敌人
         if (!tokenInShape(t, sh)) return;
         m.inArea[t.id] = true;
@@ -1192,8 +1192,8 @@ function removeTargetOnce(id) {
 function actionPointerDown(w, e) {
     var m = actionMode, a = m.act;
     var hit = actionHitAt(w);
-    if (hit && isDeadToken(hit) && !m.targets[hit.id] && !reviveAction(a)) { // 死亡的角色不参与判定（复活类法术除外）
-        if (!a.area.shape || m.locked) { notice('「' + (hit.label || '') + '」已经死亡，不能作为目标（复活类法术除外）', true); return; }
+    if (hit && outOfPlay(hit) && !m.targets[hit.id] && (hit.hidden || !reviveAction(a))) { // 死亡的角色不参与判定（复活类法术除外）；隐藏的一律不参与
+        if (!a.area.shape || m.locked) { notice('「' + (hit.label || '') + '」' + (hit.hidden ? '是隐藏的，不参与判定（先显示出来）' : '已经死亡，不能作为目标（复活类法术除外）'), true); return; }
         hit = null;
     }
     if (isPathShape(a.area)) {
@@ -1625,7 +1625,7 @@ function statusGroupExtras(a) {
 // 区域重新结算时这个生物默认算不算进去（zoneRetrigger 和回合提示共用）
 function zoneEligible(z, t) {
     var a = z.zone.act, cst = scene.items[z.zone.caster] || null, help = a.choose && areaHelps(a);
-    if (!isCreatureToken(t) || isDeadToken(t)) return false; // 尸体不算
+    if (!isCreatureToken(t) || outOfPlay(t)) return false; // 尸体不算
     if (cst && t.id === cst.id && z.follow === cst.id && !help) return false; // 跟着施放者的光环不含施放者自己
     if (a.enemiesOnly && cst && !hostileTo(cst, t)) return false; // 灵体卫士这类：只影响敌人
     if (a.choose && cst && (help ? hostileTo(cst, t) : !hostileTo(cst, t))) return false; // 「由你选择」：默认有益选友方、有害选敌方
@@ -1734,7 +1734,7 @@ function diceTimes(expr, n) {
 // 以及自己跟着走的光环有没有移到别的生物身上 → 服务器记一条给区域主人 / GM 的提示（op zone.hint），记录里点按钮结算
 function zoneMoveCheck(id, orig, trail) {
     var t = scene.items[id];
-    if (!t || t.kind !== 'token' || !orig || isDeadToken(t)) return;
+    if (!t || t.kind !== 'token' || !orig || outOfPlay(t)) return;
     var g = gridSize(), hw = (t.w || g) / 2, hh = (t.h || g) / 2;
     var pts = [{ x: orig.x + hw, y: orig.y + hh }];
     (trail || []).forEach(function(p) { pts.push({ x: orig.x + hw + p.x, y: orig.y + hh + p.y }); });

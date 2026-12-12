@@ -1588,7 +1588,7 @@ func (room *TTRoom) auraOfProtection(it map[string]interface{}, t *ttTraits) {
 	w, _ := ttNum(it["w"])
 	best, src := 0, ""
 	for oid, o := range sc.Items {
-		if o["kind"] != "token" || oid != id && ttBool(o["hidden"]) && !ttBool(it["hidden"]) { // 自己的灵光也在这里算（取最高，不叠加）
+		if o["kind"] != "token" || ttBool(o["hidden"]) { // 自己的灵光也在这里算（取最高，不叠加）；GM 隐藏的棋子不提供灵光
 			continue
 		}
 		osh := room.tokenSheet(o)

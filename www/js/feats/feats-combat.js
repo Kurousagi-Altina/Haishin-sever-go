@@ -56,7 +56,7 @@ function fcbAbilScore(sh, key) {
 // 出手的是这张卡的主人，目标命中（给「每回合一次」「重击」这类按钮用）
 function fcbOwnHit(e, t, r, ctx) {
     return r.kind === 'attack' && !!t && !!t.id && !!ctx.hit && !!ctx.mine && !!ctx.c && !!ctx.csh && !!ctx.osh && ctx.csh.id === ctx.osh.id &&
-        !!ctx.tok && !isDeadToken(ctx.tok);
+        !!ctx.tok && !outOfPlay(ctx.tok);
 }
 // 去掉记录里同一目标的几个同组按钮（点了其中一个，其余作废）
 function fcbDrop(el, key, subs, logId, tokId) {
@@ -382,7 +382,7 @@ registerFeat({
         if (sub === 'dismount') { cxDropStatus(it, 'mounted'); notice('已下马'); return; }
         if (sub !== 'mount') return;
         var near = sortedItems().filter(function(o) {
-            return o.kind === 'token' && o.id !== it.id && isCreatureToken(o) && !isDeadToken(o) && !hostileTo(it, o) && creatureDist(it, o) <= 10;
+            return o.kind === 'token' && o.id !== it.id && isCreatureToken(o) && !outOfPlay(o) && !hostileTo(it, o) && creatureDist(it, o) <= 10;
         });
         if (!near.length) { notice('10 尺内没有可以当坐骑的友方棋子', true); return; }
         ttAsk({ title: '🐴 骑乘', text: '选一个坐骑（体型要比你大一级才合规，请自己确认）：', choices: near.map(function(o) { return { label: o.label || '未命名', value: o.id }; }) }).then(function(v) {

@@ -122,9 +122,12 @@ function hostileTo(a, b) { var sa = sideCamp(tokenSide(a)), sb = sideCamp(tokenS
 // 复活类法术：可以选死亡的角色当目标（其他行动都不能）
 function reviveAction(a) { return !!a && a.kind === 'heal' && /复活|复生|起死回生|祈愿|revivify|raise\s*dead|resurrection|reincarnat|wish/i.test(a.name || ''); }
 function isDeadToken(t) { return !!t && (hasStatus(t, 'dead') || (!isPC(t) && t.hpMax > 0 && num(t.hp, t.hpMax) <= 0)); }
+// 不参与任何判定：死亡，或被 GM 隐藏（先攻、目标、范围、借机、掩护、灵光、群体检定、反应按钮……都跳过；显示出来后再参与）
+function outOfPlay(t) { return isDeadToken(t) || !!(t && t.hidden); }
 
 function canReact(t) {
     if (hasStatus(t, 'dead') || (t.hpMax > 0 && num(t.hp, t.hpMax) <= 0)) return false;
+    if (t.hidden) return false; // GM 隐藏的棋子不参与判定
     if (hasStatus(t, 'slowspell')) return false; // 缓慢术：不能执行反应
     if (['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified', 'turned', 'banished'].some(function(id) { return hasStatus(t, id); })) return false; // 受驱散 / 放逐：失能
     return !(t.econ && t.econ.r);
@@ -153,7 +156,7 @@ function meleeReach(t) {
 function oaCheckMove(id, orig, trail) {
     if (!hintOn('hintOA') || !combatState()) return;
     var t = scene.items[id];
-    if (!t || t.kind !== 'token' || !isCreatureToken(t) || isDeadToken(t) || tokenSide(t) === 'neutral') return;
+    if (!t || t.kind !== 'token' || !isCreatureToken(t) || outOfPlay(t) || tokenSide(t) === 'neutral') return;
     var tsh = t.sheet && sheets[t.sheet], flyby = !!(tsh && sheetHasEntry(tsh, /飞掠|flyby/i)), dis = hasStatus(t, 'disengaged');
     var g = gridSize(), hw = (t.w || g) / 2, hh = (t.h || g) / 2;
     var pts = [{ x: orig.x + hw, y: orig.y + hh }];
@@ -861,7 +864,7 @@ function sneakBtns(e, t, r) {
     var why = [], adv = /^2d20kh1/i.test(String(t.attack && t.attack.expr || '').replace(/\s/g, ''));
     if (adv) why.push('有优势');
     if (tgt && sortedItems().some(function(o) {
-        return o.kind === 'token' && o.id !== c.id && o.id !== tgt.id && isCreature(o) && !isDeadToken(o) && tokenSide(o) === tokenSide(c) &&
+        return o.kind === 'token' && o.id !== c.id && o.id !== tgt.id && isCreature(o) && !outOfPlay(o) && tokenSide(o) === tokenSide(c) &&
             !['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified'].some(function(s) { return hasStatus(o, s); }) && creatureDist(o, tgt) <= 5;
     })) why.push('目标 5 尺内有盟友');
     var ok = why.length > 0 && !/^2d20kl1/i.test(String(t.attack && t.attack.expr || '').replace(/\s/g, ''));

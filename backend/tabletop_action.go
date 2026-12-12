@@ -653,6 +653,10 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			h.Note = "已经死亡，不参与判定"
 			continue
 		}
+		if ttBool(it["hidden"]) { // GM 隐藏的棋子不参与任何判定
+			h.Note = "隐藏中，不参与判定"
+			continue
+		}
 		conds := ttStatusIDs(it)
 		tr := room.traitsOf(it)
 		addNote := func(s string) {

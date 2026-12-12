@@ -234,7 +234,7 @@ function cxTargetBtns(e, t, r) {
     };
     if (clsOn('hcFighter') && r.kind === 'attack' && c && csh && mine && !r.spell) {
         var weapon = !/法术|戏法/.test(r.name || '');
-        var alive = tok && !isDeadToken(tok);
+        var alive = tok && !outOfPlay(tok);
         if (hit && weapon && alive && hasStatus(c, 'giantmight') && !masteryDone[e.id + ':gm'] && !(c.econ && c.econ.gmKey && c.econ.gmKey === turnKey()))
             h += btn('giant', '巨人之力 +' + giantDie(csh), '巨人之力：每回合一次，武器或徒手命中时额外 ' + giantDie(csh) + ' 伤害（与武器同类型）');
         if (hit && weapon && alive && knownRune(csh, 'fire') && !masteryDone[e.id + ':' + t.id + ':fire'] && cxHas(c, runeRes(c, 'fire').re, '火焰符文', runeUses(csh)))
@@ -327,7 +327,7 @@ function cloudPick(el, d) {
     if (!by || !ent) return;
     var list = sortedItems().filter(function(o) {
         return o.kind === 'token' && isCreatureToken(o) && o.id !== d.tok && o.id !== ent.act.casterId && seeable(o) && creatureDist(by, o) <= 30 &&
-            !hasStatus(o, 'dead') && !(o.hpMax > 0 && num(o.hp, o.hpMax) <= 0);
+            !hasStatus(o, 'dead') && !(o.hpMax > 0 && num(o.hp, o.hpMax) <= 0) && !o.hidden;
     });
     if (!list.length) { notice('符文骑士 30 尺内没有可以改成的目标', true); return; }
     var old = document.getElementById('cxPick');
@@ -499,7 +499,7 @@ function monkTargetBtns(e, t, r) {
     };
     var clv = monkLv(csh), tk = turnKey();
     if (r.kind === 'attack' && hit && mine && c && clv && !r.spell) {
-        if (clv >= 5 && tok && !isDeadToken(tok) && !masteryDone[e.id + ':stun'] && !(c.econ && c.econ.stunKey && c.econ.stunKey === tk) && focusCur(c, csh) >= 1)
+        if (clv >= 5 && tok && !outOfPlay(tok) && !masteryDone[e.id + ':stun'] && !(c.econ && c.econ.stunKey && c.econ.stunKey === tk) && focusCur(c, csh) >= 1)
             h += btn('mkstun', '震慑拳（1 功力）', '震慑拳（每回合一次）：目标体质豁免（DC ' + monkDC(csh) + '），失败则震慑到你下个回合开始；成功则速度减半，下一次对它的攻击具有优势');
         if (isUnarmedAct(r) && hasStatus(c, 'attuned')) {
             if (!masteryDone[e.id + ':' + t.id + ':pull'])
@@ -925,7 +925,7 @@ function casterTargetBtns(e, t, r) {
     var btn = function(kind, label, title, attrs) {
         return '<button class="tt-btn small react-btn" data-cx="' + kind + '" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) + '"' + (attrs || '') + ' title="' + escapeHtml(title) + '">' + label + '</button>';
     };
-    if (r.kind === 'attack' && hit && mine && c && csh && !r.spell && tok && !isDeadToken(tok)) {
+    if (r.kind === 'attack' && hit && mine && c && csh && !r.spell && tok && !outOfPlay(tok)) {
         var ds = clsOn('hcCleric') ? divineStrike(csh) : '', ps = clsOn('hcDruid') ? primalStrike(csh) : '';
         if (ds && !masteryDone[e.id + ':ds'] && !onceBtnUsed(c, 'dsKey')) h += btn('ccds', '神圣打击 +' + ds, '受祝击·神圣打击（每回合一次）：武器命中额外 ' + ds + ' 光耀或黯蚀伤害');
         if (ps && !masteryDone[e.id + ':ps'] && !onceBtnUsed(c, 'psKey')) h += btn('ccps', '原力蛮击 +' + ps, '元素之怒·原力蛮击（每回合一次）：武器或野兽形态攻击命中额外 ' + ps + ' 寒冷 / 火焰 / 闪电 / 雷鸣伤害');
@@ -935,7 +935,7 @@ function casterTargetBtns(e, t, r) {
     // 导引打击：失手（不是天然 1），出手的是战争牧师自己或 30 尺内的生物；征服之誓的神助打击只能给自己用
     if (r.kind === 'attack' && t.hit === 'miss' && c) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
-        if (!osh || !mineTok(o) || isDeadToken(o) || !cdHas(o, osh) || cxRefUsed(e.id + ':' + t.id + ':gs')) return;
+        if (!osh || !mineTok(o) || outOfPlay(o) || !cdHas(o, osh) || cxRefUsed(e.id + ':' + t.id + ':gs')) return;
         var war = clsOn('hcCleric') && clericLv(osh) >= 3 && isWarDomain(osh), conq = clsOn('hcPaladin') && palLv(osh) >= 3 && isConquest(osh) && o.id === c.id;
         if (!war && !conq) return;
         if (conq && !war) { h += btn('ccguide', '神助打击 +10', '征服之誓·神助打击（1 次引导神力）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':gs') + '"'); return; }
@@ -947,7 +947,7 @@ function casterTargetBtns(e, t, r) {
     var roll = r.kind === 'save' ? t.save : r.kind === 'attack' ? t.attack : null;
     if (clsOn('hcWizard') && roll && tok && !cxRefUsed(e.id + ':' + t.id + ':pt')) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
-        if (!osh || !mineTok(o) || isDeadToken(o) || !(o.portent || []).length || wizLv(osh) < 3 || !isDiviner(osh) || onceBtnUsed(o, 'ptKey')) return;
+        if (!osh || !mineTok(o) || outOfPlay(o) || !(o.portent || []).length || wizLv(osh) < 3 || !isDiviner(osh) || onceBtnUsed(o, 'ptKey')) return;
         (o.portent || []).forEach(function(v, i) {
             h += btn('ccportent', '预兆 ' + num(v, 0), '预兆（每回合一次）：用 ' + num(v, 0) + ' 替换这次' + (r.kind === 'save' ? '豁免' : '攻击') + '的 d20，由服务器重新判定（成功 / 命中变化时自动重新结算）', ' data-by="' + escapeHtml(o.id) + '" data-pi="' + i + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':pt') + '"');
         });
@@ -1055,7 +1055,7 @@ function fortifiedCover(att, tgt) {
     var found = sortedItems().some(function(o) {
         var sh = o.kind === 'token' && o.sheet && sheets[o.sheet], m = sh && sh.kind === 'summon' && masterSheet(sh);
         return !!m && /魔能炮台|eldritch\s*cannon/i.test(sh.name || '') && artLv(m) >= 15 && tokenSide(o) === tokenSide(tgt) && tokenSide(att) !== tokenSide(tgt) &&
-            !isDeadToken(o) && creatureDist(o, tgt) <= 10;
+            !outOfPlay(o) && creatureDist(o, tgt) <= 10;
     });
     return found ? '要塞阵地：魔能炮台 10 尺内，半身掩护' : '';
 }
