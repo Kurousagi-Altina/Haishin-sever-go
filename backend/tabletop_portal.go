@@ -121,6 +121,9 @@ func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]in
 			ox, oy = math.Cos(a)*g*(0.3+0.12*float64(n)), math.Sin(a)*g*(0.3+0.12*float64(n))
 		}
 		n++
+		// 落点随机偏移：一格以内（半径一格的圆里均匀取点），每次传送位置都不完全一样
+		ja, jr := rand.Float64()*2*math.Pi, g*math.Sqrt(rand.Float64())
+		ox, oy = ox+math.Cos(ja)*jr, oy+math.Sin(ja)*jr
 		mx, my := dx+ox-cx, dy+oy-cy
 		x, _ := ttNum(it["x"])
 		y, _ := ttNum(it["y"])
