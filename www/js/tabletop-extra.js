@@ -960,6 +960,8 @@ function renderStatusBar() {
     var el = $('statusBar');
     if (!el) return;
     var toks = typeof roomId !== 'undefined' && roomId ? statusBarTokens() : [];
+    $('statusToggle').hidden = !toks.length;
+    if (!toks.length && $('table').dataset.drawer === 'status') showDrawer('');
     if (!toks.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
     if (!sbBound) { sbBound = true; el.addEventListener('click', onStatusBarClick); el.addEventListener('pointerdown', function(e) { e.stopPropagation(); }); }
     var mb = $('musicBar');
@@ -1038,13 +1040,13 @@ function makeFloat(el, key, opts) {
     var st = floatLoad(key);
     var parent = el.parentElement;
     function clampApply() {
-        if (st.l == null) { el.style.left = el.style.top = el.style.right = el.style.bottom = el.style.transform = ''; if (opts.keepWidth) el.style.width = ''; return; }
+        if (st.l == null) { el.style.left = el.style.top = el.style.right = el.style.bottom = el.style.transform = ''; if (opts.initiative) el.classList.remove('floating'); return; }
         var pw = parent.clientWidth, ph = parent.clientHeight, l = st.l, t = st.t;
-        // 默认靠左右两边撑开宽度的（先攻条）：拖走后保持拖动前的宽度，内容多了在条内横向滚动
-        if (opts.keepWidth && st.w) el.style.width = (pw ? Math.min(st.w, pw - 10) : st.w) + 'px';
+        // 按实际内容宽度移动，不把默认位置右侧的空白算进去。
+        if (opts.initiative) el.classList.add('floating');
         if (pw && ph) { // 画布还没显示（在大厅）时先按记下的位置放，进房后再校正
             l = Math.max(0, Math.min(st.l, pw - Math.min(el.offsetWidth || 60, pw)));
-            t = Math.max(0, Math.min(st.t, ph - 30));
+            t = Math.max(0, Math.min(st.t, ph - (opts.initiative ? el.offsetHeight : 30)));
         }
         el.style.left = l + 'px'; el.style.top = t + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.transform = 'none';
     }
@@ -1054,44 +1056,58 @@ function makeFloat(el, key, opts) {
         if (window.ResizeObserver) {
             var timer = null;
             new ResizeObserver(function() {
-                if (el.classList.contains('min') || !el.offsetWidth) return;
+                if (compactScreen.matches || el.classList.contains('min') || !el.offsetWidth) return;
                 clearTimeout(timer);
-                timer = setTimeout(function() { st.w = el.offsetWidth; st.h = el.offsetHeight; floatSave(key, st); }, 300);
+                timer = setTimeout(function() { if (compactScreen.matches || !el.offsetWidth) return; st.w = el.offsetWidth; st.h = el.offsetHeight; floatSave(key, st); }, 300);
             }).observe(el);
         }
     }
     if (opts.minimizable && st.min) el.classList.add('min');
     clampApply();
     var drag = null;
+    var controls = 'button, input, select, [data-cact], [data-focus], [data-fw], [data-econ]';
     el.addEventListener('pointerdown', function(e) {
         e.stopPropagation(); // 不要让地图收到（平移 / 选择）
+        if (compactScreen.matches && key === 'log') return;
         var h = e.target.closest('[data-drag]');
-        if (!h || e.button !== 0 || e.target.closest('button, input, select, [data-cact], [data-focus], [data-fw]')) return;
+        if (!h || drag || e.button !== 0 || e.target.closest(controls)) return;
         drag = { x: e.clientX, y: e.clientY, l: el.offsetLeft, t: el.offsetTop, id: e.pointerId };
-        if (opts.keepWidth && !st.w) st.w = el.offsetWidth;
-        try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
         e.preventDefault();
     });
-    el.addEventListener('pointermove', function(e) {
+    window.addEventListener('pointermove', function(e) {
         if (!drag || e.pointerId !== drag.id) return;
+        if (!drag.moved) {
+            if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
+            drag.moved = true;
+            el.setPointerCapture(e.pointerId);
+            el.classList.add('dragging');
+        }
         st.l = drag.l + e.clientX - drag.x; st.t = drag.t + e.clientY - drag.y;
         clampApply();
     });
     function end(e) {
         if (!drag || e.pointerId !== drag.id) return;
+        var moved = drag.moved;
         drag = null;
+        if (!moved) return;
+        el.classList.remove('dragging');
         st.l = el.offsetLeft; st.t = el.offsetTop;
         floatSave(key, st);
     }
-    el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    // 触屏从子节点转交捕获时，子节点也会冒泡一次 lostpointercapture。
+    el.addEventListener('lostpointercapture', function(e) { if (e.target === el) end(e); });
+    window.addEventListener('blur', function() { if (drag) end({ pointerId: drag.id }); });
     el.addEventListener('dblclick', function(e) {
-        if (!e.target.closest('[data-drag]') || e.target.closest('button, [data-focus], [data-cact]')) return;
-        delete st.l; delete st.t; if (opts.keepWidth) delete st.w; floatSave(key, st); clampApply();
+        if (compactScreen.matches && key === 'log') return;
+        if (!e.target.closest('[data-drag]') || e.target.closest(controls)) return;
+        delete st.l; delete st.t; if (opts.initiative) delete st.w; floatSave(key, st); clampApply();
     });
     el.addEventListener('click', function(e) {
         var b = e.target.closest('[data-fw="min"]');
         if (!b) return;
+        if (compactScreen.matches && key === 'log') return showDrawer('');
         el.classList.toggle('min');
         st.min = el.classList.contains('min'); floatSave(key, st);
         b.textContent = st.min ? '▸' : '▾';
@@ -1106,7 +1122,15 @@ function makeFloat(el, key, opts) {
 var combatFloat = null, logFloat = null;
 function initFloatWins() {
     logFloat = makeFloat($('logWin'), 'log', { resizable: true, minimizable: true });
-    combatFloat = makeFloat($('combatHud'), 'initiative', { keepWidth: true });
+    combatFloat = makeFloat($('combatHud'), 'initiative', { initiative: true });
+    initPanelWidths();
+    if (window.ResizeObserver) new ResizeObserver(combatFloat.reclamp).observe($('combatHud'));
+    $('combatHud').addEventListener('wheel', function(e) {
+        var list = e.target.closest('.init-chips');
+        if (!list || e.ctrlKey || e.deltaX || list.scrollWidth <= list.clientWidth) return;
+        list.scrollLeft += e.deltaY * (e.deltaMode ? 32 : 1);
+        e.preventDefault();
+    }, { passive: false });
 }
 function reclampFloats() { if (logFloat) logFloat.reclamp(); if (combatFloat) combatFloat.reclamp(); }
 
@@ -1115,4 +1139,78 @@ function initViewPortrait() { try { return localStorage.getItem('ttInitView') !=
 function toggleInitView() {
     try { localStorage.setItem('ttInitView', initViewPortrait() ? 'simple' : 'portrait'); } catch (e) { /* ignore */ }
     renderCombatHud();
+}
+
+// 分隔条放在面板外，避免棋子属性和状态栏重绘时丢失拖动事件。
+function initPanelWidths() {
+    if (!window.ResizeObserver) return;
+    var saved = floatLoad('panels');
+    var frame = 0;
+    function add(id, label, sign, min, max, inner) {
+        var panel = $(id), grip = document.createElement('div');
+        grip.className = 'panel-grip grip-' + id;
+        grip.title = label + '：拖动调整宽度，双击恢复默认';
+        grip.tabIndex = 0;
+        grip.setAttribute('role', 'separator');
+        grip.setAttribute('aria-label', label);
+        grip.setAttribute('aria-controls', id);
+        grip.setAttribute('aria-orientation', 'vertical');
+        grip.setAttribute('aria-valuemin', min);
+        grip.setAttribute('aria-valuemax', max);
+        panel.after(grip);
+        function apply(width) {
+            if (width == null) panel.style.removeProperty('--panel-width');
+            else panel.style.setProperty('--panel-width', width + 'px');
+            if (!inner && !frame) frame = requestAnimationFrame(function() {
+                frame = 0;
+                if ($('stage').clientWidth) resizeCanvas();
+            });
+        }
+        if (Number.isFinite(saved[id])) apply(saved[id]);
+        grip.hidden = !!inner;
+        new ResizeObserver(function() {
+            grip.setAttribute('aria-valuenow', panel.offsetWidth);
+            if (!inner) return;
+            grip.hidden = !panel.offsetHeight;
+            grip.style[sign > 0 ? 'left' : 'right'] = (panel.offsetWidth + 5) + 'px';
+            grip.style.height = Math.min(80, panel.offsetHeight) + 'px';
+        }).observe(panel);
+        function change(width) {
+            saved[id] = Math.max(min, Math.min(max, width));
+            apply(saved[id]);
+        }
+        function reset() {
+            delete saved[id];
+            apply(null);
+            floatSave('panels', saved);
+        }
+        var drag;
+        grip.onpointerdown = function(e) {
+            if (e.button || drag) return;
+            drag = { id: e.pointerId, x: e.clientX, w: panel.offsetWidth };
+            grip.setPointerCapture(e.pointerId);
+            e.preventDefault();
+        };
+        grip.onpointermove = function(e) {
+            if (drag && drag.id === e.pointerId) change(drag.w + sign * (e.clientX - drag.x));
+        };
+        grip.onlostpointercapture = function(e) {
+            if (!drag || drag.id !== e.pointerId) return;
+            drag = null;
+            floatSave('panels', saved);
+        };
+        grip.ondblclick = reset;
+        grip.onkeydown = function(e) {
+            if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) return;
+            e.stopPropagation();
+            e.preventDefault();
+            if (e.key === 'Home') return reset();
+            change(panel.offsetWidth + sign * (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 32 : 8));
+            floatSave('panels', saved);
+        };
+    }
+    add('toolbar', '工具栏', 1, 44, 144);
+    add('side', '右侧栏', -1, 280, 720);
+    add('selPanel', '属性面板', 1, 220, 520, true);
+    add('statusBar', '状态栏', -1, 180, 440, true);
 }

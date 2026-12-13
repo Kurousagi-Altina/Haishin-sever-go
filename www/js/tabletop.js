@@ -315,6 +315,7 @@ function enterRoom(id) {
         saveNickname();
         if (!nickname) { showLobby(); notice('请先填写访客昵称', true); $('nickInput').focus(); return; }
     }
+    if (compactScreen.matches) showDrawer('');
     roomId = id;
     history.replaceState(null, '', 'tabletop.html?room=' + enc(id));
     $('lobby').style.display = 'none';
@@ -776,6 +777,7 @@ function resizeCanvas() {
     });
     canvas.style.width = w + 'px';
     canvas.style.height = h + 'px';
+    if (w && h) reclampFloats();
     requestRender();
 }
 
@@ -2397,6 +2399,7 @@ function onPointerDown(e) {
     pointers[e.pointerId] = s;
     var ids = Object.keys(pointers);
     if (ids.length === 2) { // 双指缩放
+        clearTimeout(longPressTimer);
         cancelGesture();
         var p1 = pointers[ids[0]], p2 = pointers[ids[1]];
         gesture = { type: 'pinch', dist: Math.hypot(p1.x - p2.x, p1.y - p2.y), mid: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 } };
@@ -2600,6 +2603,8 @@ function idSet(ids) { var o = {}; ids.forEach(function(id) { o[id] = true; }); r
 function onPointerMove(e) {
     var s = eventPos(e);
     if (pointers[e.pointerId]) pointers[e.pointerId] = s;
+    if (e.pointerType === 'touch' && gesture && gesture.start &&
+        Math.hypot(s.x - gesture.start.s.x, s.y - gesture.start.s.y) > 10) clearTimeout(longPressTimer);
     var w = toWorld(s.x, s.y);
     cursorWorld = w;
     cursorAlt = !!e.altKey;
@@ -2633,7 +2638,7 @@ function onPointerMove(e) {
         var dist = Math.hypot(p1.x - p2.x, p1.y - p2.y), mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
         view.x += mid.x - gesture.mid.x;
         view.y += mid.y - gesture.mid.y;
-        zoomAt(mid.x, mid.y, dist / gesture.dist);
+        zoomAt(mid.x, mid.y, dist / Math.max(1, gesture.dist));
         gesture.dist = dist;
         gesture.mid = mid;
         return;
@@ -2750,6 +2755,7 @@ var longPressTimer = null;
 function onPointerUp(e) {
     delete pointers[e.pointerId];
     clearTimeout(longPressTimer);
+    if (e.type === 'pointercancel') { cancelGesture(); return; }
     if (!gesture) return;
     if (gesture.type === 'pinch') { if (Object.keys(pointers).length < 2) gesture = null; return; }
     var g = gesture, w = toWorld(eventPos(e).x, eventPos(e).y);
@@ -2961,6 +2967,7 @@ function onKeyDown(e) {
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || $('table').style.display === 'none') return;
     if (!me.gm && standbyOn()) return; // 待机画面：玩家不能操作
     if (askOpen() || $('rollDialog').style.display !== 'none' || $('actDialog').style.display !== 'none' || $('hoDialog').style.display !== 'none' || $('hoView').style.display !== 'none' || $('tbDialog').style.display !== 'none') return;
+    if (e.key === 'Escape' && compactScreen.matches && $('table').dataset.drawer) { showDrawer(''); return; }
     if (lightKey(e)) return; // 💡 画范围：Enter 结束 / Esc 取消 / Backspace 回退
     if (actionMode) {
         if (e.key === 'Escape') { cancelActionTargeting(); return; }
@@ -4234,14 +4241,69 @@ function showRollToast(e) {
 }
 
 // ===== 侧栏 =====
+// 窄窗口、触屏平板共用抽屉，切换布局时不覆盖桌面浮窗的偏好。
+var compactScreen = window.matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1366px)');
+var desktopSideClosed = false;
+
+function showDrawer(name) {
+    var table = $('table');
+    table.dataset.drawer = name;
+    $('side').classList.toggle('collapsed', name !== 'side');
+    $('sideToggle').setAttribute('aria-expanded', name === 'side');
+    table.querySelectorAll('[data-drawer]').forEach(function(btn) {
+        btn.setAttribute('aria-expanded', btn.dataset.drawer === name);
+    });
+    if (name === 'log') $('logList').scrollTop = $('logList').scrollHeight;
+    if (name) closeTokenMenu();
+}
+
+function initCompactScreen() {
+    function syncLayout() {
+        var compact = compactScreen.matches;
+        if (compact) desktopSideClosed = $('side').classList.contains('collapsed');
+        document.body.classList.toggle('tt-compact', compact);
+        showDrawer('');
+        var logButton = $('logWin').querySelector('[data-fw="min"]');
+        logButton.title = compact ? '关闭记录' : '收起 / 展开';
+        if (!compact) {
+            $('side').classList.toggle('collapsed', desktopSideClosed);
+            $('sideToggle').setAttribute('aria-expanded', !desktopSideClosed);
+        }
+        if ($('stage').clientWidth) resizeCanvas();
+    }
+    // 部分移动浏览器的软键盘只缩小可视区域，聊天框和弹窗仍需留在键盘上方。
+    var viewport = window.visualViewport;
+    function fitKeyboard() {
+        var style = document.body.style;
+        var keyboard = compactScreen.matches && viewport.scale === 1 && window.innerHeight - viewport.height > 100;
+        style.setProperty('--keyboard-height', keyboard ? viewport.height + 'px' : '');
+        style.setProperty('--keyboard-top', keyboard ? viewport.offsetTop + 'px' : '');
+        if ($('stage').clientWidth && canvas.clientHeight !== $('stage').clientHeight) resizeCanvas();
+    }
+    if (viewport) {
+        viewport.addEventListener('resize', fitKeyboard);
+        viewport.addEventListener('scroll', fitKeyboard);
+    }
+    syncLayout();
+    compactScreen.addEventListener('change', syncLayout);
+    $('drawerShade').onclick = function() { showDrawer(''); };
+    document.querySelectorAll('.tt-header [data-drawer]').forEach(function(btn) {
+        btn.onclick = function() {
+            showDrawer($('table').dataset.drawer === btn.dataset.drawer ? '' : btn.dataset.drawer);
+        };
+    });
+}
+
 function switchPane(name) {
-    if ($('side').classList.contains('collapsed')) { $('side').classList.remove('collapsed'); resizeCanvas(); }
+    if (compactScreen.matches) showDrawer('side');
+    else if ($('side').classList.contains('collapsed')) toggleSide();
     document.querySelectorAll('.side-tab').forEach(function(t) { t.classList.toggle('active', t.dataset.pane === name); });
     document.querySelectorAll('.side-pane').forEach(function(p) { p.classList.toggle('active', p.id === 'pane-' + name); });
 }
 
 function toggleSide() {
-    $('side').classList.toggle('collapsed');
+    if (compactScreen.matches) return showDrawer($('table').dataset.drawer === 'side' ? '' : 'side');
+    $('sideToggle').setAttribute('aria-expanded', !$('side').classList.toggle('collapsed'));
     resizeCanvas();
 }
 
@@ -4253,7 +4315,7 @@ function init() {
     fctx = fogCanvas.getContext('2d');
     visCanvas = document.createElement('canvas');
     vctx = visCanvas.getContext('2d');
-    if (window.innerWidth < 760) $('side').classList.add('collapsed'); // 手机上侧栏默认收起，不挡地图
+    initCompactScreen();
     $('sheetPane').addEventListener('focusout', function() {
         setTimeout(function() {
             var pane = $('sheetPane'), a = document.activeElement;

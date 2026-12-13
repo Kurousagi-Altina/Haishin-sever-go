@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>跑团桌面</title>
     <link rel="icon" href="./icon.png" type="image/png">
     <link rel="stylesheet" href="css/common.css">
-    <link rel="stylesheet" href="css/tabletop.css?v=2026121501">
+    <link rel="stylesheet" href="css/tabletop.css?v=2026121503">
 </head>
 <body class="tt-body">
 
@@ -76,22 +76,29 @@
             <button class="sb-sound" id="standbySound" style="display:none;">🔊 点击开启声音</button>
         </div>
         <div class="tt-header">
-            <button class="tt-btn small" onclick="leaveRoom()">← 房间列表</button>
+            <button class="tt-btn compact-only" data-drawer="menu" aria-controls="roomMenu">菜单</button>
             <span class="conn-dot" id="connDot" title="连接状态"></span>
             <span class="room-name" id="roomName"></span>
             <span class="scene-name" id="sceneName"></span>
             <span class="spacer"></span>
-            <div class="global-search">
-                <input class="tt-input" id="globalSearch" placeholder="🔍 搜索（Ctrl+K）" autocomplete="off" title="搜索棋子、角色卡、怪物、法术、状态说明，或去不全书查">
-                <div class="search-results" id="searchResults" style="display:none;"></div>
+            <div class="room-menu" id="roomMenu">
+                <div class="global-search">
+                    <input class="tt-input" id="globalSearch" placeholder="🔍 搜索（Ctrl+K）" autocomplete="off" title="搜索棋子、角色卡、怪物、法术、状态说明，或去不全书查">
+                    <div class="search-results" id="searchResults" style="display:none;"></div>
+                </div>
+                <div class="rules-switch" id="rulesSwitch" title="房间规则"><button data-rules="">DnD</button><button data-rules="coc">COC</button></div>
+                <div class="tt-users" id="userList"></div>
+                <button class="tt-btn small copy-link" onclick="copyRoomLink()" title="复制邀请链接">复制邀请链接</button>
+                <button class="tt-btn small room-exit" onclick="leaveRoom()">← 房间列表</button>
             </div>
-            <div class="rules-switch" id="rulesSwitch" title="房间规则"><button data-rules="">DnD</button><button data-rules="coc">COC</button></div>
-            <div class="tt-users" id="userList"></div>
-            <button class="tt-btn small copy-link" onclick="copyRoomLink()" title="复制邀请链接">复制邀请链接</button>
-            <button class="tt-btn small" onclick="toggleSide()">侧栏</button>
+            <button class="tt-btn compact-only" data-drawer="log" aria-controls="logWin">记录</button>
+            <button class="tt-btn compact-only" data-drawer="status" aria-controls="statusBar" id="statusToggle" hidden>状态</button>
+            <button class="tt-btn compact-only" data-drawer="view" aria-controls="viewTools">视图</button>
+            <button class="tt-btn small" id="sideToggle" aria-controls="side" onclick="toggleSide()">侧栏</button>
         </div>
 
         <div class="tt-main">
+            <button id="drawerShade" aria-label="关闭面板"></button>
             <div class="tt-tools" id="toolbar">
                 <button class="tool-btn active" data-tool="select" title="选择 (V)：左键点棋子 / 区域边框 = 选中，拖动棋子 = 移动；左键拖空地 = 框选（Shift = 加选）；点空地取消选择&#10;中键拖动 = 平移地图（空格 + 左键拖动也可以）；滚轮缩放&#10;右键按住拖动 = 指示（大家都能看到轨迹）；右键轻点 = 标记位置，轻点棋子 = 快捷菜单&#10;触屏：单指拖空白处 = 平移，长按棋子 = 快捷菜单，长按地图 = 标记"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align:middle;"><path d="M5 2.5v17.2l4.6-4.4 3 6.6 2.9-1.3-3-6.5h6.3z" fill="currentColor" stroke="#1b1d22" stroke-width="1.2" stroke-linejoin="round"/></svg></button>
                 <button class="tool-btn" data-tool="pan" title="拖图 (H)：左键拖动 = 平移地图（拖到棋子上也只平移，不会误移棋子）&#10;右键用法和选择工具一样：拖动 = 指示，轻点 = 标记 / 快捷菜单">✋</button>
@@ -275,7 +282,7 @@
 
                 <div class="roll-toasts" id="rollToasts"></div>
 
-                <div class="zoom-ctrl">
+                <div class="zoom-ctrl" id="viewTools">
                     <button class="tt-btn small gm-only" id="standbyBtn" title="待机画面：玩家只能看到待机图片，看不到房间里的地图、棋子、记录、角色卡，也不能做任何操作；你自己照常准备">💤 待机</button>
                     <button class="tt-btn small gm-only" id="timeStopBtn" title="时间停止：玩家暂时无法操作地图">⏸ 时间停止</button>
                     <button class="tt-btn small gm-only" id="focusAllBtn" title="让所有玩家的镜头移到你现在看的位置">📍 全员看这里</button>
@@ -658,30 +665,30 @@
     </div>
 
     <script src="js/utils.js"></script>
-    <script src="js/tabletop-sheets.js?v=2026121501"></script>
-    <script src="js/tabletop-combat.js?v=2026121501"></script>
-    <script src="js/tabletop-status.js?v=2026121501"></script>
-    <script src="js/tabletop-action.js?v=2026121501"></script>
-    <script src="js/tabletop-extra.js?v=2026121501"></script>
-    <script src="js/tabletop-autowall.js?v=2026121501"></script>
-    <script src="js/tabletop-prep.js?v=2026121501"></script>
-    <script src="js/tabletop-maps.js?v=2026121501"></script>
-    <script src="js/tabletop-dm.js?v=2026121501"></script>
-    <script src="js/tabletop-fight.js?v=2026121501"></script>
-    <script src="js/tabletop-summon.js?v=2026121501"></script>
-    <script src="js/tabletop-class.js?v=2026121501"></script>
-    <script src="js/tabletop-class2.js?v=2026121501"></script>
-    <script src="js/tabletop-wspell.js?v=2026121501"></script>
-    <script src="js/tabletop-gear.js?v=2026121501"></script>
-    <script src="js/tabletop-avatar.js?v=2026121501"></script>
-    <script src="js/tabletop-feats.js?v=2026121501"></script>
-    <script src="js/feats/feats-combat.js?v=2026121501"></script>
-    <script src="js/feats/feats-defense.js?v=2026121501"></script>
-    <script src="js/feats/feats-magic.js?v=2026121501"></script>
-    <script src="js/tabletop-portal.js?v=2026121501"></script>
-    <script src="js/tabletop-light.js?v=2026121501"></script>
-    <script src="js/tabletop-group.js?v=2026121501"></script>
-    <script src="js/tabletop-coc.js?v=2026121501"></script>
-    <script src="js/tabletop.js?v=2026121501"></script>
+    <script src="js/tabletop-sheets.js?v=2026121503"></script>
+    <script src="js/tabletop-combat.js?v=2026121503"></script>
+    <script src="js/tabletop-status.js?v=2026121503"></script>
+    <script src="js/tabletop-action.js?v=2026121503"></script>
+    <script src="js/tabletop-extra.js?v=2026121503"></script>
+    <script src="js/tabletop-autowall.js?v=2026121503"></script>
+    <script src="js/tabletop-prep.js?v=2026121503"></script>
+    <script src="js/tabletop-maps.js?v=2026121503"></script>
+    <script src="js/tabletop-dm.js?v=2026121503"></script>
+    <script src="js/tabletop-fight.js?v=2026121503"></script>
+    <script src="js/tabletop-summon.js?v=2026121503"></script>
+    <script src="js/tabletop-class.js?v=2026121503"></script>
+    <script src="js/tabletop-class2.js?v=2026121503"></script>
+    <script src="js/tabletop-wspell.js?v=2026121503"></script>
+    <script src="js/tabletop-gear.js?v=2026121503"></script>
+    <script src="js/tabletop-avatar.js?v=2026121503"></script>
+    <script src="js/tabletop-feats.js?v=2026121503"></script>
+    <script src="js/feats/feats-combat.js?v=2026121503"></script>
+    <script src="js/feats/feats-defense.js?v=2026121503"></script>
+    <script src="js/feats/feats-magic.js?v=2026121503"></script>
+    <script src="js/tabletop-portal.js?v=2026121503"></script>
+    <script src="js/tabletop-light.js?v=2026121503"></script>
+    <script src="js/tabletop-group.js?v=2026121503"></script>
+    <script src="js/tabletop-coc.js?v=2026121503"></script>
+    <script src="js/tabletop.js?v=2026121503"></script>
 </body>
 </html>

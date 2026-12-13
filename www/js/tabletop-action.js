@@ -1013,6 +1013,7 @@ function startActionTargeting() {
     if (a.kind === 'save' && !a.dc) { notice('填写豁免 DC', true); return; }
     if ((a.kind === 'heal' || a.kind === 'temp') && !a.damage) { notice('填写治疗 / 临时生命的骰子', true); return; }
     closeActionDialog(true);
+    if (compactScreen.matches) showDrawer('');
     actionMode = { act: a, caster: act.caster, targets: {}, aim: null, locked: false, sheetId: act.sheet ? act.sheet.id : '' };
     if (a.area.shape && a.area.self && act.caster) actionMode.aim = tokenCenter(act.caster);
     (act.presetTargets || []).forEach(function(id) { if (scene.items[id]) actionMode.targets[id] = true; }); // 触发区域：预先选好走进去的棋子
@@ -1691,6 +1692,7 @@ function zoneRetrigger(z, moved) {
     if (a.trigType) a.dtype = a.trigType; // 棘墙：之后的伤害是挥砍
     a.area = { shape: '', size: 0, width: 5, self: false };
     a.targets = 99; a.range = 0; a.rangeLong = 0; a.reach = 0;
+    if (compactScreen.matches) showDrawer('');
     actionMode = { act: a, caster: scene.items[z.zone.caster] || null, targets: {}, aim: null, locked: false, zoneId: z.id, zoneMoved: !!moved };
     var shp = zoneShapeOf(z), done = zoneHitsNow(z), once = zoneOnce(z);
     actionMode.skipped = [];

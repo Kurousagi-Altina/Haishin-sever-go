@@ -821,8 +821,10 @@ function renderCombatHud() {
         // 跟随主控的随从挂在主控后面（在主控的回合行动）
         var chips = list.map(function(t) { return initChipHtml(t) + companionChipsHtml(t, portrait, !!(c && t.id === c.turn)); }).join('');
         // 每一行包在 .hud-line 里：外层容器不接收鼠标（不挡地图），行本身可点击
-        parts.push('<div class="hud-line init-strip' + (portrait ? ' portrait' : '') + '"><span class="hud-grip" data-drag title="拖动移动先攻条（双击恢复默认位置）">⠿</span>' +
-            '<span class="hud-round">' + (c ? '⚔ 第 ' + num(c.round, 1) + ' 轮' : '先攻') + '</span>' +
+        parts.push('<div class="hud-line init-strip' + (portrait ? ' portrait' : '') + '" data-drag><span class="hud-grip" title="拖动移动先攻条（双击恢复默认位置）">⠿</span>' +
+            '<button class="tt-btn compact-only hud-fold" data-cact="fold" aria-expanded="' + !hud.classList.contains('folded') + '">' +
+            (hud.classList.contains('folded') ? '展开' : '收起') + '</button>' +
+            '<span class="hud-round" title="拖动移动，双击复位">' + (c ? '⚔ 第 ' + num(c.round, 1) + ' 轮' : '先攻') + '</span>' +
             (c && !curShown ? '<span class="init-chip active hid"><i>?</i><span class="nm">隐藏单位</span></span>' : '') +
             '<span class="init-chips">' + chips + '</span>' +
             (curShown && cur && isCreatureToken(cur) ? '<span class="hud-move" title="本回合已移动 / 速度">🏃 ' + fmtDist(movedThisTurn(cur)) + (tokenSpeed(cur) ? ' / ' + tokenSpeed(cur) : '') + '</span>' : '') +
@@ -846,9 +848,15 @@ function renderCombatHud() {
     if (zp.length) parts.push('<div class="hud-line">' + zp.map(function(p, i) {
         return '<button class="tt-btn small primary" data-zp="' + i + '" title="' + escapeHtml(p.text) + '：打开这个区域对它的结算">⚡ ' + escapeHtml(p.text) + '</button>';
     }).join(' ') + ' <i data-zp="x" title="忽略">✕</i></div>');
+    // 同一回合刷新时保留手动浏览的位置，换人后从当前行动者开始。
+    var oldChips = hud.querySelector('.init-chips');
+    var scroll = oldChips && hud.dataset.turn === (c ? c.turn : '') ? oldChips.scrollLeft : 0;
+    hud.dataset.turn = c ? c.turn : '';
     hud.innerHTML = parts.join('');
     var wasHidden = hud.style.display === 'none';
     hud.style.display = parts.length ? '' : 'none';
+    var chipsEl = hud.querySelector('.init-chips');
+    if (chipsEl && scroll) chipsEl.scrollLeft = scroll;
     if (wasHidden && parts.length && combatFloat) combatFloat.reclamp(); // 拖过的位置在显示出来后再校正一次
 }
 
@@ -880,7 +888,11 @@ function onCombatHudClick(e) {
     if (f) { focusToken(f.dataset.focus); return; }
     var b = e.target.closest('[data-cact]');
     if (!b) return;
-    if (b.dataset.cact === 'untarget') setTarget('');
+    if (b.dataset.cact === 'fold') {
+        $('combatHud').classList.toggle('folded');
+        renderCombatHud();
+    }
+    else if (b.dataset.cact === 'untarget') setTarget('');
     else if (b.dataset.cact === 'initview') toggleInitView();
     else combatAction(b.dataset.cact);
 }

@@ -344,6 +344,7 @@ function runSearchResult(i) {
     if (!r) return;
     $('searchResults').style.display = 'none';
     $('globalSearch').blur();
+    if (compactScreen.matches) showDrawer('');
     r.run();
 }
 
@@ -376,6 +377,7 @@ function initStatus() {
     window.addEventListener('keydown', function(e) {
         if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K') && $('table').style.display !== 'none') {
             e.preventDefault();
+            if (compactScreen.matches) showDrawer('menu');
             input.focus();
             input.select();
         }

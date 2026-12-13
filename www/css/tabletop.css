@@ -110,6 +110,7 @@ input[type="color"].tt-input { padding: 0 2px; width: 36px; height: 28px; }
 .prop-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
 .zoom-ctrl {
+    max-width: calc(100% - 30px); overflow-x: auto; scrollbar-width: thin;
     position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; align-items: center; z-index: 8;
     background: rgba(28,30,36,0.9); border: 1px solid #333; border-radius: 8px; padding: 4px;
 }
@@ -365,8 +366,9 @@ textarea.ask-input { resize: vertical; min-height: 80px; }
 
 /* ===== 战斗：先攻 / 回合 / 目标 / 资源 ===== */
 .combat-hud {
-    position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 6;
-    display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; max-width: calc(100% - 140px);
+    position: absolute; left: 10px; bottom: 56px; z-index: 8;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none;
+    width: max-content; max-width: min(calc(100% - 20px), max(480px, calc(100% - 360px)));
 }
 .combat-hud > .hud-line {
     pointer-events: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
@@ -410,9 +412,7 @@ textarea.ask-input { resize: vertical; min-height: 80px; }
 .hit-tag.hit { background: #2e7d32; color: #fff; }
 .hit-tag.crit { background: #f9a825; color: #222; }
 .hit-tag.miss { background: #555; color: #ddd; }
-@media (max-width: 768px) {
-    .combat-hud { bottom: 56px; max-width: calc(100% - 20px); }
-}
+
 
 /* ===== 状态 / Boss 血条 / 全局搜索 ===== */
 .status-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
@@ -459,9 +459,7 @@ textarea.ask-input { resize: vertical; min-height: 80px; }
 .amt-heal { color: #66bb6a; }
 
 /* ===== 先攻条 ===== */
-.combat-hud { left: 10px; transform: none; align-items: flex-start; max-width: calc(100% - 330px); }
-.init-strip { max-width: 100%; flex-wrap: nowrap !important; }
-.init-chips { display: flex; gap: 4px; overflow-x: auto; min-width: 0; scrollbar-width: thin; }
+.init-chips { flex: 1 1 120px; display: flex; gap: 4px; overflow-x: auto; min-width: 0; scrollbar-width: thin; }
 .init-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 8px 2px 2px; border-radius: 14px; background: #2a2d35;
     border: 1px solid #3a3e48; cursor: pointer; font-size: 12px; }
 .init-chip i { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal;
@@ -475,17 +473,14 @@ textarea.ask-input { resize: vertical; min-height: 80px; }
 .init-chip.hid { opacity: 0.55; border-style: dashed; }
 .init-chip.down { opacity: 0.45; }
 .init-chip.down .nm { text-decoration: line-through; }
-@media (max-width: 768px) { .combat-hud { max-width: calc(100% - 20px); } }
 
 .init-move { display: inline-flex; flex-direction: column; gap: 1px; }
 .init-move .tt-btn { padding: 0 4px !important; font-size: 9px; line-height: 12px; }
-.combat-hud { right: 350px; max-width: none; } /* 右边留给历史记录浮窗（宽 330 + 边距） */
 .init-strip { width: max-content; max-width: 100%; box-sizing: border-box; }
 .init-strip .hud-round { white-space: nowrap; flex: none; }
 .init-strip > .tt-btn { flex: none; }
 .init-row .init-info { min-width: 80px; }
 .init-row > .tt-btn.small { padding: 2px 5px; }
-@media (max-width: 768px) { .combat-hud { right: 10px; } }
 
 /* ===== 横幅 / 时间停止 / 音乐 / 重掷 ===== */
 .banner-fx { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 56px; font-weight: 900; letter-spacing: 6px;
@@ -821,3 +816,171 @@ textarea.ask-input { resize: vertical; min-height: 80px; }
 .feats-box .feat-line { padding: 4px 0; border-bottom: 1px dashed rgba(255,255,255,0.08); }
 .feats-box .feat-line.off { opacity: 0.5; }
 .feats-box .feat-line .tt-btn { float: right; }
+
+/* 边栏宽度只影响当前浏览器，窄屏沿用覆盖式侧栏。 */
+.panel-grip {
+    position: relative; z-index: 9; flex: none; width: 10px; margin: 0 -5px;
+    touch-action: none; user-select: none; cursor: col-resize;
+}
+.panel-grip::after {
+    content: ''; position: absolute; inset: 50% 3px auto; transform: translateY(-50%);
+    height: min(40px, 80%); background: #687281; border-radius: 3px;
+}
+.panel-grip:is(:hover, :active, :focus-visible)::after { background: #64b5f6; height: 85%; }
+.grip-side { order: 1; }
+.tt-side { order: 2; box-sizing: border-box; }
+.tt-side.collapsed + .grip-side { display: none; }
+.grip-selPanel, .grip-statusBar { position: absolute; top: 10px; margin: 0; z-index: 7; }
+.tt-tools {
+    box-sizing: border-box; overflow-y: auto; scrollbar-width: none;
+    flex-flow: row wrap; align-content: flex-start; justify-content: center;
+}
+.tt-tools > * { flex: none; }
+.tt-tools .tool-sep { flex-basis: 80%; }
+@media (min-width: 761px) {
+    .tt-tools { width: var(--panel-width, 48px); }
+    .tt-side { width: min(var(--panel-width, 330px), calc(100vw - 464px)); }
+    .tt-float { width: min(var(--panel-width, 250px), calc(100% - 20px)); }
+    .status-bar { width: min(var(--panel-width, 236px), calc(100% - 20px)); }
+}
+@media (max-width: 760px) { .panel-grip { display: none; } }
+.combat-hud.floating { z-index: 10; }
+.combat-hud.dragging { z-index: 25; }
+.combat-hud .init-strip {
+    cursor: grab; touch-action: none; user-select: none; justify-content: flex-start;
+    padding-left: 5px; gap: 6px;
+}
+.combat-hud .hud-grip {
+    display: grid; place-items: center; align-self: stretch; min-width: 20px;
+    border-radius: 5px; font-size: 18px; color: #abb9cb; cursor: inherit;
+}
+.init-strip:hover .hud-grip { background: #354353; }
+.combat-hud.dragging .init-strip { cursor: grabbing; border-color: #64b5f6; }
+.init-chips { overscroll-behavior-x: contain; }
+.init-strip [data-econ], .init-strip [data-cact] { cursor: pointer; }
+
+/* 手机和触屏平板。抽屉只覆盖地图区域，顶栏可随时切换面板。 */
+.room-menu { display: contents; }
+.room-exit { order: -1; }
+.compact-only, #drawerShade { display: none; }
+#board { touch-action: none; -webkit-touch-callout: none; }
+.tt-compact .tt-stage { touch-action: auto; }
+.tt-compact .panel-grip { display: none; }
+.tt-compact .tt-header {
+    height: 48px; gap: 5px; padding: 0 6px; position: relative; z-index: 60;
+}
+.tt-compact .tt-header > .tt-btn { padding: 0 9px; font-size: 13px; min-height: 38px; flex: none; }
+.tt-compact .compact-only:not([hidden]) { display: inline-block; }
+.tt-compact .tt-header [aria-expanded=true] { background: #1565c0; border-color: #64b5f6; }
+.tt-compact .tt-header .spacer { flex: 1; }
+.tt-compact .tt-header :is(.room-name,.scene-name) {
+    min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tt-compact .conn-dot { flex: none; }
+.tt-compact .tt-main { position: relative; }
+.tt-compact .tt-table:not([data-drawer=""]) #drawerShade {
+    display: block; position: absolute; inset: 0; width: 100%; border: none;
+    background: #05080e66; z-index: 50; touch-action: manipulation;
+}
+.tt-compact .tt-side {
+    position: absolute; top: 0; bottom: 0; right: 0; z-index: 51;
+    width: min(440px, 100% - 24px); box-shadow: -6px 0 18px #0006;
+}
+.tt-compact .side-tabs { overflow-x: auto; scrollbar-width: thin; }
+.tt-compact .side-tab { flex: 1 0 45px; padding: 8px 0; min-height: 25px; }
+.tt-compact .room-menu, .tt-compact #logWin, .tt-compact .zoom-ctrl,
+.tt-compact #statusBar { display: none; }
+.tt-compact [data-drawer=menu] .room-menu {
+    display: flex; position: absolute; top: 100%; left: 6px; width: min(360px, 100% - 12px);
+    max-height: calc(100dvh - 62px); overflow: auto; box-sizing: border-box; padding: 12px;
+    flex-wrap: wrap; align-items: center; gap: 10px; background: #1c1e24;
+    border: 1px solid #414651; border-radius: 0 0 10px 10px; box-shadow: 0 10px 24px #0006;
+}
+.tt-compact .room-menu .room-exit { order: 1; }
+.tt-compact .room-menu .global-search { flex: 1 0 100%; }
+.tt-compact #globalSearch { width: 100%; }
+.tt-compact .search-results { position: static; width: 100%; box-sizing: border-box; max-height: 42dvh; }
+.tt-compact .room-menu .copy-link { display: block; }
+.tt-compact .room-menu .tt-users { display: flex; flex: 1 0 100%; max-height: none; }
+.tt-compact .rules-switch button { min-height: 36px; padding: 0 12px; }
+.tt-compact [data-drawer=log] #logWin {
+    display: flex; z-index: 51; inset: 6px 6px auto auto !important;
+    width: min(420px, 100% - 12px) !important; height: min(440px, 100% - 12px) !important;
+    max-width: none; max-height: none; min-height: 0; resize: none;
+}
+.tt-compact #logWin.min .fw-body { display: flex; }
+.tt-compact #logWin .fw-head { cursor: default; }
+.tt-compact #logWin .fw-btn { width: 36px; height: 32px; font-size: 0; }
+.tt-compact #logWin .fw-btn::after { content: '✕'; font-size: 16px; }
+.tt-compact [data-drawer=status] #statusBar {
+    display: flex; z-index: 51; top: 6px !important; right: 6px;
+    width: min(340px, 100% - 12px); max-height: calc(100% - 12px);
+}
+.tt-compact [data-drawer=view] .zoom-ctrl {
+    display: flex; z-index: 51; flex-wrap: wrap; top: 6px; bottom: auto; right: 6px;
+    width: min(360px, 100% - 12px); box-sizing: border-box; padding: 8px; gap: 6px;
+    max-width: none; max-height: calc(100% - 12px); overflow: auto;
+}
+.tt-compact .tt-tools { width: 48px; padding: 4px 0; gap: 3px; }
+.tt-compact .tool-btn { width: 42px; height: 42px; }
+.tt-compact .tool-opts, .tt-compact .action-bar {
+    top: 5px; width: max-content; max-width: calc(100% - 10px);
+    max-height: 44%; overflow: auto; box-sizing: border-box; z-index: 12;
+}
+.tt-compact .tt-float { top: 6px; bottom: auto; left: 6px; max-height: 46%; z-index: 11; }
+.tt-compact .tt-float h4 { position: sticky; top: -12px; background: #1c1e24; padding: 4px 0; z-index: 1; }
+.tt-compact .token-menu { max-height: calc(100% - 24px); overflow: auto; }
+.tt-compact .combat-hud { bottom: 6px; left: 6px; max-width: calc(100% - 12px); }
+.tt-compact .init-strip { gap: 4px; padding: 4px 6px; }
+.tt-compact .init-chips { touch-action: pan-x; }
+.tt-compact .init-strip .hud-grip { min-width: 26px; }
+.tt-compact .init-strip .hud-follow { padding: 7px; }
+.tt-compact .init-strip .econ { padding: 7px 5px; }
+.tt-compact .init-strip .init-chip { min-height: 30px; }
+.tt-compact .music-bar { max-width: calc(100% - 20px); box-sizing: border-box; overflow: auto; }
+.tt-compact :is(.tt-btn,.roll-box button,.tm-row button,.sb-min,.sb-x) { min-height: 34px; touch-action: manipulation; }
+.tt-compact :is(input.tt-input,textarea.tt-input,.tt-select,.auth-box input) { font-size: 16px; min-height: 34px; }
+.tt-compact :is(.side-scroll,.log-list,.roll-box,.tt-float,.tt-tools,.status-bar) { overscroll-behavior: contain; }
+.tt-compact :is(.roll-box,.ss-box,.auth-box) {
+    box-sizing: border-box; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
+    padding: 12px; overflow: auto; overflow-wrap: anywhere;
+}
+.tt-compact .auth-box { min-width: 0 !important; width: min(390px, 100% - 16px); }
+.tt-compact .rd-btns { flex-wrap: wrap; }
+.tt-compact .rd-row > * { max-width: 100%; }
+.tt-compact .tt-lobby { padding: 54px 8px 20px; }
+.tt-compact .panel-card { min-width: 0; padding: 16px; }
+@media (max-width: 600px) {
+    .tt-compact .tt-lobby .top-bar { padding: 0 8px; }
+    .tt-compact .room-table :is(thead,th) { display: none; }
+    .tt-compact .room-table, .tt-compact .room-table tbody { display: block; }
+    .tt-compact .room-table tr {
+        display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap;
+        padding: 12px 0; border-top: 1px solid #ffffff26;
+    }
+    .tt-compact .room-table td { padding: 0; border: none; overflow-wrap: anywhere; font-size: 12px; }
+    .tt-compact .room-table td:first-child { width: 100%; font-size: 16px; font-weight: bold; }
+    .tt-compact .room-table td:nth-child(2)::before { content: 'GM '; }
+    .tt-compact .room-table td:nth-child(3)::after { content: ' 人在线'; }
+    .tt-compact .room-table .actions { margin-left: auto; }
+    .tt-compact .room-table button { min-width: 58px; }
+}
+.tt-compact .init-strip .hud-fold { padding: 0 6px; }
+.tt-compact .combat-hud.folded .init-strip > :not(.hud-grip,.hud-round,.hud-fold) { display: none; }
+.tt-compact .combat-hud.folded .hud-round { align-self: center; }
+.tt-compact .combat-hud.folded .init-strip { width: max-content; }
+.tt-compact .init-strip { touch-action: pan-x; }
+.tt-compact .init-strip :is(.hud-round,.hud-grip) { touch-action: none; }
+.tt-compact #pane-dice { overflow: auto; overscroll-behavior: contain; }
+.tt-compact #pane-dice :is(.seg button,.die-btn) { min-height: 36px; }
+.tt-compact #pane-dice :is(.chip,.macro span) { padding-block: 7px; }
+.tt-compact .tt-table, .tt-compact .roll-dialog, .tt-compact .auth-overlay {
+    top: var(--keyboard-top, 0px); height: var(--keyboard-height, 100%); bottom: auto;
+}
+.tt-compact .room-menu { overscroll-behavior: contain; }
+@media (max-width: 380px) {
+    .tt-compact .init-chips { flex-basis: 84px; }
+    .tt-compact .init-strip .hud-follow { padding-inline: 4px; }
+    .tt-compact .init-strip .hud-round { font-size: 12px; }
+    .tt-compact .tt-header > .tt-btn { padding-inline: 7px; }
+}
