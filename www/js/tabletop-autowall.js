@@ -7,7 +7,7 @@
 //   地板模式：先拖框，再点地板（可点多个房间）→ 按颜色相近程度泛洪填充 → 填掉小洞（家具） → marching squares 取边界 → 精简
 // 结果先画成青色虚线预览，滑块实时重算，满意了点「生成墙体」才真正创建（一次撤销可撤回）。
 
-var autoWall = { mode: 'band', box: null, work: null, fill: null, seeds: [], lines: [], thr: -1, thick: 1, simp: 3, tol: 30, sens: 17, trTol: 5, trBranch: true, tseeds: [], timer: 0 };
+var autoWall = { mode: 'band', box: null, work: null, fill: null, seeds: [], lines: [], doors: [], thr: -1, thick: 1, simp: 3, tol: 30, sens: 17, trTol: 5, trBranch: true, tseeds: [], timer: 0 };
 var AW_TRACE_MAX = 2048; // 沿墙延伸：整张地图缩到这么大来追（墙要看得清）
 var AW_MAX = 1024; // 处理用的最大边长（像素），太大的框会先缩小
 
@@ -27,10 +27,10 @@ function autoWallSync() {
     if ($('awSens')) { $('awSens').value = autoWall.sens; $('awSensV').textContent = autoWall.sens; }
     if ($('awTrTol')) { $('awTrTol').value = autoWall.trTol; $('awTrTolV').textContent = autoWall.trTol; }
     if ($('awTrBranch')) $('awTrBranch').checked = autoWall.trBranch;
-    var n = autoWall.lines.length;
-    $('awGo').disabled = !n;
-    $('awGo').textContent = n ? '生成墙体（' + n + ' 段）' : '生成墙体';
-    $('awInfo').textContent = autoWall.mode === 'trace' ? (n ? '青色虚线是预览：再描别的墙；追断了就在断头外面的墙上单击，沿墙接过去；右键撤销上一步，满意了点「生成墙体」' + (autoWall.skipped ? '（已跳过和现有墙重合的部分）' : '')
+    var n = autoWall.lines.length, nd = (autoWall.doors || []).length;
+    $('awGo').disabled = !n && !nd;
+    $('awGo').textContent = n || nd ? '生成墙体（' + n + ' 段' + (nd ? ' + ' + nd + ' 扇门' : '') + '）' : '生成墙体';
+    $('awInfo').textContent = autoWall.mode === 'trace' ? (n ? '青色虚线是预览（橙色 = 认出来的门，通道留空）：再描别的墙；追断了就在断头外面的墙上单击，沿墙接过去；右键撤销上一步，满意了点「生成墙体」' + (autoWall.skipped ? '（已跳过和现有墙重合的部分）' : '')
             : '沿着墙中间描一小段（半格到一两格），松手后自动顺着这面墙往两头延伸，拐角会跟着拐，岔路口会分叉；可以描多段')
         : !autoWall.box ? (autoWall.mode === 'band' ? '在地图上拖一个框，自动找出框里的墙，沿墙中间画线（右键取消）'
         : autoWall.mode === 'line' ? '在地图上拖一个框，自动找出框里的墙线' : '先拖框圈住房间，再点框里的地板（可点多个房间）')
@@ -41,7 +41,7 @@ function autoWallSync() {
 }
 
 function autoWallClear() {
-    autoWall.box = null; autoWall.work = null; autoWall.fill = null; autoWall.seeds = []; autoWall.lines = []; autoWall.tseeds = [];
+    autoWall.box = null; autoWall.work = null; autoWall.fill = null; autoWall.seeds = []; autoWall.lines = []; autoWall.doors = []; autoWall.tseeds = [];
     autoWallSync();
     requestRender();
 }
@@ -167,6 +167,26 @@ function awRunTrace() {
         out = out.concat(mine);
     });
     autoWall.lines = awDropExisting(out, g * 0.25, g * 0.3).slice(0, 400);
+    // 认出来的门：端点吸到附近的预览墙端（不留缝），和现有墙 / 别的门重合的不要
+    var ends = [];
+    autoWall.lines.forEach(function(l) { ends.push(l[0], l[l.length - 1]); });
+    var snap = function(p) {
+        var best = null, bd = g * 0.3;
+        ends.forEach(function(q) { var d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; best = q; } });
+        return best ? [best[0], best[1]] : p;
+    };
+    var doors = [];
+    autoWall.tseeds.forEach(function(sd) {
+        if (sd.link || !sd.res || !sd.res.doors) return;
+        sd.res.doors.forEach(function(dr) {
+            var a = snap([dr[0][0] / wk.sc, dr[0][1] / wk.sc]), b = snap([dr[1][0] / wk.sc, dr[1][1] / wk.sc]);
+            if (Math.hypot(b[0] - a[0], b[1] - a[1]) < g * 0.2) return;
+            var mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+            if (doors.some(function(o) { return Math.hypot((o[0][0] + o[1][0]) / 2 - mid[0], (o[0][1] + o[1][1]) / 2 - mid[1]) < g * 0.3; })) return;
+            doors.push([a, b]);
+        });
+    });
+    autoWall.doors = awDropExisting(doors, g * 0.25, g * 0.15, []).filter(function(l) { return l.length === 2 || awLen(l) >= g * 0.2; }).slice(0, 100);
 }
 
 // 偏离水平 / 竖直不到 4° 的段拉正（建筑墙大多横平竖直）
@@ -198,6 +218,7 @@ function awSchedule() {
 
 function awRun() {
     if (autoWall.mode === 'trace') { awRunTrace(); return; }
+    autoWall.doors = [];
     var wk = autoWall.work;
     if (!wk) return;
     var paths = autoWall.mode === 'band' ? awBand(wk) : autoWall.mode === 'line' ? awLines(wk) : awFloor(wk);
@@ -256,9 +277,9 @@ function awDropExisting(lines, tol, minLen, extra) {
 }
 
 function autoWallCommit() {
-    var lines = autoWall.lines;
-    if (!lines.length) return;
-    var z = nextZ(), items = [];
+    var lines = autoWall.lines, doors = autoWall.doors || [];
+    if (!lines.length && !doors.length) return;
+    var z = nextZ(), items = [], nd = 0;
     lines.forEach(function(pts) {
         for (var s = 0; s < pts.length - 1; s += 199) { // 太长的折线拆开
             var part = pts.slice(s, s + 200);
@@ -268,8 +289,15 @@ function autoWallCommit() {
                 points: part.map(function(p) { return [Math.round((p[0] - o[0]) * 10) / 10, Math.round((p[1] - o[1]) * 10) / 10]; }) });
         }
     });
+    doors.forEach(function(pts) { // 沿墙延伸认出来的门（地图上画的门）
+        var o = pts[0], it = { id: genId(), kind: 'wall', wtype: 'door', x: Math.round(o[0] * 10) / 10, y: Math.round(o[1] * 10) / 10, z: z + items.length,
+            points: pts.map(function(p) { return [Math.round((p[0] - o[0]) * 10) / 10, Math.round((p[1] - o[1]) * 10) / 10]; }) };
+        if (wallOpts.lockDoor) it.locked = true;
+        items.push(it);
+        nd++;
+    });
     createItems(items);
-    notice('已生成 ' + items.length + ' 段墙体（Ctrl+Z 可撤销）；门洞可以用「🚪 找门洞」一键补门，多余的墙在「选择」里框选删除', false, 6000);
+    notice('已生成 ' + (items.length - nd) + ' 段墙体' + (nd ? '、' + nd + ' 扇门' : '') + '（Ctrl+Z 可撤销）；门洞可以用「🚪 找门洞」一键补门，多余的墙在「选择」里框选删除', false, 6000);
     autoWallClear();
 }
 
@@ -285,9 +313,38 @@ function autoWallCommit() {
 // 坐标：外面用工作图像素；里面在「粗图」上算（每格约 12 像素，压掉纹理也快）。
 var AW_DX = [1, 1, 0, -1, -1, -1, 0, 1], AW_DY = [0, 1, 1, 1, 0, -1, -1, -1];
 
-function awTraceCoarse(wk, cell) {
-    var ds = Math.max(1, Math.round(cell / 12));
-    if (wk.co && wk.co.ds === ds) return wk.co;
+// 描的那段墙有多厚（工作图像素）：沿描的线把横截面亮度平均起来，找线两侧方向相反、最强的一对边缘；找不到返回 0
+function awTraceThick(wk, A, B, cell) {
+    var W = wk.W, H = wk.H, src = wk.rgb, L = Math.hypot(B.x - A.x, B.y - A.y);
+    if (L < 2) return 0;
+    var mx = (B.x - A.x) / L, my = (B.y - A.y) / L, R = Math.max(6, Math.round(cell * 0.5)), N = 2 * R + 1;
+    var prof = new Float32Array(N), cnt = new Float32Array(N), g = new Float32Array(N), o, t;
+    for (t = 0; t <= L; t += 1) for (o = -R; o <= R; o++) {
+        var x = Math.round(A.x + mx * t - my * o), y = Math.round(A.y + my * t + mx * o);
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        var i = (y * W + x) * 4;
+        prof[o + R] += (src[i] * 299 + src[i + 1] * 587 + src[i + 2] * 114) / 1000;
+        cnt[o + R]++;
+    }
+    for (o = 0; o < N; o++) { if (!cnt[o]) return 0; prof[o] /= cnt[o]; }
+    var mg = 0;
+    for (o = 2; o < N - 2; o++) { g[o] = (prof[o + 2] + prof[o + 1] - prof[o - 1] - prof[o - 2]) / 6; mg = Math.max(mg, Math.abs(g[o])); }
+    // 先找最强的一对，再在强度不低于它 70% 的里面挑最窄的（远处地面上的光影、别的墙边也可能成对，墙本身的两条边离线最近）
+    var best = 0, th = 0, cm = Math.max(1, Math.round(cell * 0.02)), a, b, v;
+    for (a = 2; a <= R - cm; a++) for (b = R + cm; b < N - 2; b++) {
+        if (g[a] * g[b] < 0 && (v = Math.min(Math.abs(g[a]), Math.abs(g[b]))) > best) best = v;
+    }
+    if (best < 2 || best < mg * 0.35) return 0;
+    for (a = 2; a <= R - cm; a++) for (b = R + cm; b < N - 2; b++) {
+        if (g[a] * g[b] < 0 && Math.min(Math.abs(g[a]), Math.abs(g[b])) >= best * 0.7 && (!th || b - a < th)) th = b - a;
+    }
+    return th;
+}
+
+// 粗图（每像素 = ds × ds 个工作图像素的平均色），按 ds 缓存
+function awTraceCoarse(wk, ds) {
+    wk.cos = wk.cos || {};
+    if (wk.cos[ds]) return wk.cos[ds];
     var W = wk.W, CW = Math.floor(W / ds), CH = Math.floor(wk.H / ds), a = new Float32Array(CW * CH * 3), src = wk.rgb, n = ds * ds;
     for (var y = 0; y < CH; y++) for (var x = 0; x < CW; x++) {
         var r = 0, g = 0, b = 0;
@@ -295,14 +352,15 @@ function awTraceCoarse(wk, cell) {
         var o = (y * CW + x) * 3;
         a[o] = r / n; a[o + 1] = g / n; a[o + 2] = b / n;
     }
-    wk.co = { ds: ds, W: CW, H: CH, c: a };
-    return wk.co;
+    wk.cos[ds] = { ds: ds, W: CW, H: CH, c: a };
+    return wk.cos[ds];
 }
 
 // 从描的那段（粗图坐标 a → b）学模板；返回 u(像素, 方向 0..7)，或 { bad } / null
-function awTraceModel(co, a, b, cc) {
+// thc = 量出来的墙厚（粗图像素，0 = 没量出来）：横截面只看墙本身加两侧各一点地面，不再固定看 0.9 格
+function awTraceModel(co, a, b, cc, thc) {
     var W = co.W, H = co.H, img = co.c;
-    var P = Math.max(3, Math.round(cc * 0.45)), NO = 2 * P + 1, wts = [], wsum = 0;
+    var P = Math.max(3, Math.round(thc ? Math.min(cc * 0.45, thc * 1.6) : cc * 0.45)), NO = 2 * P + 1, wts = [], wsum = 0;
     for (var o = -P; o <= P; o++) { var wt = Math.abs(o) <= P / 2 ? 1 : 0.15; wts.push(wt); wsum += wt; }
     var smp = function(x, y, out, k) {
         if (x < 0 || y < 0 || x > W - 1.001 || y > H - 1.001) return false;
@@ -374,27 +432,90 @@ function awTraceModel(co, a, b, cc) {
     if (!isFinite(bg)) bg = base * 4 + 50;
     if (base > bg * 0.3) return { bad: true }; // 描的这段自己都不像同一面墙（跨过了壁炉、门、拐角）
     var den = bg - base, memo = new Float32Array(W * H * 4).fill(-1), s2 = Math.SQRT1_2;
+    // 墙本身 / 两侧地面的平均色（判断缺口里是柱子、门还是通道；墙中间的颜色也进 u）
+    var hw = Math.max(1, Math.min(P - 1, Math.round(thc ? thc * 0.4 : P / 3))), sw = Math.min(P, hw + Math.max(1, Math.round(thc ? thc * 0.25 : 1)));
+    var avg = function(o0, o1) {
+        var s = [0, 0, 0], n = 0;
+        for (var q = o0; q <= o1; q++) { for (var c = 0; c < 3; c++) s[c] += T[(q + P) * 3 + c]; n++; }
+        return n ? [s[0] / n, s[1] / n, s[2] / n] : null;
+    };
+    var cw = avg(-hw, hw), cf = [avg(-P, -sw), avg(sw, P)].filter(Boolean), csep = Infinity;
+    cf.forEach(function(f) { csep = Math.min(csep, Math.hypot(f[0] - cw[0], f[1] - cw[1], f[2] - cw[2])); });
+    csep = Math.max(25, isFinite(csep) ? csep : 0);
     var MX = [1, s2, 0, -s2], MY = [0, s2, 1, s2];
+    // 边缘对：墙是一条有两条边的带子（一边亮→暗、另一边暗→亮，间距 = 墙厚）。地面砖缝的间距、明暗方向对不上，
+    // 光比横截面花纹分不开（同一种石头的墙和地面）。量出墙厚时：离中线 ±墙厚/2 处要有和描的那段同方向的边，
+    // 强度不到描的那段一半就加罚分 ue（0..1）
+    var edge = null;
+    if (thc >= 2) {
+        if (!co.L) { co.L = new Float32Array(W * H); for (var li = 0; li < W * H; li++) co.L[li] = (img[li * 3] * 299 + img[li * 3 + 1] * 587 + img[li * 3 + 2] * 114) / 1000; }
+        var Lb = function(x, y) {
+            if (x < 0) x = 0; if (y < 0) y = 0; if (x > W - 1.001) x = W - 1.001; if (y > H - 1.001) y = H - 1.001;
+            var x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * W + x0, L = co.L;
+            return (L[i] * (1 - fx) + L[i + 1] * fx) * (1 - fy) + (L[i + W] * (1 - fx) + L[i + W + 1] * fx) * fy;
+        };
+        var gN = function(x, y, nx, ny) { return Lb(x + nx, y + ny) - Lb(x - nx, y - ny); };
+        var edgeR = function(x, y, mx, my, s) { // (mx, my) = 沿墙方向；s = 明暗方向
+            var nx = -my, ny = mx, best = -Infinity;
+            for (var h = thc / 2 - 1; h <= thc / 2 + 1; h += 1) {
+                if (h < 1) continue;
+                var r = Math.min(s * gN(x - nx * h, y - ny * h, nx, ny), -s * gN(x + nx * h, y + ny * h, nx, ny));
+                if (r > best) best = r;
+            }
+            return best;
+        };
+        var seedR = function(s) { // 描的线不一定正好在墙中间：每处取横向 ±半个墙厚里最强的
+            var t0, sum = 0, n = 0, hm = Math.ceil(thc / 2);
+            for (t0 = 0; t0 <= L0; t0 += 1) {
+                var bst = -Infinity;
+                for (var dd = -hm; dd <= hm; dd++) bst = Math.max(bst, edgeR(a.x + m0x * t0 - m0y * dd, a.y + m0y * t0 + m0x * dd, m0x, m0y, s));
+                sum += bst; n++;
+            }
+            return n ? sum / n : 0;
+        };
+        var rp = seedR(1), rn = seedR(-1), sg = rp >= rn ? 1 : -1, Rs = Math.max(rp, rn);
+        if (Rs >= 4) edge = { s: sg, R: Rs, f: edgeR };
+    }
     var u = function(i, k) {
         k &= 3;
         var v = memo[i * 4 + k];
         if (v >= 0) return v;
         var x = i % W, y = (i - x) / W;
         v = prof(x, y, MX[k], MY[k], pr) ? Math.max(0, Math.min(3, (cost(pr) - base) / den)) : 3;
+        if (edge && v < 3) {
+            // 量出墙厚时：花纹只算一半（同一面墙不同段的砖、光照差别大），主要看边缘对 + 中间带子的颜色
+            // （花纹比较扣掉了各通道的平均值，木门和石墙的颜色差会被抵消，所以颜色单独算：离描的那段墙比墙和地面的色差还远就罚）
+            v = v * 0.5 + Math.max(0, Math.min(1, 1 - edge.f(x, y, MX[k], MY[k], edge.s) / (0.5 * edge.R)));
+            var ccx = 0, ccy = 0, ccz = 0, cn = 0, nx0 = -MY[k], ny0 = MX[k];
+            for (var o = -hw; o <= hw; o++) {
+                var sx = Math.round(x + nx0 * o), sy = Math.round(y + ny0 * o);
+                if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+                var si = (sy * W + sx) * 3;
+                ccx += img[si]; ccy += img[si + 1]; ccz += img[si + 2]; cn++;
+            }
+            if (cn) v += Math.max(0, Math.min(1, Math.hypot(ccx / cn - cw[0], ccy / cn - cw[1], ccz / cn - cw[2]) / csep - 1));
+            v = Math.min(3, v);
+        }
         memo[i * 4 + k] = v;
         return v;
     };
-    return { u: u, base: base, bg: bg };
+    return { u: u, base: base, bg: bg, co: co, edge: edge, hw: hw, sw: sw, P: P, cw: cw, cf: cf };
 }
 
 // 返回若干条折线（工作图像素）：[主线（两头延伸 + 描的那段）, 岔路...]；或 { bad } / null
 function awTraceWall(wk, A, B, tau, branch) {
-    var cell = gridSize() * wk.sc, co = awTraceCoarse(wk, cell), ds = co.ds, W = co.W, H = co.H, N = W * H, cc = cell / ds;
+    // 粗图分辨率跟着墙厚走（墙厚约 6 个粗像素），量不出来才按格子（每格 12 像素）；像素总数封顶
+    var cell = gridSize() * wk.sc, th = awTraceThick(wk, A, B, cell);
+    var dsMax = Math.max(1, Math.round(cell / 12)), dsMin = Math.max(1, Math.round(cell / 48), Math.ceil(Math.sqrt(wk.W * wk.H / 1.2e6)));
+    var co = awTraceCoarse(wk, th ? Math.max(dsMin, Math.min(dsMax, Math.round(th / 6))) : Math.max(dsMin, dsMax));
+    var ds = co.ds, W = co.W, H = co.H, N = W * H, cc = cell / ds;
     var a = { x: A.x / ds - 0.5, y: A.y / ds - 0.5 }, b = { x: B.x / ds - 0.5, y: B.y / ds - 0.5 };
-    var md = awTraceModel(co, a, b, cc);
+    var md = awTraceModel(co, a, b, cc, th / ds);
     if (!md || md.bad) return md;
-    var u = md.u, EPS = 0.1, lim = EPS + tau, lam = Math.max(4, cc * 1.5), cap = lim * lam + cc * 0.5 * (EPS + 1.5); // 允许中途跨过半格左右的遮挡（壁灯、柱子）
-    var sr = Math.max(1, Math.round(cc * 0.4)), nearK = cc * 0.6, maxPts = Math.round(cc * 600);
+    if (th) tau = Math.min(0.7, tau * 1.75); // 细分辨率下同一面墙不同段的差别更大，门槛跟着放宽（默认 0.2 → 0.35）
+    var u = md.u, EPS = 0.1, lim = EPS + tau, lam = Math.max(4, cc * 1.5), cap = lim * lam + cc * (th ? 0.15 : 0.5) * (EPS + 1.5); // 允许中途跨过一小段遮挡（壁灯、裂缝）；量出墙厚时柱子、门、通道交给 jumpOver
+    // 描过的点占的半径：量出墙厚时 ≈ 一个墙厚（墙薄、交叉口密的地图，0.4 格会把旁边的岔路也盖住）
+    var thc = th / ds, sr = Math.max(1, Math.round(thc ? Math.max(2, Math.min(cc * 0.4, thc)) : cc * 0.4)), nearK = Math.max(sr * 1.5, Math.min(cc * 0.6, sr * 3)), maxPts = Math.round(cc * 600);
     // 已描出来的点：pts[id] = 像素；stamp[像素] = 附近最近盖上去的点 id（半径 0.4 格）
     var pts = [0], stamp = new Int32Array(N);
     var addPt = function(i) {
@@ -413,16 +534,31 @@ function awTraceWall(wk, A, B, tau, branch) {
     var xy = function(i) { var x = i % W; return { x: x, y: (i - x) / W }; };
     var backtrack = function(i, stopAt) { var out = []; while (i !== stopAt && i >= 0) { out.push(i); i = prev[i]; } return out.reverse(); };
     // 路径上每步的 u，丢掉最差的 20%（壁灯、柱子、挡住的木桶）再平均
+    // 量出墙厚时：路上连续一小段（runMax）都不像墙 = 门、通道、柱子，这条路不算（停下来交给 jumpOver 分类），
+    // 不然 1.5 格的平均会把三分之一格的门洞平均掉，直接穿过去
+    var runMax = th ? Math.max(2, cc * 0.12) : Infinity;
+    var badRun = function(path, from) { // 第一段过长的「不像墙」从哪一步开始；没有返回 -1
+        var run = 0;
+        for (var k = 1; k < path.length; k++) {
+            var p = xy(path[k - 1]), q = xy(path[k]);
+            run = u(path[k], dirOf(q.x - p.x, q.y - p.y)) > 0.75 ? run + 1 : 0;
+            if (run > runMax && k - run >= (from || 0)) return k - run;
+        }
+        return -1;
+    };
     var pathTrim = function(path) {
+        if (badRun(path) >= 0) return Infinity;
         var v = [];
         for (var k = 1; k < path.length; k++) { var p = xy(path[k - 1]), q = xy(path[k]); v.push(u(path[k], dirOf(q.x - p.x, q.y - p.y))); }
         return trimMean(v);
     };
+    // 丢掉最差的一部分再平均：量出墙厚时只丢 10%（长一点的遮挡、门、通道交给 jumpOver 判断），否则 20%
+    var trimKeep = th ? 0.9 : 0.8;
     var trimMean = function(v) {
         if (!v.length) return 0;
         v.sort(function(x, y) { return x - y; });
         var k;
-        var keep = Math.max(1, Math.ceil(v.length * 0.8)), s = 0;
+        var keep = Math.max(1, Math.ceil(v.length * trimKeep)), s = 0;
         for (k = 0; k < keep; k++) s += v[k];
         return s / keep;
     };
@@ -432,6 +568,143 @@ function awTraceWall(wk, A, B, tau, branch) {
     var mkRecent = function(ids) { var r = { q: ids.slice(-Math.ceil(lam * 2.5)), s: null }; r.s = new Set(r.q); return r; };
     var pushRecent = function(r, id) { r.q.push(id); r.s.add(id); if (r.q.length > lam * 2.5) r.s.delete(r.q.shift()); };
     var total = 0;
+    var put = function(br, q, tag) { br.path.push(q); br.tag.push(tag); pushRecent(br.rec, addPt(q)); total++; };
+    // 墙断了：顺着原方向往前看 0.15～1.6 格，同一条线上墙又出现了就跨过去。缺口逐段分类（tag）：
+    // 0 = 柱子、墙垛、换了花纹的墙（照样连成墙）；1 = 画出来的门（输出成门）；2 = 通道（地面连过去了，留空）
+    var dir8 = function(d) { return Math.round(Math.atan2(d.y, d.x) / (Math.PI / 4)) & 7; };
+    var cdist = function(p, q) { return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+    var sepWF = Infinity;
+    md.cf.forEach(function(f) { sepWF = Math.min(sepWF, cdist(md.cw, f)); });
+    var sep = Math.max(20, isFinite(sepWF) ? sepWF : 0); // 墙和地面的颜色差，当「像不像」的尺度
+    // 每一处看三样：中间（墙厚那么宽）的颜色 cg、两侧本地的地面 sl / sr、墙线两边（±墙厚/2）有没有成对的边缘 band。
+    // 门也是一条「带子」（在墙线上、有两条边），只是颜色不像墙；通道没有边，地面直接连过去；柱子比墙宽（没边）但颜色像墙。
+    // 通道和缺口本地的两侧比，不和描的那段旁边比（那里的地面可能被火光、阴影染了色）
+    // 颜色边缘对（不分明暗方向，看颜色差）：门可能和地面一样亮、只是颜色不同（木头）
+    var Cb = function(x, y, out) {
+        if (x < 0) x = 0; if (y < 0) y = 0; if (x > W - 1.001) x = W - 1.001; if (y > H - 1.001) y = H - 1.001;
+        var x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = (y0 * W + x0) * 3, j = i + W * 3, c = co.c;
+        for (var k = 0; k < 3; k++) out[k] = (c[i + k] * (1 - fx) + c[i + 3 + k] * fx) * (1 - fy) + (c[j + k] * (1 - fx) + c[j + 3 + k] * fx) * fy;
+    };
+    var ca = [0, 0, 0], cb = [0, 0, 0];
+    var cStep = function(x, y, nx, ny) { Cb(x + nx, y + ny, ca); Cb(x - nx, y - ny, cb); return cdist(ca, cb); };
+    var cEdge = function(x, y, mx, my) {
+        var nx = -my, ny = mx, best = 0, h0 = th / ds / 2;
+        for (var h = h0 - 1; h <= h0 + 1; h += 1) if (h >= 1) best = Math.max(best, Math.min(cStep(x - nx * h, y - ny * h, nx, ny), cStep(x + nx * h, y + ny * h, nx, ny)));
+        return best;
+    };
+    var ceSeed = 0;
+    var seedCE = function() { // 描的那段墙自己的颜色边缘强度（每处取横向 ±半个墙厚里最强的）
+        if (ceSeed) return ceSeed;
+        var L = Math.hypot(b.x - a.x, b.y - a.y), mx = (b.x - a.x) / L, my = (b.y - a.y) / L, hm = Math.ceil(th / ds / 2), sum = 0, n = 0;
+        for (var t = 0; t <= L; t += 1) {
+            var bst = 0;
+            for (var dd = -hm; dd <= hm; dd++) bst = Math.max(bst, cEdge(a.x + mx * t - my * dd, a.y + my * t + mx * dd, mx, my));
+            sum += bst; n++;
+        }
+        ceSeed = Math.max(4, n ? sum / n : 4);
+        return ceSeed;
+    };
+    var gapTags = function(e, r) {
+        var len = Math.hypot(r.x - e.x, r.y - e.y), n = Math.ceil(len), tags = [];
+        var gx = (r.x - e.x) / len, gy = (r.y - e.y) / len, w = Math.max(1, Math.round(cc * 0.08)), ed = md.edge;
+        var mean = function(t0, t1, o0, o1) {
+            var s = [0, 0, 0], c = 0;
+            for (var t = Math.max(1, t0); t <= Math.min(len, t1); t++) for (var o = o0; o <= o1; o++) {
+                var x = Math.round(e.x + gx * t - gy * o), y = Math.round(e.y + gy * t + gx * o);
+                if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                var i = (y * W + x) * 3;
+                s[0] += co.c[i]; s[1] += co.c[i + 1]; s[2] += co.c[i + 2]; c++;
+            }
+            return c ? [s[0] / c, s[1] / c, s[2] / c] : null;
+        };
+        for (var t = 1; t <= n; t++) {
+            var cg = mean(t - w, t + w, -md.hw, md.hw), sl = mean(t - w, t + w, -md.P, -md.sw), sr = mean(t - w, t + w, md.sw, md.P);
+            if (!cg) { tags.push(0); continue; }
+            var dW = cdist(cg, md.cw), dS = sl && sr ? Math.max(cdist(cg, sl), cdist(cg, sr)) : Infinity, band = null;
+            if (ed) {
+                var es = 0, ec = 0;
+                for (var tt = Math.max(1, t - w); tt <= Math.min(len, t + w); tt++) {
+                    var bx = 0;
+                    for (var lo = -1; lo <= 1; lo++) bx = Math.max(bx, cEdge(e.x + gx * tt - gy * lo, e.y + gy * tt + gx * lo, gx, gy));
+                    es += bx; ec++;
+                }
+                band = ec ? es / ec >= seedCE() * 0.35 : null;
+            }
+            var wl = dW < sep * 0.6;
+            tags.push(band === false ? (wl && dW < dS ? 0 : 2) : band === true ? (wl ? 0 : 1) : (wl && dW <= dS ? 0 : dS < sep * 0.6 ? 2 : 1));
+        }
+        // 太短的门 / 通道段并到前一段（零星的颜色变化不算）
+        var fix = function(tag, minLen) {
+            for (var a = 0; a < n;) {
+                var b = a;
+                while (b < n && tags[b] === tags[a]) b++;
+                if (tags[a] === tag && b - a < minLen) for (var q = a; q < b; q++) tags[q] = a > 0 ? tags[a - 1] : (b < n ? tags[b] : 0);
+                a = b;
+            }
+        };
+        fix(1, cc * 0.2);
+        fix(2, cc * 0.15);
+        if (typeof AW_DEBUG !== 'undefined') AW_DEBUG.push({ e: e, r: r, len: len / cc, tags: tags.join('') });
+        return tags;
+    };
+    var jumpOver = function(br) {
+        // 先退回到最后一个像墙的点（路可能已经吃进门里一小截，缺口要从门边算起）
+        while (br.path.length > 2) {
+            var q0 = xy(br.path[br.path.length - 1]), p0 = xy(br.path[br.path.length - 2]);
+            if (br.tag[br.tag.length - 1] || u(br.path[br.path.length - 1], dirOf(q0.x - p0.x, q0.y - p0.y)) <= 0.5) break;
+            br.path.pop(); br.tag.pop();
+        }
+        // 方向 / 起点：最近 1.5 格路径点的最小二乘直线（主方向），末端投影到这条线上（末尾常有个小钩，直接连会斜着跳出去）
+        var e = xy(br.path[br.path.length - 1]), d = br.dir;
+        var nb0 = Math.min(br.path.length, Math.round(cc * 1.5));
+        if (nb0 >= Math.max(3, cc * 0.3)) {
+            var mxs = 0, mys = 0, sxx = 0, syy = 0, sxy = 0, q, pq;
+            for (q = br.path.length - nb0; q < br.path.length; q++) { pq = xy(br.path[q]); mxs += pq.x; mys += pq.y; }
+            mxs /= nb0; mys /= nb0;
+            for (q = br.path.length - nb0; q < br.path.length; q++) { pq = xy(br.path[q]); sxx += (pq.x - mxs) * (pq.x - mxs); syy += (pq.y - mys) * (pq.y - mys); sxy += (pq.x - mxs) * (pq.y - mys); }
+            var ang = Math.atan2(2 * sxy, sxx - syy) / 2, fd = { x: Math.cos(ang), y: Math.sin(ang) }, td = tailDir(br.path, cc * 1.5);
+            if (fd.x * td.x + fd.y * td.y < 0) { fd.x = -fd.x; fd.y = -fd.y; }
+            var pr0 = (e.x - mxs) * fd.x + (e.y - mys) * fd.y;
+            d = fd; e = { x: mxs + fd.x * pr0, y: mys + fd.y * pr0 };
+        }
+        if (!d.x && !d.y) return null;
+        var k = dir8(d);
+        // 接着出现的墙门槛放宽一些（同一面墙不同段的砖、光照会有差别，地面一般 ≥ 1）
+        var Lr = Math.max(3, Math.round(cc * 0.3)), lat = Math.max(1, Math.round(cc * 0.08)), jtau = Math.max(0.5, tau * 1.6);
+        for (var s = Math.max(2, Math.round(cc * 0.15)); s <= cc * 1.6; s++) {
+            var best = null;
+            for (var o = -lat; o <= lat; o++) {
+                var cx = e.x + d.x * s - d.y * o, cy = e.y + d.y * s + d.x * o, vals = [], ok = true;
+                for (var r = 0; r < Lr && ok; r++) {
+                    var x = Math.round(cx + d.x * r), y = Math.round(cy + d.y * r);
+                    if (x < 0 || y < 0 || x >= W || y >= H) ok = false;
+                    else vals.push(u(y * W + x, k));
+                }
+                if (!ok) continue;
+                for (var run = 0, rr = 0; rr < vals.length && run <= runMax; rr++) run = vals[rr] > 0.75 ? run + 1 : 0; // 中间不能有一长段不像墙
+                if (run > runMax) continue;
+                var m = trimMean(vals);
+                if (m <= jtau && (!best || m < best.m)) best = { m: m, x: cx, y: cy };
+            }
+            if (!best) continue;
+            var tags = gapTags(e, best), len = Math.hypot(best.x - e.x, best.y - e.y), last = br.path[br.path.length - 1];
+            var add = function(p, tag) { // 碰到别处描过的墙就接上并停
+                var q = pix(p);
+                if (q === last) return true;
+                last = q;
+                if (stamp[q] && !br.rec.s.has(stamp[q])) { br.join = stamp[q]; return false; }
+                put(br, q, tag);
+                return true;
+            };
+            for (var t = 1; t <= Math.ceil(len); t++) {
+                var f = Math.min(1, t / len);
+                if (!add({ x: e.x + (best.x - e.x) * f, y: e.y + (best.y - e.y) * f }, t < len ? tags[t - 1] : 0)) return 'join';
+            }
+            for (r = 1; r < Lr; r++) if (!add({ x: best.x + d.x * r, y: best.y + d.y * r }, 0)) return 'join';
+            return 'ok';
+        }
+        return null;
+    };
     var walk = function(br) {
         for (var guard = 0; guard < 2000 && total < maxPts; guard++) {
             var K = br.path[br.path.length - 1], kp = xy(K), dir = br.dir;
@@ -445,8 +718,11 @@ function awTraceWall(wk, A, B, tau, branch) {
                 done.add(i);
                 if (d0 > cap) break;
                 var E = elen[i], mean = E > 0 ? d0 / E : 0, id = stamp[i];
-                var goal = i !== K && id && !br.rec.s.has(id) && E >= cc * 0.3;
-                if (E >= cc * 0.3 && mean <= lim && (!tailBest || E > elen[tailBest])) tailBest = i;
+                // fp = 往前走了多远：接上别的墙、剩下那一截都只能往前，不许倒回去（描得短时另一头刚画的线就在身后）
+                var ip = xy(i), fp = (ip.x - kp.x) * dir.x + (ip.y - kp.y) * dir.y;
+                var goal = i !== K && id && !br.rec.s.has(id) && E >= cc * 0.3 && fp > 0;
+                var lat = Math.abs((ip.x - kp.x) * dir.y - (ip.y - kp.y) * dir.x); // 墙到头剩下的一截：顺着原方向，不许横着偏出去（拐弯交给主路 / 岔路）
+                if (E >= cc * 0.3 && fp >= cc * 0.2 && (!th || lat <= Math.max(1.5, thc * 0.75)) && mean <= lim && (!tailBest || E > elen[tailBest])) tailBest = i;
                 if ((goal || E >= lam) && mean <= lim * 1.8 && tries++ < 40) {
                     var cp = backtrack(i, -1);
                     if (pathTrim(cp) <= tau) { main = { i: i, join: goal ? id : 0, path: cp }; break; }
@@ -472,32 +748,36 @@ function awTraceWall(wk, A, B, tau, branch) {
             }
             if (!main) { // 墙到头了：把还像墙的那一小截接上，再把末尾不像墙的剪掉
                 if (tailBest) {
-                    var tp = backtrack(tailBest, -1).slice(1);
+                    var tp = backtrack(tailBest, -1), cut = badRun(tp);
+                    tp = tp.slice(1, cut >= 0 ? cut + 1 : tp.length);
                     while (tp.length) {
                         var lp = xy(tp[tp.length - 1]), pp = xy(tp.length > 1 ? tp[tp.length - 2] : K);
                         if (u(tp[tp.length - 1], dirOf(lp.x - pp.x, lp.y - pp.y)) <= Math.max(0.3, tau * 2)) break;
                         tp.pop();
                     }
-                    tp.forEach(function(q) { br.path.push(q); pushRecent(br.rec, addPt(q)); total++; });
+                    tp.forEach(function(q) { put(br, q, 0); });
                 }
-                return;
+                var jr = jumpOver(br); // 柱子、门、通道：往前看墙还接不接着
+                if (jr !== 'ok') return;
+                br.dir = tailDir(br.path);
+                continue;
             }
-            main.path.slice(1).forEach(function(q) { br.path.push(q); pushRecent(br.rec, addPt(q)); total++; });
+            main.path.slice(1).forEach(function(q) { put(br, q, 0); });
             if (main.join) { br.join = main.join; return; }
             br.dir = tailDir(br.path);
         }
     };
     // 找岔路：沿走出来的线每隔半格往 8 个方向探 1.3 格（跳过沿线方向），探到的那条射线像墙（墙朝射线方向）、
     // 而且是没描过的地方 → T 字口 / 十字口 / 拐角外侧还在延伸，从那里再长一根枝
-    var R0 = cc * 0.5, R1 = cc * 1.4; // 起点附近是被探的那面墙自己 / 交叉口，不算
+    // 起点附近是被探的那面墙自己 / 交叉口（柱子），不算；量出墙厚时按墙厚算（墙段短、柱子多的地图），否则按格
+    var R0 = thc ? Math.max(cc * 0.25, thc * 1.2, sr + 1) : cc * 0.5, R1 = thc ? R0 + cc * 0.5 : cc * 1.4;
     var probe = function(path, from) {
         for (var n = Math.max(0, from); n < path.length; n++) {
-            var c = xy(path[n]), a0 = xy(path[Math.max(0, n - Math.round(cc * 0.3))]), a1 = xy(path[Math.min(path.length - 1, n + Math.round(cc * 0.3))]);
-            var tx = a1.x - a0.x, ty = a1.y - a0.y, tl = Math.hypot(tx, ty) || 1;
+            var c = xy(path[n]);
             for (var k = 0; k < 8; k++) {
                 var mx = AW_DX[k], my = AW_DY[k], ml = Math.hypot(mx, my);
-                if (Math.abs((mx * tx + my * ty) / (ml * tl)) > Math.cos(35 * Math.PI / 180)) continue;
-                var r0 = Math.round(cc * 0.8 / ml), fx = c.x + mx * r0, fy = c.y + my * r0; // 先看射线开头一点像不像墙，不像就不用整条算
+                // 沿线方向也探（拐弯处原方向可能还有墙：T 字口走了拐弯那条）；沿着自己走过的那段会被已描的点挡掉
+                var r0 = Math.round((R0 + R1) / 2 / ml), fx = c.x + mx * r0, fy = c.y + my * r0; // 先看射线中间一点像不像墙，不像就不用整条算
                 if (fx < 0 || fy < 0 || fx >= W || fy >= H || u(fy * W + fx, k) > tau * 2) continue;
                 var ray = [], vals = [], ok = true;
                 for (var r = 1; r <= R1 / ml; r++) {
@@ -506,19 +786,23 @@ function awTraceWall(wk, A, B, tau, branch) {
                     var j = y * W + x;
                     ray.push(j);
                     if (r * ml < R0) continue;
-                    if (stamp[j]) { ok = false; break; }
+                    if (stamp[j]) { // 碰到描过的墙：是交叉口本身那几个点（拐角切过去的那一截）就不算
+                        var sp = xy(pts[stamp[j]]);
+                        if (Math.hypot(sp.x - c.x, sp.y - c.y) > R0) { ok = false; break; }
+                    }
                     vals.push(u(j, k));
                 }
                 if (!ok || vals.length < 3 || trimMean(vals) > tau) continue;
                 var nb = { path: [path[n]].concat(ray), rec: null, join: 0, dir: { x: mx / ml, y: my / ml } };
+                nb.tag = nb.path.map(function() { return 0; });
                 nb.rec = mkRecent(nb.path.slice(1).map(function(q) { total++; return addPt(q); }));
                 branches.push(nb);
                 queue.push(nb);
             }
         }
     };
-    var tailDir = function(path) {
-        var e = xy(path[path.length - 1]), s = xy(path[Math.max(0, path.length - 1 - Math.round(cc * 0.6))]);
+    var tailDir = function(path, back) {
+        var e = xy(path[path.length - 1]), s = xy(path[Math.max(0, path.length - 1 - Math.round(back || cc * 0.6))]);
         var dx = e.x - s.x, dy = e.y - s.y, L = Math.hypot(dx, dy) || 1;
         return { x: dx / L, y: dy / L };
     };
@@ -531,9 +815,9 @@ function awTraceWall(wk, A, B, tau, branch) {
     if (seed[seed.length - 1] !== pix(b)) seed.push(pix(b));
     seed.forEach(function(q) { seedIds.push(addPt(q)); });
     var m0 = { x: (b.x - a.x) / L0, y: (b.y - a.y) / L0 };
-    var fwd = { path: [seed[seed.length - 1]], rec: mkRecent(seedIds), dir: m0 };
+    var fwd = { path: [seed[seed.length - 1]], tag: [0], rec: mkRecent(seedIds), dir: m0 };
     walk(fwd);
-    var bwd = { path: [seed[0]], rec: mkRecent(seedIds.slice().reverse()), dir: { x: -m0.x, y: -m0.y } };
+    var bwd = { path: [seed[0]], tag: [0], rec: mkRecent(seedIds.slice().reverse()), dir: { x: -m0.x, y: -m0.y } };
     walk(bwd);
     if (branch) {
         probe(bwd.path.slice().reverse().concat(seed.slice(1, -1)).concat(fwd.path), 0);
@@ -541,10 +825,31 @@ function awTraceWall(wk, A, B, tau, branch) {
     }
     // 主线 = 反向（倒过来）+ 描的段 + 正向
     var toW = function(i) { var p = xy(i); return [(p.x + 0.5) * ds, (p.y + 0.5) * ds]; };
-    var withJoin = function(br) { var l = br.path.map(toW); if (br.join) l.push(toW(pts[br.join])); return l; };
-    var mainLine = withJoin(bwd).reverse().concat(seed.slice(1, -1).map(toW)).concat(withJoin(fwd));
-    var out = [mainLine];
-    branches.forEach(function(br) { var l = withJoin(br); if (l.length >= 2) out.push(l); });
+    var withJoin = function(br) {
+        var l = br.path.map(toW);
+        l.tag = br.tag.slice();
+        if (br.join) { l.push(toW(pts[br.join])); l.tag.push(0); }
+        return l;
+    };
+    // 按 tag 切开：墙段照常输出；门（tag 1）= 两头墙端之间一条门；通道（tag 2）留空
+    var out = [], doors = [];
+    var split = function(l, tg) {
+        var cur = [];
+        for (var k = 0; k < l.length; k++) {
+            if (!tg[k]) { cur.push(l[k]); continue; }
+            var m = k;
+            while (m < l.length && tg[m] === tg[k]) m++;
+            if (cur.length >= 2) out.push(cur);
+            if (tg[k] === 1 && k > 0 && m < l.length) doors.push([l[k - 1], l[m]]);
+            cur = [];
+            k = m - 1;
+        }
+        if (cur.length >= 2) out.push(cur);
+    };
+    var lb = withJoin(bwd), lf = withJoin(fwd), mid = seed.slice(1, -1).map(toW);
+    split(lb.slice().reverse().concat(mid).concat(lf), lb.tag.slice().reverse().concat(mid.map(function() { return 0; })).concat(lf.tag));
+    branches.forEach(function(br) { var l = withJoin(br); if (l.length >= 2) split(l, l.tag); });
+    out.doors = doors;
     out.md = md;
     return out;
 }
@@ -578,7 +883,7 @@ function awHeap() {
 
 // 点一下接过去（live-wire / 智能剪刀，Mortensen & Barrett 1995）：从 P 到 Q（工作图像素）沿「最像这种墙」的路走，不设门槛
 function awTraceLink(wk, md, P, Q) {
-    var co = wk.co, ds = co.ds, W = co.W, H = co.H, cc = gridSize() * wk.sc / ds, u = md.u, EPS = 0.1;
+    var co = md.co, ds = co.ds, W = co.W, H = co.H, cc = gridSize() * wk.sc / ds, u = md.u, EPS = 0.1;
     var px = function(p) { return { x: Math.max(0, Math.min(W - 1, Math.round(p.x / ds - 0.5))), y: Math.max(0, Math.min(H - 1, Math.round(p.y / ds - 0.5))) }; };
     var a = px(P), b = px(Q), m = Math.round(cc * 2);
     var x0 = Math.max(0, Math.min(a.x, b.x) - m), x1 = Math.min(W - 1, Math.max(a.x, b.x) + m);
@@ -1176,7 +1481,7 @@ function drawAutoWall() {
         autoWall.tseeds.forEach(function(sd) { if (sd.link) { ctx.beginPath(); ctx.arc(sd.b.x, sd.b.y, 6 / view.s, 0, Math.PI * 2); ctx.fill(); } }); // 单击接线的点
         ctx.restore();
     }
-    if (!autoWall.box && !autoWall.lines.length) return;
+    if (!autoWall.box && !autoWall.lines.length && !(autoWall.doors || []).length) return;
     var b = autoWall.box;
     ctx.save();
     if (b) {
@@ -1206,6 +1511,13 @@ function drawAutoWall() {
         pts.forEach(function(p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
         ctx.stroke();
     });
+    ctx.strokeStyle = '#ff9800'; // 认出来的门
+    ctx.lineWidth = 5 / view.s;
+    (autoWall.doors || []).forEach(function(pts) {
+        ctx.beginPath();
+        pts.forEach(function(p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+        ctx.stroke();
+    });
     ctx.setLineDash([]);
     ctx.fillStyle = '#00e5ff';
     autoWall.seeds.forEach(function(s) { ctx.beginPath(); ctx.arc(s.x, s.y, 5 / view.s, 0, Math.PI * 2); ctx.fill(); });
@@ -1222,7 +1534,7 @@ function initAutoWall() {
         if (b.dataset.aw) {
             if (autoWall.mode !== b.dataset.aw) {
                 autoWall.mode = b.dataset.aw;
-                autoWall.seeds = []; autoWall.fill = null; autoWall.lines = [];
+                autoWall.seeds = []; autoWall.fill = null; autoWall.lines = []; autoWall.doors = [];
                 if (autoWall.mode === 'trace') autoWall.box = null;
                 if (autoWall.mode !== 'floor' && (autoWall.work || autoWall.mode === 'trace')) awRun();
             }
@@ -1264,7 +1576,7 @@ function initAutoWall() {
     window.addEventListener('keydown', function(e) {
         if (!autoWallActive() || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return;
         if (e.key === 'Escape' && (autoWall.box || autoWall.lines.length)) { autoWallClear(); e.preventDefault(); }
-        else if (e.key === 'Enter' && autoWall.lines.length) { autoWallCommit(); e.preventDefault(); }
+        else if (e.key === 'Enter' && (autoWall.lines.length || (autoWall.doors || []).length)) { autoWallCommit(); e.preventDefault(); }
     });
     autoWallSync();
 }
