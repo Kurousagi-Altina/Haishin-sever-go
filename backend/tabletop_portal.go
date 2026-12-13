@@ -33,6 +33,20 @@ func ttPlayerPortal(it map[string]interface{}) map[string]interface{} {
 	return cp
 }
 
+// 只取实际传送的棋子，排除跟随物件，也不需要把隐藏出口的位置发给玩家。
+func (req *ttOpRequest) setPortalFocus(travellers []map[string]interface{}) {
+	var x, y float64
+	for _, it := range travellers {
+		cx, cy := ttItemCenter(it)
+		x += cx
+		y += cy
+	}
+	n := float64(len(travellers))
+	if n > 0 {
+		req.portalFocus = &[2]float64{x / n, y / n}
+	}
+}
+
 func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]interface{}, req *ttOpRequest) (int, string) {
 	if !gm && ttHiddenFrom(from, u.name) {
 		return http.StatusBadRequest, "不是传送门"
@@ -137,6 +151,9 @@ func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]in
 	inBatch := map[string]bool{}
 	for _, m := range moved {
 		inBatch[m.id] = true
+	}
+	if !gm {
+		req.setPortalFocus(changed)
 	}
 	changed = append(changed, sc.moveFollowers(moved, inBatch)...)
 	room.broadcastItems(changed)

@@ -1039,6 +1039,9 @@ func (room *TTRoom) applyPortal(u ttUser, gm bool, req *ttOpRequest) (int, strin
 	if len(changed) == 0 {
 		return http.StatusBadRequest, "没有可以传送的棋子（需要站在传送门上）"
 	}
+	if !gm {
+		req.setPortalFocus(changed)
+	}
 	inBatch := map[string]bool{}
 	for _, m := range moved {
 		inBatch[m.id] = true

@@ -1382,7 +1382,8 @@ function drawToken(it) {
     if (it.flipX) ctx.scale(-1, 1);
     var r = Math.min(w, h) / 2;
     var sgk = shapeGlowKind(it);
-    if (sgk) drawShapeGlow(r, sgk); // 德鲁伊荒野变形 / 星耀形态：发光（变形结束才消失）
+    var shifted = hasStatus(it, 'shifted');
+    if (sgk || shifted) drawShapeGlow(r, sgk, shifted);
     if (it.circle || !img) {
         ctx.save();
         ctx.beginPath();
@@ -1409,6 +1410,7 @@ function drawToken(it) {
     } else if (imgReady(img)) {
         tokenImgDraw(img, it, w, h);
     }
+    if (shifted && r * view.s >= 5) drawShiftFangs(r, it.circle || !img ? r : w / 2);
     ctx.restore();
 
     var x = it.x || 0, y = it.y || 0;
@@ -1472,11 +1474,69 @@ function shapeGlowKind(it) {
     if (sh && typeof isStars === 'function' && isStars(sh)) return { star: true, form: '' };
     return { star: false };
 }
-function drawShapeGlow(r, kind) {
+function drawShapeGlow(r, kind, shifted) {
     var t = Date.now() / 1000, k = 0.55 + 0.45 * Math.sin(t * 2.4);
     if (kind && kind.star) drawStarGlow(r, t, k, STAR_GLOW[kind.form] || STAR_GLOW['']);
-    else drawGreenGlow(r, t, k);
+    else if (kind) drawGreenGlow(r, t, k);
+    if (shifted) drawShiftGlow(r, k);
     if (!shapeGlowTimer) shapeGlowTimer = setTimeout(function() { shapeGlowTimer = null; requestRender(); }, 60); // 继续动
+}
+// 化兽：琥珀色呼吸光和两颊的绒毛。小比例尺只留光晕，不抢状态图标。
+function drawShiftGlow(r, k) {
+    ctx.save();
+    ctx.scale(r, r);
+    var outer = 1.36 + 0.09 * k;
+    var glow = ctx.createRadialGradient(0, 0, 0.88, 0, 0, outer);
+    glow.addColorStop(0, 'rgba(255,216,124,0.85)');
+    glow.addColorStop(0.45, 'rgba(255,136,48,' + (0.28 + 0.18 * k) + ')');
+    glow.addColorStop(1, 'rgba(255,112,35,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-outer, -outer, outer * 2, outer * 2);
+    ctx.restore();
+}
+// 放在头像下半圈，避开上方的血条、AC 和中央立绘。方形立绘沿两侧边缘装饰。
+function drawShiftFangs(r, edge) {
+    var t = Date.now() / 1000;
+    for (var side = -1; side <= 1; side += 2) {
+        ctx.save();
+        ctx.scale(r * side, r);
+        ctx.translate(edge / r - 1, 0);
+        var wave = 0.045 * Math.sin(t * 2.4 + side * 0.35);
+        var fur = ctx.createLinearGradient(0.84, 0.5, 1.23, -0.18);
+        fur.addColorStop(0, '#b95621');
+        fur.addColorStop(0.52, '#ffa945');
+        fur.addColorStop(1, '#fff3bd');
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.min(0.06, Math.max(0.025, 0.85 / (r * view.s)));
+        ctx.strokeStyle = '#713414';
+        ctx.fillStyle = fur;
+        ctx.beginPath();
+        ctx.moveTo(0.96, -0.18);
+        ctx.quadraticCurveTo(1.09, -0.19, 1.23, -0.39 + wave);
+        ctx.quadraticCurveTo(1.22, -0.15, 1.09, 0.01);
+        ctx.lineTo(1.32, -0.08 + wave);
+        ctx.quadraticCurveTo(1.23, 0.18, 1.04, 0.26);
+        ctx.lineTo(1.22, 0.25 + wave);
+        ctx.quadraticCurveTo(1.08, 0.49, 0.76, 0.56);
+        ctx.quadraticCurveTo(0.97, 0.18, 0.96, -0.18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        var enamel = ctx.createLinearGradient(0.61, 0.65, 0.9, 0.78);
+        enamel.addColorStop(0, '#fffef2');
+        enamel.addColorStop(0.62, '#fff1cc');
+        enamel.addColorStop(1, '#d39957');
+        ctx.fillStyle = enamel;
+        ctx.beginPath();
+        ctx.moveTo(0.71, 0.49);
+        ctx.quadraticCurveTo(0.84, 0.41, 0.97, 0.51);
+        ctx.quadraticCurveTo(0.9, 0.8, 0.56, 0.94);
+        ctx.quadraticCurveTo(0.72, 0.69, 0.71, 0.49);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+    }
 }
 function drawGreenGlow(r, t, k) {
     var outer = r * (1.45 + 0.12 * k);

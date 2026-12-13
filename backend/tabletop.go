@@ -169,6 +169,8 @@ type ttOpRequest struct {
 	// coc: COC 7 版检定（tabletop_coc.go）
 	Coc *TTCocReq `json:"coc"`
 	Group *TTGroupReq `json:"group"`
+	// Server-only result for the initiating player's camera, never broadcast.
+	portalFocus *[2]float64
 }
 
 type Tabletop struct {
@@ -1667,7 +1669,11 @@ func (t *Tabletop) HandleOp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]interface{}{"error": msg})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
+	result := map[string]interface{}{"success": true}
+	if req.portalFocus != nil {
+		result["portalFocus"] = req.portalFocus
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 // POST /api/tabletop/upload?room=xxx&kind=map|token&name=xxx — add an image to the room library

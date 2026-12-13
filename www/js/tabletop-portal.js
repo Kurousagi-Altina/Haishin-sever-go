@@ -147,6 +147,22 @@ function portalClick(p) {
         .then(function(ids) { if (ids) usePortal(p, ids); });
 }
 
+// 只在发起传送的页面跟随。服务端回传实际落点，避免依赖 items 事件与请求响应的先后顺序。
+var portalRequest = 0;
+function travelThroughPortal(gateId, ids, target, selectTravellers) {
+    var serial = ++portalRequest, roomAtStart = roomId, sceneAtStart = scene.id;
+    return op({ op: 'portal', scene: gateId, ids: ids, target: target || '' }).then(function(res) {
+        if (!res || serial !== portalRequest || roomAtStart !== roomId || sceneAtStart !== scene.id) return;
+        var point = res.portalFocus;
+        if (!me.gm && point && Number.isFinite(point[0]) && Number.isFinite(point[1])) {
+            view.x = canvas.clientWidth / 2 - point[0] * view.s;
+            view.y = canvas.clientHeight / 2 - point[1] * view.s;
+            requestRender();
+        }
+        if (selectTravellers) selectOnly(ids.filter(function(id) { return scene.items[id]; }));
+    });
+}
+
 function usePortal(p, ids) {
     var to = (p.to || []).filter(function(id, i, a) { return id !== p.id && a.indexOf(id) === i; });
     if (!to.length) {
@@ -154,8 +170,7 @@ function usePortal(p, ids) {
         return;
     }
     var go = function(target) {
-        var r = op({ op: 'portal', scene: p.id, ids: ids, target: target || '' });
-        if (r && r.then) r.then(function(res) { if (res) selectOnly(ids.filter(function(id) { return scene.items[id]; })); });
+        travelThroughPortal(p.id, ids, target, true);
     };
     if (p.pick === 'random' || to.length === 1) { go(p.pick === 'random' ? '' : to[0]); return; }
     var who = ids.length === 1 ? '「' + ((scene.items[ids[0]] || {}).label || '棋子') + '」' : ids.length + ' 个棋子';

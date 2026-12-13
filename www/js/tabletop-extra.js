@@ -394,7 +394,7 @@ function checkPortals(movedIds) {
         });
     ask.then(function(target) {
         if (target == null || !scene.items[tok.id] || !scene.items[gate.id]) return;
-        op({ op: 'portal', scene: gate.id, ids: [tok.id], target: target });
+        travelThroughPortal(gate.id, [tok.id], target, false);
     });
 }
 
