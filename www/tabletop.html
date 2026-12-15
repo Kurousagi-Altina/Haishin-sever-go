@@ -339,7 +339,7 @@
                             <span class="seg" id="modeSeg">
                                 <button data-mode="" class="active">普通</button><button data-mode="adv" title="d20 多掷一颗取高">优势</button><button data-mode="dis" title="d20 多掷一颗取低">劣势</button>
                             </span>
-                            <label title="只有你和 GM 能看到结果"><input type="checkbox" id="diceHidden"> 暗骰</label>
+                            <label title="仅自己和 GM 可见。按当前账号或访客昵称保存在本机，各房间通用。"><input type="checkbox" id="diceHidden" autocomplete="off"> 默认暗骰</label>
                         </div>
                         <div class="dice-row">
                             <label>修正 <input class="tt-input" id="diceMod" type="number" value="0" style="width:52px;flex:none;"></label>
@@ -537,7 +537,7 @@
             </div>
             <div class="rd-row">
                 <span class="rd-key"></span>
-                <label title="只有你和 GM 能看到结果"><input type="checkbox" id="rdHidden"> 暗骰</label>
+                <label title="只有你和 GM 能看到结果"><input type="checkbox" id="rdHidden"> 本次暗骰</label>
             </div>
             <div class="rd-preview">将投掷 <input class="tt-input rd-expr" id="rdExpr" spellcheck="false" autocomplete="off" title="可以直接改公式，如 1d20+5+1d4、2d6+3；改完后上面的优势 / 调整 / 祝福按钮仍然在它的基础上生效"></div>
             <div class="rd-btns">
@@ -604,7 +604,7 @@
                 <span class="tt-hint" id="acEconWarn" style="display:none;color:#ffb74d;"></span></div>
             <div class="rd-row"><span class="rd-key"></span><label><input type="checkbox" id="acConc"> 施放者进入专注</label>
                 <label title="魔法武器 / 法术 / 魔法效应：无视「非魔法攻击」的抗性，并触发魔法抗性（法术总是魔法）"><input type="checkbox" id="acMagic"> 魔法</label>
-                <label title="只有你和 GM 能看到结果"><input type="checkbox" id="acHidden"> 暗骰</label></div>
+                <label title="只有你和 GM 能看到结果"><input type="checkbox" id="acHidden"> 本次暗骰</label></div>
             <div class="rd-row" id="acKeepRow" style="display:none;"><span class="rd-key">判定</span>
                 <button class="tt-btn small" id="acKeep" onclick="actKeepSave()" title="把框里现在的数值（攻击加值、伤害、豁免 DC、射程、范围、附加状态……）记到角色卡上，以后打开这一项都直接用它">💾 保存当前判定</button>
                 <button class="tt-btn small" id="acRecalc" onclick="actRecalc()" title="按角色卡现在的属性 / 主施法属性重新算一遍，替换框里的数值；保存过的话也一起替换，以后打开就是新的">🔄 按当前属性重算</button>
@@ -666,7 +666,7 @@
 
     <script src="js/utils.js"></script>
     <script src="js/tabletop-sheets.js?v=2026121503"></script>
-    <script src="js/tabletop-combat.js?v=2026121503"></script>
+    <script src="js/tabletop-combat.js?v=2026121505"></script>
     <script src="js/tabletop-status.js?v=2026121503"></script>
     <script src="js/tabletop-action.js?v=2026121503"></script>
     <script src="js/tabletop-extra.js?v=2026121504"></script>
@@ -689,6 +689,6 @@
     <script src="js/tabletop-light.js?v=2026121503"></script>
     <script src="js/tabletop-group.js?v=2026121503"></script>
     <script src="js/tabletop-coc.js?v=2026121503"></script>
-    <script src="js/tabletop.js?v=2026121504"></script>
+    <script src="js/tabletop.js?v=2026121505"></script>
 </body>
 </html>

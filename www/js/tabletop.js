@@ -317,6 +317,7 @@ function enterRoom(id) {
     }
     if (compactScreen.matches) showDrawer('');
     roomId = id;
+    loadDiceDefault();
     history.replaceState(null, '', 'tabletop.html?room=' + enc(id));
     $('lobby').style.display = 'none';
     $('table').style.display = 'flex';
@@ -3455,10 +3456,14 @@ function onSelPanelChange(e) {
     } else if (prop === 'hitD') { // 判定圈：面板按直径填，棋子上存半径 hitR
         var dv = parseFloat(el.value);
         patch.hitR = el.value === '' || !isFinite(dv) || dv <= 0 ? null : dv / 2;
-    } else if (prop === 'hp' || prop === 'hpMax' || prop === 'width' || prop === 'rot' || prop === 'sight' || prop === 'ac' || prop === 'initMod' || prop === 'init' || prop === 'hitR' || prop === 'size' || prop === 'speed' || prop === 'reach') {
+    } else if (prop === 'init') {
+        var initiative = parseFloat(el.value);
+        if (!isFinite(initiative)) { el.value = initInputValue(it); return; }
+        setManualInit(it.id, initiative);
+        return;
+    } else if (prop === 'hp' || prop === 'hpMax' || prop === 'width' || prop === 'rot' || prop === 'sight' || prop === 'ac' || prop === 'initMod' || prop === 'hitR' || prop === 'size' || prop === 'speed' || prop === 'reach') {
         var v = parseFloat(el.value);
-        patch[prop] = el.value === '' || !isFinite(v) ? (prop === 'init' ? 0 : null) : v;
-        if (prop === 'init') patch.initRolled = true;
+        patch[prop] = el.value === '' || !isFinite(v) ? null : v;
     } else if (prop === 'lightB' || prop === 'lightD') {
         var lb = parseFloat($('selPanel').querySelector('[data-prop=lightB]').value) || 0;
         var ld = parseFloat($('selPanel').querySelector('[data-prop=lightD]').value) || 0;
@@ -3916,6 +3921,18 @@ function onTrayChipClick(e) {
         var t = DICE_TEMPLATES[parseInt(c.dataset.tpl, 10)];
         openRollDialog({ label: t.label || t.name, expr: t.expr });
     }
+}
+
+// 同一浏览器跨房间共用，访客昵称与登录账号分开。弹窗只覆盖本次。
+function diceDefaultKey() {
+    if (!currentUser) return '';
+    if (isDoor()) return nickname ? 'ttDiceHidden:guest:' + nickname : '';
+    return currentUser.username ? 'ttDiceHidden:user:' + currentUser.username : '';
+}
+
+function loadDiceDefault() {
+    var key = diceDefaultKey();
+    $('diceHidden').checked = !!key && gmPref(key, false);
 }
 
 function roll(expr, label, hidden, vs) {
@@ -4481,6 +4498,13 @@ function init() {
     $('diceBtns').addEventListener('click', onDieClick);
     $('diceExpr').addEventListener('keydown', function(e) { if (e.key === 'Enter') rollFromTray(); });
     initDiceTray();
+    $('diceHidden').addEventListener('change', function() {
+        var key = diceDefaultKey();
+        if (key) setGmPref(key, this.checked);
+    });
+    window.addEventListener('storage', function(e) {
+        if (e.key === diceDefaultKey() || e.key === null) loadDiceDefault();
+    });
     $('chatInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') sendChat(); });
     $('macroList').addEventListener('click', onMacroClick);
 

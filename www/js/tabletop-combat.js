@@ -623,9 +623,7 @@ function moveInit(id, dir) {
     v = Math.round(v * 100) / 100;
     // 同值时决胜：上移排在对方前面，下移排在后面
     var tie = num(order[j].initTie, 0.5) + (dir < 0 ? 0.001 : -0.001);
-    patchItems([{ id: id, init: v, initRolled: true, initTie: tie, initMod: order[i].initMod != null ? order[i].initMod : null }]);
-    renderCombat();
-    renderCombatHud();
+    setManualInit(id, v, tie);
 }
 
 function leaveInit(id) {
@@ -720,7 +718,7 @@ function renderCombat() {
     h += '<div class="init-list">' + order.map(function(it) {
         var edit = canEdit(it), active = it.id === cur;
         return '<div class="init-row' + (active ? ' active' : '') + (it.owner === me.name ? ' mine' : '') + (it.hidden ? ' hidden-tok' : '') + '" data-id="' + escapeHtml(it.id) + '">' +
-            (edit ? '<input class="tt-input init-val" type="number" data-init="' + escapeHtml(it.id) + '" value="' + num(it.init, 0) + '" title="先攻值' + (initBreak(it) ? '：' + initText(it) : '') + '">' :
+            (edit ? '<input class="tt-input init-val" type="number" step="any" placeholder="0" data-init="' + escapeHtml(it.id) + '" value="' + initInputValue(it) + '" title="先攻值' + (initBreak(it) ? '：' + initText(it) : '') + '">' :
                 '<span class="init-val">' + num(it.init, 0) + '</span>') +
             '<div class="init-info" data-focus="' + escapeHtml(it.id) + '" title="定位到棋子"><div class="name">' + (active ? '▶ ' : '') + escapeHtml(it.label || '未命名') +
             (it.hidden ? ' <span class="tt-hint">隐藏</span>' : initHiddenFor(it) ? ' <span class="tt-hint" title="玩家的先攻条里看不到它">先攻隐藏</span>' : '') +
@@ -777,14 +775,36 @@ function onCombatPaneClick(e) {
     }
 }
 
+function initInputValue(it) {
+    // 待掷时以占位符显示 0，让手动输入 0 也能触发 change。
+    return initPending(it) ? '' : num(it.init, 0);
+}
+
 function onCombatPaneChange(e) {
     var id = e.target.dataset.init;
     if (!id || !scene.items[id]) return;
     var v = parseFloat(e.target.value);
-    if (!isFinite(v)) return;
-    patchItems([{ id: id, init: v, initRolled: true }]);
+    if (!isFinite(v)) { e.target.value = initInputValue(scene.items[id]); return; }
     e.target.blur();
+    setManualInit(id, v);
+}
+
+// 属性面板、战斗栏和上下移动统一处理。清除旧骰面，保留同值排序用的加值。
+function setManualInit(id, v, tie) {
+    var it = scene.items[id];
+    if (!it || !canEdit(it) || !isFinite(v)) return;
+    var patch = { id: id, init: v, initRolled: true, initD20: null };
+    if (tie != null) patch.initTie = tie;
+    patchItems([patch]);
     renderCombat();
+    renderCombatHud();
+    // 排序可能把刚改的棋子移出可见范围，只滚动先攻队列，不移动地图。
+    var list = $('combatHud').querySelector('.init-chips');
+    if (!list) return;
+    var chip = Array.from(list.children).find(function(el) { return el.dataset.focus === id; });
+    if (!chip) return;
+    var box = list.getBoundingClientRect(), rect = chip.getBoundingClientRect();
+    if (rect.left < box.left || rect.right > box.right) list.scrollLeft += rect.left - box.left;
 }
 
 // 舞台顶部：回合信息 + 当前目标
@@ -807,7 +827,8 @@ function renderCombatHud() {
                 (t.hidden || initHiddenFor(t) ? ' hid' : '') + (down ? ' down' : '');
             var tip = escapeHtml((t.label || '未命名') + ' · 先攻 ' + (initText(t) || num(t.init, 0)) + (t.hidden ? ' · 地图上隐藏：不参与判定，轮到时跳过（显示出来后恢复）' : initHiddenFor(t) ? ' · 玩家看不到' : ''));
             var col = escapeHtml(t.color || (t.owner ? '#1e88e5' : '#c62828'));
-            var kb = initBreak(t), ib = kb ? '<span class="ib">' + kb.d + (signed(kb.b) || '+0') + '</span>' : ''; // 骰值 + 加值
+            var kb = initBreak(t), ib = kb ? '<span class="ib">' + kb.d + (signed(kb.b) || '+0') + '</span>' :
+                t.initRolled ? '<span class="ib">手动' + (portrait ? ' ' + num(t.init, 0) : '') + '</span>' : '';
             if (portrait) { // 带立绘：棋子图片 + 先攻值 + 名字
                 return '<span class="' + cls + ' pt" data-focus="' + escapeHtml(t.id) + '" title="' + tip + '"><span class="pt-img" style="border-color:' + col + '">' +
                     (t.asset ? '<img src="' + escapeHtml(assetURL(t.asset)) + '" alt="" draggable="false">' : '<i style="background:' + col + '">' + escapeHtml((t.label || '?').slice(0, 1)) + '</i>') +
@@ -1023,7 +1044,7 @@ function combatPanelHtml(it, row) {
     h += row('AC', '<input class="tt-input narrow" data-prop="ac" type="number" min="0" value="' + (it.ac != null ? escapeHtml(String(it.ac)) : '') + '" placeholder="—">' +
         '<span class="tt-hint">' + (it.owner ? '' : '玩家看不到') + '</span>');
     if (inInit(it)) {
-        h += row('先攻', '<input class="tt-input narrow" data-prop="init" type="number" value="' + num(it.init, 0) + '">' +
+        h += row('先攻', '<input class="tt-input narrow" data-prop="init" type="number" step="any" placeholder="0" value="' + initInputValue(it) + '">' +
             '<span class="tt-hint">加值</span><input class="tt-input narrow" data-prop="initMod" type="number" value="' + (it.initMod != null ? it.initMod : '') + '" placeholder="' + initBonus(it) + '">' +
             '<button class="tt-btn small" data-act="initroll" title="掷先攻">🎲</button>' +
             (it.manualInit && !it.initRolled ? '<button class="tt-btn small" data-act="initroll" data-mode="adv" title="以优势掷先攻">优势</button><button class="tt-btn small" data-act="initroll" data-mode="dis" title="以劣势掷先攻">劣势</button>' : '') +
