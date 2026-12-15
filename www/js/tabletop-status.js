@@ -9,6 +9,7 @@
 
 // 说明文字为规则要点的简述
 var STATUS_DEFS = [
+    {id:'fireshield',name:'火焰护盾',icon:'🔥',color:'#ff9800',desc:'抗性取决于暖盾或冷盾。5 尺内近战命中后可反伤。'},
     { id: 'blinded', name: '目盲', icon: '🙈', color: '#78909c', desc: '看不见，依赖视觉的检定自动失败。自己的攻击检定劣势；针对它的攻击检定优势。' },
     { id: 'charmed', name: '魅惑', icon: '💘', color: '#ff00d0', desc: '不能攻击魅惑者，也不能以有害能力或魔法效应指定魅惑者为目标；魅惑者与其社交互动的检定具有优势。' },
     { id: 'deafened', name: '耳聋', icon: '🔇', color: '#90a4ae', desc: '听不见，依赖听觉的检定自动失败。' },

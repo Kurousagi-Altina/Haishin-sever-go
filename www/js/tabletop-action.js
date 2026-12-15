@@ -499,12 +499,13 @@ function slotOf(sh, lv) {
 // 换环阶：按升环规则重算伤害 / 治疗骰和目标数
 function applySlotLevel(a, lv) {
     a.slotLevel = lv;
-    if (!a.upcast) return;
+    if (!a.upcast) { refreshSpellDetails(a); return; }
     var n = Math.max(0, Math.floor((lv - a.upcast.from) / (a.upcast.step || 1)));
     if (a.upcast.dice) a.damage = addDice(a.baseDamage, a.upcast.dice, n);
     else if (a.upcast.flat) a.damage = a.baseDamage;
     if (a.upcast.flat && n > 0) a.damage = addToDamage(a.damage, '+' + a.upcast.flat * n);
     if (a.upcast.extra) a.targets = (a.baseTargets || 1) + n;
+    refreshSpellDetails(a);
 }
 
 // 施放时扣法术位（勾了「消耗法术位」时）
@@ -573,7 +574,7 @@ function castFromSheet(sh, ds, opts) {
             done(a);
             // 结构化数据里没有的细节（每回合限一次、回合结束重复豁免、回合开始伤害）从说明文字补上
             var extra = function(text) {
-                if (!text || !act || act.a !== a) return;
+                if (!text || !act || act.a !== a || a.lateDice || a.rays || a.ruleName==="哈达之欲") return;
                 var t = parseActionText(sp.name, text, '');
                 if (t.repeatSave && !$('acRepeat').checked) { a.repeatSave = true; $('acRepeat').checked = true; }
                 if (t.dot && !$('acDot').value) { a.dot = t.dot; $('acDot').value = t.dot; }
@@ -710,6 +711,10 @@ function spellActionFromRule(r, sh, sp) {
     a.baseTargets = a.targets || 1;
     a.lasting = !!(a.area && a.area.shape) && !du.instant && (!!du.concentration || /分钟|小时|轮|天/.test(du.text || ''));
     a.zone = a.lasting && !NO_ZONE[String(a.name || '').trim()];
+    a.ruleName=r.name;
+    refreshSpellDetails(a);
+    if (['冰刃','哈达之欲','灵体卫士'].includes(r.name)) a.scaleNote='';
+    if (['哈达之欲','虹光法墙','复仇风暴','冰刃'].includes(r.name) && !a.dc) a.dc=parseInt((sheetCasting(sh)||{}).dc,10)||0;
     var src = r.source ? '数据：' + r.source : '';
     a.scaleNote = [a.scaleNote, src].filter(Boolean).join(' · ');
     return a;
@@ -723,6 +728,7 @@ function sheetHasEntry(sh, re) {
     var off = (sh && sh.featsOff || []).map(function(n) { return String(n).replace(/[\s·・。]/g, '').toLowerCase(); }); // 手动停用的
     return names.some(function(n) {
         var s = String(n).replace(/\s/g, ''), k = s.replace(/[·・。]/g, '').toLowerCase();
+        if (off.length && typeof featByName==="function") { var feat=featByName(n); if(feat && off.some(function(x){return featByName(x)===feat;})) return false; }
         if (off.length && (off.indexOf(k) >= 0 || off.indexOf(k.replace(/[（(].*$/, '')) >= 0)) return false; // 「巨武器大师（Great Weapon Master）」停用「巨武器大师」也算
         return re.test(s);
     });
@@ -773,7 +779,7 @@ function openActionDialog(a, caster, sh) {
         f('acUpHint').textContent = a.upcast ? (a.upcast.dice ? '每高一环 +' + a.upcast.dice : '每高一环多 1 个目标') : '';
         f('acSlotRow').style.display = '';
     } else f('acSlotRow').style.display = 'none';
-    f('acScaleNote').textContent = a.scaleNote || '';
+    showSpellDetails(a);
     f('acZone').checked = !!a.zone;
     f('acOnce').checked = !!a.oncePerTurn;
     f('acSave').value = a.save || 'dex';
@@ -974,7 +980,7 @@ function syncActionDialog() {
     var mOn = $('acMastered').checked, mv = $('acMastery').value;
     $('acMasteryHint').textContent = !mv ? '' : mOn ? MASTERY[mv] || '' : '没有精通这把武器：不做精通判定（勾上「已精通」才会出「' + mv + '」按钮）';
     $('acMastery').style.opacity = mv && !mOn ? '0.55' : '';
-    $('acSaveRow').style.display = k === 'save' ? '' : 'none';
+    $('acSaveRow').style.display = k === 'save' || (act && (act.a.blast || act.a.ruleName==='哈达之欲')) ? '' : 'none';
     $('acDamageRow').style.display = k === 'effect' ? 'none' : '';
     $('acDamageLabel').textContent = k === 'heal' ? '治疗' : k === 'temp' ? '临时生命' : '伤害';
     $('acDtype').style.display = k === 'heal' || k === 'temp' ? 'none' : '';
@@ -997,12 +1003,13 @@ function closeActionDialog(go) {
 // 不选目标：只掷骰（原来的掷骰确认框）
 function actionRollOnly() {
     var a = readActionDialog(), who = act.sheet ? act.sheet.name : (act.caster && act.caster.label) || '';
+    if(a.kind!=='attack' && !a.damage) return notice('这个行动没有可以掷的骰子',true);
     a._refunds = null; // 只掷骰也算用掉了
     closeActionDialog(true);
     consumeSlot(a, act.sheet && act.sheet.id);
     econAfterAction(a, act.caster);
-    if (a.kind === 'attack') openRollDialog({ who: who, label: a.name + ' 命中', bonus: a.attack, attack: true, range: { normal: a.range, long: a.rangeLong, reach: a.reach } });
-    else if (a.damage) openRollDialog({ who: who, label: a.name + (a.kind === 'heal' ? ' 治疗' : a.kind === 'temp' ? ' 临时生命' : ' 伤害'), expr: a.damage });
+    if (a.kind === 'attack') openRollDialog({ hidden: a.hidden, who: who, label: a.name + ' 命中', bonus: a.attack, attack: true, range: { normal: a.range, long: a.rangeLong, reach: a.reach } });
+    else if (a.damage) openRollDialog({ hidden: a.hidden, who: who, label: a.name + (a.kind === 'heal' ? ' 治疗' : a.kind === 'temp' ? ' 临时生命' : ' 伤害'), expr: a.each && a.targets>1 ? 'repeat('+a.targets+','+a.damage+')' : a.damage });
     else notice('这个行动没有可以掷的骰子', true);
 }
 
@@ -1010,7 +1017,7 @@ function actionRollOnly() {
 function startActionTargeting() {
     var a = readActionDialog();
     if (a.kind === 'auto' && !a.damage && !a.status) { notice('填写伤害骰或要附加的状态', true); return; } // 豁免可以只掷（推撞推开、单纯检定）
-    if (a.kind === 'save' && !a.dc) { notice('填写豁免 DC', true); return; }
+    if ((a.kind === 'save'||a.blast||a.ruleName==='哈达之欲') && !a.dc) { notice('填写豁免 DC', true); return; }
     if ((a.kind === 'heal' || a.kind === 'temp') && !a.damage) { notice('填写治疗 / 临时生命的骰子', true); return; }
     closeActionDialog(true);
     if (compactScreen.matches) showDrawer('');
@@ -1018,6 +1025,7 @@ function startActionTargeting() {
     if (a.area.shape && a.area.self && act.caster) actionMode.aim = tokenCenter(act.caster);
     (act.presetTargets || []).forEach(function(id) { if (scene.items[id]) actionMode.targets[id] = true; }); // 触发区域：预先选好走进去的棋子
     act.presetTargets = null;
+    if(a.centerId && scene.items[a.centerId]) {actionMode.aim=tokenCenter(scene.items[a.centerId]); actionMode.locked=true; recomputeAreaTargets();}
     setTool('select');
     selectOnly([]);
     renderActionBar();
@@ -1333,8 +1341,8 @@ function placeZoneOnly() {
     if (a.conc && m.caster) endOldConcZones(m.caster.id);
     createZone(a, shp, m.caster);
     var caster = m.caster && scene.items[m.caster.id];
-    if (a.conc && caster && canEdit(caster)) { // 记专注（也让这次施法能被法术反制、被反制时退位）
-        op({ op: 'action', hidden: !!a.hidden, act: { name: a.name, kind: 'effect', caster: caster.id, concentration: true, targets: [],
+    if ((a.conc || a.noCast) && caster && canEdit(caster)) { // 记专注（也让这次施法能被法术反制、被反制时退位）
+        op({ op: 'action', hidden: !!a.hidden, act: { name: a.name, kind: 'effect', detail:a.detail||'', caster: caster.id, concentration: !!a.conc, targets: [],
             spell: !!a.isSpell, magic: !!(a.magic || a.isSpell), school: a.school || '', slotLevel: slotWillSpend(a, m.sheetId) ? a.slotLevel : 0 } });
     }
     consumeSlot(a, m.sheetId);
@@ -1471,7 +1479,7 @@ function renderActionBar() {
         if (dn.length) zDone = '<div class="ab-line tt-hint">本回合已结算：' + escapeHtml(dn.join('、')) + (zoneOnce(zz0) ? '（每回合限一次，已自动排除）' : '') + '</div>';
         else if (zoneOnce(zz0)) zDone = '<div class="ab-line tt-hint">每个生物每回合只结算一次</div>';
     }
-    bar.innerHTML = '<div class="ab-line"><b>⚡ ' + escapeHtml(a.name) + '</b><span class="tt-hint">' + escapeHtml(hint) + '</span></div>' +
+    bar.innerHTML = zoneStagePicker(a) + '<div class="ab-line"><b>⚡ ' + escapeHtml(a.name) + '</b><span class="tt-hint">' + escapeHtml(hint) + '</span></div>' +
         (sizeTxt ? '<div class="ab-line">' + sizeTxt + '</div>' : '') + zDone +
         '<div class="ab-line"><span>目标 ' + n + (a.pick && ar.shape && !m0.zoneId ? ' / ' + (a.targets || 1) : '') + '：' + escapeHtml(names.join('、') || '—') + '</span>' +
         '<button class="tt-btn small primary" data-ab="go"' + (a.noCast && a.zone && !m0.zoneId ? ' title="这个法术施放时不造成伤害：只把区域放到地图上（施法、扣法术位、专注），之后进入 / 移动 / 回合开始结束时再按提示结算">放置区域（Enter）' : '>' + (m0.zoneMoved ? '⚡ 结算（Enter）' : '结算（Enter）')) + '</button>' +
@@ -1490,6 +1498,7 @@ function confirmActionTargeting() {
     if (m.act.noCast && m.act.zone && !m.zoneId && m.act.area && m.act.area.shape) { placeZoneOnly(); return; } // 荆棘丛生这类：施放时不结算，只放区域
     var a = m.act, ids = [];
     Object.keys(m.targets).forEach(function(id) { if (scene.items[id]) for (var k = 0; k < (multiHit(a) ? +m.targets[id] || 1 : 1); k++) ids.push(id); }); // 同一个目标选了几次就结算几次
+    if(a.stages && a.ruleName==='复仇风暴' && a.stage===1 && ids.length>6) return notice('闪电最多选择六个不同目标',true);
     if (!ids.length && !a.conc) { notice('还没有选择目标', true); return; }
     var melee = a.kind === 'attack' && !(a.range > 0 && !a.reach); // 近战攻击（防御式决斗、顺势斩）
     if (a.kind === 'save' && a.heighten && !m.hPick) { // 升阶法术：只有一个目标豁免劣势（规则），多个目标时让施法者选
@@ -1557,6 +1566,8 @@ function confirmActionTargeting() {
         status: def ? statusWithTurnEffects(Object.assign({ id: def.id, name: def.name, color: def.color, icon: def.icon, rounds: a.rounds || 0 }, statusDefExtras(def),
             (def.id === 'hexcurse' || def.id === 'hexed' || def.id === 'huntmark') && m.caster ? { by: m.caster.id } : {}, statusGroupExtras(a)), a) : null // 诅咒 / 印记记下施加者（只有他的攻击加伤）
     } };
+    if (!m.zoneId && a.detail) body.act.detail=a.detail;
+    spellHitEffects(a,body.act);
     if (isPathShape(a.area) && !m.locked && m.pts && m.pts.length > 1) finishPathShape();
     var caster = m.caster, zoneId = m.zoneId, sheetId = m.sheetId, ids = targets.map(function(o) { return o.id; });
     var shape = a.zone && a.area && a.area.shape && !zoneId ? actionShape() : null;
@@ -1570,9 +1581,14 @@ function confirmActionTargeting() {
         if (zoneId) recordZoneHits(zoneId, ids);
         if (!zoneId) consumeSlot(a, sheetId);
         if (!zoneId) { econAfterAction(a, caster); rechargeAfterAction(a, caster); } // 动作经济：记上这次的消耗；充能能力扣掉充能
+        if (ok.empowered===0 && a.empower && a.meta && a.meta.includes('强效')) {
+            a.meta=a.meta.filter(function(m){return m!=='强效';});
+            a.metaCost=Math.max(0,a.metaCost-1);
+        }
         if (!zoneId) x2AfterAction(a, caster); // 扣超魔的术法点、记凶蛮打手（tabletop-class2.js）
         masteryAfterAttack(a, caster, ids); // 用掉「侵扰」「削弱」
         if (a.recklessNew && caster && !zoneId) recklessOn(scene.items[caster.id] || caster); // 这次攻击时决定鲁莽：挂上状态（tabletop-fight.js）
+        if (!zoneId && a.blast) { spendTake(); spellFollowup(a,ids,caster,sheets[sheetId]); }
         if (typeof a.afterOk === 'function') a.afterOk(ids); // 结算成功后的后续（偷袭的「每回合一次」、诡诈打击的效果）
     });
 }
@@ -1603,7 +1619,7 @@ function endOldConcZones(casterId) {
 // 地图上留一个半透明区域（绘制物件，带 zone 信息）：可拖动移动；以自身为中心的光环跟随施放者；
 // 选中后可「对区域内结算」（生物进入 / 在其中结束回合时）；施放者失去专注时自动移除
 function zoneAct(a) {
-    return { name: a.name, kind: a.kind, attack: a.attack || '', damage: a.damage || '', dtype: a.dtype || '', save: a.save || '', dc: a.dc || 0,
+    return { ruleName:a.ruleName, slotLevel:a.slotLevel, acidDice:a.acidDice, name: a.name, kind: a.kind, attack: a.attack || '', damage: a.damage || '', dtype: a.dtype || '', save: a.save || '', dc: a.dc || 0,
         half: !!a.half, status: a.status || '', rounds: a.rounds || 0, oncePerTurn: !!a.oncePerTurn, isSpell: !!a.isSpell, trigKind: a.trigKind || '', trigType: a.trigType || '',
         magic: !!a.magic, school: a.school || '', parts: a.parts || [], enemiesOnly: !!a.enemiesOnly, zoneWhen: a.zoneWhen || '',
         choose: !!(a.choose || a.pick), repeatSave: !!a.repeatSave, dot: a.dot || '', until: a.until || '', keepDmg: !!a.keepDmg, hidden: !!a.hidden,
@@ -1685,10 +1701,12 @@ function zoneShapeOf(z) {
 }
 
 // 对区域内的生物再结算一次（目标已自动选好，可点选增减）
-function zoneRetrigger(z, moved) {
+function zoneRetrigger(z, moved, phase) {
     if (!z || !z.zone || !z.zone.act) return;
     var a = JSON.parse(JSON.stringify(z.zone.act));
     if (a.trigKind === 'auto') { a.kind = 'auto'; a.save = ''; a.half = false; } // 火墙：之后进入 / 回合结束直接受伤，不豁免
+    a.stages=zoneStages(a);
+    if(a.stages) setZoneStage(a,a.ruleName==="哈达之欲" && phase==="e"?1:0);
     if (a.trigType) a.dtype = a.trigType; // 棘墙：之后的伤害是挥砍
     a.area = { shape: '', size: 0, width: 5, self: false };
     a.targets = 99; a.range = 0; a.rangeLong = 0; a.reach = 0;
@@ -1708,10 +1726,10 @@ function zoneRetrigger(z, moved) {
 }
 
 // times > 1：荆棘丛生按移动的尺数结算（每 5 尺一次，伤害骰 ×次数）；anyway = 不检查现在是否还在区域里（已经走出去了也要算路上的伤害）
-function zoneResolveOn(z, tokId, times, anyway) {
+function zoneResolveOn(z, tokId, times, anyway, phase) {
     var t = scene.items[tokId];
     if (!z || !z.zone || !z.zone.act || !t) return;
-    zoneRetrigger(z);
+    zoneRetrigger(z,false,phase);
     if (!actionMode) return;
     actionMode.targets = {};
     if (anyway || tokenInShape(t, zoneShapeOf(z))) actionMode.targets[t.id] = true;
@@ -1792,7 +1810,7 @@ function zoneTurnPrompts(prevId, curId) {
             var t = p[0] && scene.items[p[0]];
             if (!t || w.indexOf(p[1]) < 0 || !tokenInShape(t, shp) || !zoneEligible(z, t)) return;
             if (once && done[t.id]) return;
-            zonePrompts.push({ z: z.id, t: t.id, text: (z.label || '区域') + '：' + (t.label || '') + ' 在区域内' + p[2] });
+            zonePrompts.push({ phase:p[1], z: z.id, t: t.id, text: (z.label || '区域') + '：' + (t.label || '') + ' 在区域内' + p[2] });
         });
     });
     if (zonePrompts.length) notice('⚡ ' + zonePrompts.map(function(p) { return p.text; }).join('；') + '（先攻条下方点按钮结算）', false, 7000);
@@ -1861,7 +1879,7 @@ function actionLogHtml(e) {
         if (t.note) parts.push('<span class="tt-hint">' + escapeHtml(t.note) + '</span>');
         if (here && r.kind === 'attack' && e.id) parts.push(reactButtons(e, t));
         if (here) parts.push(fightTargetBtns(e, t, r)); // 专注豁免 / 传奇抗性（tabletop-fight.js）
-        h += '<div class="act-target">' + (r.kind === 'react' ? '🛡 ' : '🎯 ') + escapeHtml(t.name) + ' ' + parts.join(' ') + '</div>';
+        h += '<div class="act-target">' + (r.kind === 'react' ? '🛡 ' : '🎯 ') + escapeHtml(t.name) + ' ' + parts.join(" ").replace(/<button /g, '<button data-hit-index="'+hitIndex(e,t)+'" ') + '</div>';
     });
     if (here) h += counterBtns(e, r) + featActBtns(e, r); // 法术反制 / 长柄打击 / 哨兵（tabletop-fight.js）
     else if (e.scene) h += '<div class="tt-hint">（在别的场景结算的，这里不再给后续按钮）</div>';
@@ -1878,16 +1896,28 @@ function reactOptions(tok, t) {
     // 拨挡攻击：钝穿挥才能拨；13 级「拨挡能量」任何伤害类型都行（和服务器一致）
     if ((t.phys || classLevel(sh, '武僧') >= 13) && t.amount < 0 && clsOn('hcMonk') && sheetHasEntry(sh, /拨挡|deflect/i)) out.push(['deflect', '拨挡攻击', '用反应减少这次攻击的全部伤害（含魔法部分）：1d10 + 敏捷调整值 + 武僧等级']);
     if (t.amount < 0 && clsOn('hcOther') && sheetHasEntry(sh, /直觉闪避|uncannydodge/i)) out.push(['uncanny', '直觉闪避', '用反应让这次攻击的伤害减半']);
-    if (t.hit === 'hit' && !hasStatus(tok, 'shieldspell') && ((sh.spells || []).some(function(s) { return /盾牌术|护盾术|^shield$/i.test(s.name || ''); }) || sheetHasEntry(sh, /盾牌术|护盾术/)))
+    if (reactionSlot(tok) && t.hit === 'hit' && !hasStatus(tok, 'shieldspell') && ((sh.spells || []).some(function(s) { return /盾牌术|护盾术|^shield$/i.test(s.name || ''); }) || sheetHasEntry(sh, /盾牌术|护盾术/)))
         out.push(['shield', '护盾术', '用反应施放护盾术：AC +5，攻击不再命中则这次伤害和状态作废（消耗 1 个一环或更高的法术位）']);
     return out;
 }
 
+function hitIndex(e,t) {
+    var list=e.act.targets, i=list.indexOf(t);
+    return i<0 ? 0 : list.slice(0,i).filter(function(x){return x.id===t.id;}).length;
+}
+function hitRef(e,t) {
+    var i=hitIndex(e,t);
+    return e.id + ":" + t.id + (i ? ":hit"+i : "");
+}
+function reactionSlot(tok) {
+    var sh=tok && sheets[tok.sheet];
+    return sh && (sh.slots||[]).some(function(s){return +s.level>=1 && +s.level<=9 && +s.cur>=1;});
+}
 function reactButtons(e, t) {
     if (!t.id) return '';
     var tok = scene.items[t.id];
     if (!tok || !mineTok(tok) || !canReact(tok)) return ''; // 只给能用反应的人看；缓慢术 / 反应已用 / 失能时不出
-    var ref = e.id + ':' + t.id;
+    var ref = hitRef(e,t);
     if (logEntries.some(function(x) { return x.ref === ref; })) return '';
     return reactOptions(tok, t).map(function(o) {
         return '<button class="tt-btn small react-btn" data-react="' + o[0] + '" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) +
@@ -1896,11 +1926,8 @@ function reactButtons(e, t) {
 }
 
 function useReaction(b) {
-    var mode = b.dataset.react, tok = scene.items[b.dataset.tok];
-    op({ op: 'action.react', text: b.dataset.log, target: b.dataset.tok, mode: mode, ids: b.dataset.by ? [b.dataset.by] : [] }).then(function(ok) {
-        if (ok && mode === 'absorb' && tok) { spendSlotAtLeast(tok, 1); return; } // 吸收元素：一环法术位
-        if (ok && mode === 'shield' && tok) spendSlotAtLeast(tok, 1); // 一环位用光时扣更高环
-    });
+    var d = b.dataset;
+    op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: d.react, ids: d.by ? [d.by] : [] });
 }
 
 function initAction() {
@@ -1919,8 +1946,13 @@ function initAction() {
         }
         if (e.target.id === 'acKind' || e.target.id === 'acShape' || e.target.id === 'acMastery' || e.target.id === 'acMastered') syncActionDialog();
         if (e.target.id === 'acMastered') masteredSave();
-        if (e.target.id === 'acSlot' && act) { // 换环阶：自动改成对应的伤害 / 治疗公式和目标数
-            applySlotLevel(act.a, parseInt(e.target.value, 10) || act.a.spellLevel);
+        if ((e.target.id === 'acSlot' || e.target.id==='acVariant') && act) { // 换环阶：自动改成对应的伤害 / 治疗公式和目标数
+            act.a.variant=$('acVariant').selectedIndex>0?1:0;
+            applySlotLevel(act.a, parseInt($('acSlot').value, 10) || act.a.spellLevel);
+            showSpellDetails(act.a);
+            if (act.a.ruleName==='降咒'||act.a.ruleName==='高级幻影') $('acConc').checked=act.a.conc;
+            if (act.a.ruleName==='灵体卫士') $('acDtype').value=act.a.dtype;
+            if (/^(云雾术|困惑术|造水术\/枯水术|造物术|魔邓肯私人密室)$/.test(act.a.ruleName)) $('acSize').value=act.a.area.size;
             $('acDamage').value = act.a.damage || '';
             $('acTargets').value = act.a.targets || 1;
         }
@@ -1931,6 +1963,7 @@ function initAction() {
         e.stopPropagation();
     });
     $('actionBar').addEventListener('click', onActionBarClick);
+    $('actionBar').addEventListener('change',function(e){ if(actionMode && e.target.id==='zoneStage'){setZoneStage(actionMode.act,+e.target.value); renderActionBar();} });
     // GM 把角色卡分配给玩家：卡和关联的棋子都归他
     $('sheetPane').addEventListener('change', function(e) {
         var id = e.target.dataset && e.target.dataset.sheetowner;

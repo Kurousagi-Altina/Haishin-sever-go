@@ -46,6 +46,8 @@ function ruleArea(r) {
 const flags = {};
 function flag(key, name, why) { (flags[key] = flags[key] || []).push(name + (why ? '：' + why : '')); }
 const FLAG_TITLE = {
+    specialScale:'升环改变范围、时长、门槛、随从或后续段（复查实际提示及操作）',
+    specialDamage:'首段外另有判定或提示（与规则逐项对照）',
     saveKind: '规则有豁免，解析却不是豁免',
     attackKind: '规则是法术攻击，解析却不是攻击',
     healKind: '规则有治疗 / 临时生命，解析却不是',
@@ -82,10 +84,10 @@ SPELLS.forEach(function(r) {
     if (r.attack && a.kind !== 'attack' && !fixed) flag('attackKind', nm, '解析 ' + a.kind);
     if ((r.heal || r.tempHp) && !r.save && !r.attack && a.kind !== 'heal' && a.kind !== 'temp') flag('healKind', nm, '解析 ' + a.kind);
     const dmg = (r.damage || []);
-    if (dmg.length && !a.damage && a.kind !== 'heal' && a.kind !== 'temp' && !fixed) flag('dmgLost', nm, dmg.map(function(d) { return d.dice + d.type; }).join('、'));
+    if (dmg.length && !a.damage && a.kind !== 'heal' && a.kind !== 'temp' && !fixed) flag(a.detail?'specialDamage':'dmgLost', nm, (a.detail||'')+' ｜ '+dmg.map(function(d) { return d.dice + d.type; }).join('、'));
     if (dmg.length > 1 && (a.parts || []).length < dmg.length - 1 && a.damage) {
         const used = [a.damage + (a.dtype || '')].concat((a.parts || []).map(function(p) { return p.dice + p.type; }));
-        flag('partsDropped', nm, '规则 ' + dmg.map(function(d) { return d.dice + d.type; }).join(' / ') + ' → 用了 ' + used.join('+') + ' ｜ ' + sum.slice(0, 60));
+        flag(a.detail?'specialDamage':'partsDropped', nm, (a.detail||'')+' ｜ 规则 ' + dmg.map(function(d) { return d.dice + d.type; }).join(' / ') + ' → 用了 ' + used.join('+') + ' ｜ ' + sum.slice(0, 60));
     }
     const conds = r.conditions || [];
     const unm = conds.filter(function(c) { return !STATUS_BY_ID[c]; });
@@ -94,7 +96,11 @@ SPELLS.forEach(function(r) {
     if (r.area && r.area.shape && !RULE_AREA[r.area.shape]) flag('areaUnmapped', nm, r.area.shape);
     const up = r.upcast || {};
     const upText = String(up.text || '');
-    if (r.level > 0 && upText && !a.upcast) flag('noUpcast', nm, upText.slice(0, 50));
+    if (r.level > 0 && upText && !a.upcast) {
+        const high=upcastAt(a,9);
+        if(high.detail && high.detail!==a.detail) flag('specialScale',nm,a.detail+' → 9 环 '+high.detail);
+        else flag('noUpcast', nm, upText.slice(0, 50));
+    }
     let up1 = null;
     if (a.upcast) {
         up1 = upcastAt(a, (a.spellLevel || 1) + (a.upcast.step || 1));
@@ -116,7 +122,7 @@ if (only.length) {
         console.log('== ' + x.r.name + '（' + x.r.level + ' 环）' + x.r.summary);
         console.log(JSON.stringify({ kind: a.kind, save: a.save, half: a.half, damage: a.damage, dtype: a.dtype, parts: a.parts, status: a.status, also: a.also, dmgEnd: a.dmgEnd, dmgSave: a.dmgSave,
             area: areaText(a.area), targets: a.targets, range: a.range, reach: a.reach, conc: a.conc, cost: a.cost, pick: a.pick, choose: a.choose,
-            zone: a.zone, lasting: a.lasting, enemiesOnly: a.enemiesOnly, zoneWhen: a.zoneWhen, upcast: a.upcast, up1: x.up1 && { damage: x.up1.damage, targets: x.up1.targets }, note: a.scaleNote }, null, 1));
+            zone: a.zone, lasting: a.lasting, enemiesOnly: a.enemiesOnly, zoneWhen: a.zoneWhen, upcast: a.upcast, up1: x.up1 && { damage: x.up1.damage, targets: x.up1.targets }, detail:a.detail, note: a.scaleNote }, null, 1));
     });
 } else {
     Object.keys(flags).forEach(function(k) {

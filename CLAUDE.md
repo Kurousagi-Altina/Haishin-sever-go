@@ -185,3 +185,5 @@ Shared: `www/css/common.css` (frosted-glass theme), `www/js/utils.js` (`$()`, `e
 - All destructive admin operations require `confirm()` dialogs in frontend.
 - Token in localStorage as `authToken` (main site) or `adminToken` (admin page). Door tokens are not persisted.
 - `interface{}` over `any` is the codebase style — don't modernize unless asked.
+
+- Tabletop 2026121506. See docs/战斗结算回归-2026121506.md. The action dialog uses tabletop-spell-effects.js for slot details and subsequent stages. Run node scripts/tt-audit/spell-effects.test.js and Go TestAuditBehavior. Deploy the frontend and backend together because reaction slot spending moved to the server.

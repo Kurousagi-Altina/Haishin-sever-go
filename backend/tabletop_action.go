@@ -29,6 +29,10 @@ type TTActionTarget struct {
 }
 
 type TTActionReq struct {
+	Detail        string `json:"detail"`
+	empowered     int
+	Prismatic     bool                   `json:"prismatic"`
+	WoundedDice   string                 `json:"woundedDice"`
 	Name          string                 `json:"name"`
 	Kind          string                 `json:"kind"`   // attack / save / auto / heal / temp / effect
 	Attack        string                 `json:"attack"` // attack bonus, "+5"
@@ -74,44 +78,48 @@ type TTPartRoll struct {
 }
 
 type TTActionHit struct {
-	ID     string          `json:"id,omitempty"` // token id (reactions refer to it)
-	Name   string          `json:"name"`
-	Attack *TTDiceResult   `json:"attack,omitempty"`
-	Hit    string          `json:"hit,omitempty"` // hit / miss / crit / fumble
-	Save   *TTDiceResult   `json:"save,omitempty"`
-	Saved  string          `json:"saved,omitempty"` // yes / no / auto (automatic failure)
-	Damage *TTDiceResult   `json:"damage,omitempty"`
-	Parts  []*TTDiceResult `json:"parts,omitempty"` // extra damage components (attack rolls)
-	Phys   bool            `json:"phys,omitempty"`  // the damage included 钝击 / 穿刺 / 挥砍 (Deflect Attacks)
-	Cover  int             `json:"cover,omitempty"` // cover bonus used against the attack (Shield re-check)
-	AC     int             `json:"ac,omitempty"`    // effective AC the attack was compared against (base + statuses + modifiers + cover); hit = total >= AC
-	Amount int             `json:"amount"`          // HP change actually applied (−damage / +healing / temp HP)
-	Note   string          `json:"note,omitempty"`
-	Status string          `json:"status,omitempty"`
-	Types  map[string]int  `json:"types,omitempty"` // damage dealt per type after resistances (吸收元素)
-	SMode  string          `json:"smode,omitempty"` // pending manual save: the save's mode ("dis" = 升阶法术)
+	ConcCast string          `json:"concCast,omitempty"`
+	ID       string          `json:"id,omitempty"` // token id (reactions refer to it)
+	Name     string          `json:"name"`
+	Attack   *TTDiceResult   `json:"attack,omitempty"`
+	Hit      string          `json:"hit,omitempty"` // hit / miss / crit / fumble
+	Save     *TTDiceResult   `json:"save,omitempty"`
+	Saved    string          `json:"saved,omitempty"` // yes / no / auto (automatic failure)
+	Damage   *TTDiceResult   `json:"damage,omitempty"`
+	Parts    []*TTDiceResult `json:"parts,omitempty"` // extra damage components (attack rolls)
+	Phys     bool            `json:"phys,omitempty"`  // the damage included 钝击 / 穿刺 / 挥砍 (Deflect Attacks)
+	Cover    int             `json:"cover,omitempty"` // cover bonus used against the attack (Shield re-check)
+	AC       int             `json:"ac,omitempty"`    // effective AC the attack was compared against (base + statuses + modifiers + cover); hit = total >= AC
+	Amount   int             `json:"amount"`          // HP change actually applied (−damage / +healing / temp HP)
+	Note     string          `json:"note,omitempty"`
+	Status   string          `json:"status,omitempty"`
+	Types    map[string]int  `json:"types,omitempty"` // damage dealt per type after resistances (吸收元素)
+	SMode    string          `json:"smode,omitempty"` // pending manual save: the save's mode ("dis" = 升阶法术)
 }
 
 type TTActionResult struct {
-	Name       string        `json:"name"`
-	Caster     string        `json:"caster,omitempty"` // the acting token's name (when players may see it)
-	Kind       string        `json:"kind"`
-	Roll       *TTDiceResult `json:"roll,omitempty"` // shared damage / healing roll (save, auto, heal, temp)
-	DamageType string        `json:"damageType,omitempty"`
-	Save       string        `json:"save,omitempty"`
-	DC         int           `json:"dc,omitempty"`
-	Parts      []TTPartRoll  `json:"parts,omitempty"` // shared rolls of the extra damage components
-	Magic      bool          `json:"magic,omitempty"`
-	Half       bool          `json:"half,omitempty"`      // save for half damage (Legendary Resistance re-resolves with it)
-	KeepDmg    bool          `json:"keepDmg,omitempty"`   // the save only decides the status; damage is always full
-	CondHP     int           `json:"condHp,omitempty"`    // the save only happens when HP after the damage is at most this
-	Mastery    string        `json:"mastery,omitempty"`   // weapon mastery of the attack (the client offers its follow-up)
-	CasterID   string        `json:"casterId,omitempty"`  // acting token id (push direction, Vex)
-	Spell      bool          `json:"spell,omitempty"`     // a spell (法术反制 can answer it)
-	School     string        `json:"school,omitempty"`    // spell school (manual saves re-resolve with it)
-	SlotLevel  int           `json:"slotLevel,omitempty"` // slot level spent on the spell
-	Melee      bool          `json:"melee,omitempty"`     // a melee attack
-	Zone       bool          `json:"zone,omitempty"`      // a lasting zone re-resolving (not the casting: no counterspell)
+	Prismatic   bool          `json:"prismatic,omitempty"`
+	WoundedDice string        `json:"woundedDice,omitempty"`
+	ConcCast    string        `json:"concCast,omitempty"`
+	Name        string        `json:"name"`
+	Caster      string        `json:"caster,omitempty"` // the acting token's name (when players may see it)
+	Kind        string        `json:"kind"`
+	Roll        *TTDiceResult `json:"roll,omitempty"` // shared damage / healing roll (save, auto, heal, temp)
+	DamageType  string        `json:"damageType,omitempty"`
+	Save        string        `json:"save,omitempty"`
+	DC          int           `json:"dc,omitempty"`
+	Parts       []TTPartRoll  `json:"parts,omitempty"` // shared rolls of the extra damage components
+	Magic       bool          `json:"magic,omitempty"`
+	Half        bool          `json:"half,omitempty"`      // save for half damage (Legendary Resistance re-resolves with it)
+	KeepDmg     bool          `json:"keepDmg,omitempty"`   // the save only decides the status; damage is always full
+	CondHP      int           `json:"condHp,omitempty"`    // the save only happens when HP after the damage is at most this
+	Mastery     string        `json:"mastery,omitempty"`   // weapon mastery of the attack (the client offers its follow-up)
+	CasterID    string        `json:"casterId,omitempty"`  // acting token id (push direction, Vex)
+	Spell       bool          `json:"spell,omitempty"`     // a spell (法术反制 can answer it)
+	School      string        `json:"school,omitempty"`    // spell school (manual saves re-resolve with it)
+	SlotLevel   int           `json:"slotLevel,omitempty"` // slot level spent on the spell
+	Melee       bool          `json:"melee,omitempty"`     // a melee attack
+	Zone        bool          `json:"zone,omitempty"`      // a lasting zone re-resolving (not the casting: no counterspell)
 	// the attack / save's damage dice, extra parts and condition (导引打击 / 预兆 re-apply a miss or a failed save)
 	DmgExpr   string                 `json:"dmgExpr,omitempty"`
 	DmgParts  []TTDamagePart         `json:"dmgParts,omitempty"`
@@ -445,6 +453,12 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 	if a.Spell && a.SlotLevel >= 1 && a.SlotLevel <= 9 {
 		res.SlotLevel = a.SlotLevel
 	}
+	if a.Kind == "save" {
+		res.Prismatic = a.Prismatic
+		if len(a.WoundedDice) == 4 && a.WoundedDice[0] >= '1' && a.WoundedDice[0] <= '4' && a.WoundedDice[1:] == "d12" && a.Damage == a.WoundedDice[:1]+"d8" {
+			res.WoundedDice = a.WoundedDice
+		}
+	}
 	if a.Kind == "attack" || a.Kind == "save" {
 		res.DmgExpr, res.DmgParts, res.StatusDef = a.Damage, a.Parts, a.Status
 	}
@@ -471,6 +485,12 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		}
 	}
 	onceUsed, savageUsed := false, false
+	combat, _ := sc.Props["combat"].(map[string]interface{})
+	savageCaster := sc.Items[a.Caster]
+	savageKey := ttCombatTurnKey(combat)
+	if savageCaster != nil && combat != nil && savageCaster["savageTurn"] == savageKey {
+		a.Savage = false
+	}
 	if a.Empower < 0 || a.Empower > 6 || !a.Spell {
 		a.Empower = 0
 	}
@@ -520,7 +540,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 
 	// one shared roll for area / save / healing effects
 	var shared *TTDiceResult
-	if a.Damage != "" && a.Kind != "attack" && a.Kind != "effect" && !each {
+	if a.Damage != "" && res.WoundedDice == "" && a.Kind != "attack" && a.Kind != "effect" && !each {
 		r, err := RollTabletopDice(a.Damage)
 		if err != nil {
 			return http.StatusBadRequest, err.Error()
@@ -529,6 +549,8 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		res.Roll = r
 		if a.Empower > 0 && a.Kind != "heal" && a.Kind != "temp" {
 			if n := ttEmpower(r, a.Empower); n > 0 {
+				a.Empower -= n
+				a.empowered += n
 				res.Note = strings.TrimSpace(res.Note + " 强效法术：重掷了 " + strconv.Itoa(n) + " 颗伤害骰")
 			}
 		}
@@ -611,20 +633,25 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			undo = append(undo, ttSnapHP(sc, it))
 		}
 	}
-	var dmgHints [][3]string        // 受伤后可以优势重新豁免的状态（目标 id, 状态名）：记录写完后再发提示
+	var dmgHints [][3]string // 受伤后可以优势重新豁免的状态（目标 id, 状态名）：记录写完后再发提示
 	seenHint := map[string]bool{}
 	concBefore := map[string]bool{} // 目标在这次行动前是否在专注（结束后要把它的专注法术状态一起清掉）
-	concTag := ""                    // 施加的状态属于谁的专注
+	e := newLogEntry("action", u.name)
+	concTag := "" // 施加的状态属于谁的专注
 	if a.Concentration && a.Caster != "" {
 		concTag = a.Caster
+		res.ConcCast = e.ID
 	} else if c := sc.Items[a.ConcBy]; a.ConcBy != "" && c != nil && ttStatusIDs(c)["concentration"] {
 		concTag = a.ConcBy
+		res.ConcCast = ttActiveCast(c)
 	}
 	if a.Concentration && a.Caster != "" { // 开始新的专注：上一道专注法术结束，它施加的状态一起移除
 		changed = append(changed, room.endConc(sc, a.Caster, snap)...)
 	}
+	baseStatus, baseAlso := status, also
 	for _, t := range a.Targets {
 		it := sc.Items[t.ID]
+		status, also := baseStatus, baseAlso
 		again := seen[t.ID] && (a.Kind == "attack" || a.Kind == "auto") && len(a.Targets) <= 20 // 光束 / 射线 / 飞弹：同一个目标可以被打多次
 		if it == nil || it["kind"] != "token" || (seen[t.ID] && !again) || (!gm && ttHiddenFrom(it, u.name)) {
 			continue
@@ -749,6 +776,11 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			crit = h.Hit == "crit"
 			if !landed && a.MissHalf && a.Damage != "" { // 闪电箭矢：未命中也受一半伤害
 				if d, err := RollTabletopDice(a.Damage); err == nil {
+					if n := ttEmpower(d, a.Empower); n > 0 {
+						a.Empower -= n
+						a.empowered += n
+						addNote("强效法术：重掷 " + strconv.Itoa(n) + " 颗")
+					}
 					h.Damage = d
 					dmg = d.Total / 2
 					addNote("未命中：受一半伤害")
@@ -769,6 +801,9 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				}
 				if a.Savage && !savageUsed { // 凶蛮打手：每回合一次，武器伤害掷两次取高
 					savageUsed = true
+					if savageCaster != nil && combat != nil {
+						savageCaster["savageTurn"] = savageKey
+					}
 					if d2, err := RollTabletopDice(expr); err == nil {
 						addNote("凶蛮打手：伤害 " + strconv.Itoa(d.Total) + " / " + strconv.Itoa(d2.Total) + "，取高")
 						if d2.Total > d.Total {
@@ -778,6 +813,8 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				}
 				if a.Empower > 0 {
 					if n := ttEmpower(d, a.Empower); n > 0 {
+						a.Empower -= n
+						a.empowered += n
 						addNote("强效法术：重掷 " + strconv.Itoa(n) + " 颗")
 					}
 				}
@@ -901,7 +938,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 			// Evasion: a Dex save for half damage → no damage on a success, half on a failure
 			evasion := tr.evasion != "" && ab == "dex" && a.Half && !a.KeepDmg && !ttIncapacitated(conds)
-			hasDmg := shared != nil || len(sharedParts) > 0
+			hasDmg := res.Prismatic || res.WoundedDice != "" || shared != nil || len(sharedParts) > 0
 			scale := 1.0 // applies to every damage part
 			switch {
 			case evasion && !landed:
@@ -924,10 +961,51 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			if shared != nil {
 				dmg = ttScaleDmg(shared.Total, scale)
 			}
+			if res.WoundedDice != "" {
+				expr := a.Damage
+				if mx, _ := ttNum(it["hpMax"]); hpBefore < mx {
+					expr = res.WoundedDice
+					addNote("目标已受伤")
+				}
+				d, _ := RollTabletopDice(expr)
+				if n := ttEmpower(d, a.Empower); n > 0 {
+					a.Empower -= n
+					a.empowered += n
+					addNote("强效法术：重掷 " + strconv.Itoa(n) + " 颗")
+				}
+				h.Damage = d
+				dmg = ttScaleDmg(d.Total, scale)
+			}
 			for _, r := range sharedParts {
 				extra = append(extra, ttScaleDmg(r.Total, scale))
 			}
 
+			if res.Prismatic {
+				for _, ray := range ttSprayRays() {
+					addNote("虹光 " + strconv.Itoa(ray))
+					if ray <= 5 {
+						typ := []string{"", "火焰", "强酸", "闪电", "毒素", "寒冷"}[ray]
+						d, _ := RollTabletopDice("12d6")
+						h.Parts = append(h.Parts, d)
+						extra = append(extra, ttScaleDmg(d.Total, scale))
+						ptypes = append(ptypes, typ)
+						addNote(typ)
+						continue
+					}
+					if !landed {
+						continue
+					}
+					st := map[string]interface{}{"id": "restrained", "name": "束缚"}
+					if ray == 7 {
+						st = map[string]interface{}{"id": "blinded", "name": "目盲"}
+					}
+					if status == nil {
+						status = st
+					} else {
+						also = append(also, st)
+					}
+				}
+			}
 		case "auto":
 			landed = true
 			if shared != nil {
@@ -938,7 +1016,17 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			}
 			if each { // 每个目标单独掷（表达式开头已校验过）
 				if a.Damage != "" {
-					if r, err := RollTabletopDice(a.Damage); err == nil {
+					expr := a.Damage
+					if a.OnceDice != "" && !onceUsed {
+						expr += "+" + a.OnceDice
+						onceUsed = true
+					}
+					if r, err := RollTabletopDice(expr); err == nil {
+						if n := ttEmpower(r, a.Empower); n > 0 {
+							a.Empower -= n
+							a.empowered += n
+							addNote("强效法术：重掷 " + strconv.Itoa(n) + " 颗")
+						}
 						h.Damage = r
 						dmg = r.Total
 					}
@@ -1054,6 +1142,7 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				if dc > 30 {
 					dc = 30
 				}
+				h.ConcCast = ttActiveCast(it)
 				h.Note = strings.TrimSpace(h.Note + " 需专注豁免 DC " + strconv.Itoa(dc))
 				if mageSlayer {
 					h.Note += "（巫师杀手：劣势）"
@@ -1188,12 +1277,12 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 	if a.Concentration && a.Caster != "" {
 		if c := sc.Items[a.Caster]; c != nil && c["kind"] == "token" {
 			snap(c)
-			ttAddStatus(c, map[string]interface{}{"id": "concentration", "name": "专注", "color": "#4682b4", "icon": "🧠", "spell": a.Name})
+			ttAddStatus(c, map[string]interface{}{"id": "concentration", "name": "专注", "color": "#4682b4", "icon": "🧠", "spell": a.Name, "castId": e.ID})
 			changed = append(changed, c)
 			if ttConcealed(c) {
 				hidden = true // a hidden caster isn't revealed by the log
 			} else {
-				res.Note = ttItemLabel(c) + " 开始专注"
+				res.Note = strings.TrimSpace(res.Note + " " + ttItemLabel(c) + " 开始专注")
 			}
 		}
 	}
@@ -1209,7 +1298,9 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		}
 		room.broadcastItems(list)
 	}
-	e := newLogEntry("action", u.name)
+	if a.Spell && a.Detail != "" {
+		res.Note = strings.TrimSpace(res.Note + " " + ttCleanName(a.Detail, 160, ""))
+	}
 	e.Label = res.Name
 	e.Act = res
 	e.Hidden = hidden
@@ -1436,6 +1527,9 @@ func ttCopyStatusExtras(dst, src map[string]interface{}) {
 				when = "start"
 			}
 			dst["save"] = map[string]interface{}{"ab": ab, "dc": dc, "when": when}
+			if ttBool(sv["weird"]) {
+				dst["save"].(map[string]interface{})["weird"] = true
+			}
 		}
 	}
 	if dot, ok := src["dot"].(map[string]interface{}); ok {
@@ -1447,6 +1541,9 @@ func ttCopyStatusExtras(dst, src map[string]interface{}) {
 				when = "end"
 			}
 			dst["dot"] = map[string]interface{}{"dice": dice, "type": ttCleanName(typ, 8, ""), "when": when}
+			if ttBool(dot["once"]) {
+				dst["dot"].(map[string]interface{})["once"] = true
+			}
 		}
 	}
 	if dc, ok := ttNum(src["dc"]); ok && dc > 0 && dc <= 40 {
@@ -1542,4 +1639,24 @@ func ttTargetBonus(list []TTDamagePart) []TTDamagePart {
 		out = append(out, TTDamagePart{Dice: d, Type: ttCleanName(strings.TrimSuffix(strings.TrimSpace(p.Type), "伤害"), 8, "")})
 	}
 	return out
+}
+
+func ttActiveCast(c map[string]interface{}) string {
+	for _, st := range ttStatusMaps(c) {
+		if st["id"] == "concentration" {
+			return ttStr(st["castId"])
+		}
+	}
+	return ""
+}
+
+// Roll per target. An 8 yields two independent rays with further 8s rerolled.
+func ttSprayRays() []int {
+	d, _ := RollTabletopDice("1d8")
+	if d.Total < 8 {
+		return []int{d.Total}
+	}
+	a, _ := RollTabletopDice("1d7")
+	b, _ := RollTabletopDice("1d7")
+	return []int{a.Total, b.Total}
 }

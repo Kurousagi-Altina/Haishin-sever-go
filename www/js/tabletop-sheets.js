@@ -88,6 +88,7 @@ function onSheetPaneClick(e) {
             req.attack = true;
             req.range = b.dataset.range != null ? parseAttackRange(b.dataset.range) : null;
         }
+        if (!req.attack && sh) req.checkToken = casterFor(sh);
         if (e.shiftKey) quickRoll(req);
         else openRollDialog(req);
         return;

@@ -4078,9 +4078,22 @@ function rollDialogExpr() {
     return exprAddTail(base, rd.extra + signed(rd.adj));
 }
 
+function applyCheckStatus(o) {
+    var t=o.checkToken;
+    if (!t || !rd.d20 || o.attack) return;
+    var save=/豁免/.test(o.label), ids=function(id){return hasStatus(t,id);};
+    rd.adj=-2*statusLevel(t,"exhaustion");
+    if (save) rd.extra=(ids("blessed")?"+1d4":"")+(ids("baned")?"-1d4":"");
+    var dis=save ? /敏捷|dex/i.test(o.label) && ids("restrained") : ids("poisoned") || ids("frightened");
+    var adv=save && /敏捷|dex/i.test(o.label) && (ids("hasted")||ids("dodging"));
+    if (save && /敏捷|dex/i.test(o.label) && ids("slowspell")) rd.adj-=2;
+    if (!rd.mode && !!adv!==!!dis) rd.mode=adv?"adv":"dis";
+}
+
 function quickRoll(o) {
     rd = normalizeRollReq(o);
     rd.mode = advMode;
+    applyCheckStatus(o);
     if (advMode) { advMode = ''; renderDiceButtons(); }
     var ac = rd.d20 && o.attack ? attackContext(o) : null;
     if (ac) {
@@ -4111,6 +4124,7 @@ function normalizeRollReq(o) {
 function openRollDialog(o) {
     rd = normalizeRollReq(o);
     rd.mode = advMode;
+    applyCheckStatus(o);
     $('rdWho').textContent = rd.who;
     $('rdWho').style.display = rd.who ? '' : 'none';
     $('rdLabel').value = rd.label;
@@ -4119,8 +4133,8 @@ function openRollDialog(o) {
     $('rdDiceRow').style.display = rd.d20 ? '' : 'none';
     $('rdCritRow').style.display = !rd.d20 && /d\d/i.test(rd.expr) ? '' : 'none';
     $('rdCrit').checked = false;
-    $('rdAdj').value = 0;
-    $('rdHidden').checked = $('diceHidden').checked;
+    $('rdAdj').value = rd.adj;
+    $('rdHidden').checked = typeof o.hidden==='boolean' ? o.hidden : $('diceHidden').checked;
     // 攻击检定：显示目标的距离、触及 / 射程、掩护，并对目标 AC 结算
     rd.ctx = rd.d20 && o.attack ? attackContext(o) : null;
     $('rdTargetRow').style.display = rd.ctx ? '' : 'none';

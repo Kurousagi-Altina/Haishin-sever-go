@@ -493,12 +493,21 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		if !mine {
 			return http.StatusForbidden, "只能替自己的棋子掷豁免"
 		}
+		weird := false
 		var ab, title, statusName string
 		var dc int
 		var adv, dis []string
 		if req.Mode == "conc" {
 			if !ttStatusIDs(it)["concentration"] {
 				return http.StatusBadRequest, label + " 已经不在专注了"
+			}
+			if req.Text != "" {
+				for _, old := range room.Log {
+					if old.ID==req.Text && old.Act!=nil {idx:=req.HitIndex;for _,h:=range old.Act.Targets{if h.ID!=req.IDs[0]{continue};if idx==0 && (h.Amount>=0 || h.ConcCast!="" && h.ConcCast!=ttActiveCast(it)){return http.StatusBadRequest,"原伤害或专注已改变"};idx--};if idx>=0 || req.HitIndex<0{return http.StatusBadRequest,"找不到这次伤害"}}
+ if old.Ref == "conc:"+req.Text+":"+req.IDs[0]+ttHitSuffix(req.HitIndex) {
+						return http.StatusBadRequest, "这次专注豁免已结算"
+					}
+				}
 			}
 			ab, dc, title = "con", req.DC, "专注豁免"
 			if dc < 10 {
@@ -529,6 +538,7 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 			if sv == nil {
 				return http.StatusBadRequest, "这个状态已经结束了"
 			}
+			weird = ttBool(sv["weird"])
 			ab, _ = sv["ab"].(string)
 			v, _ := ttNum(sv["dc"])
 			dc, statusName, title = int(v), req.Text, "「"+req.Text+"」豁免"
@@ -559,7 +569,7 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		ok := r != nil && r.Total >= dc
 		e := newLogEntry("roll", u.name)
 		if req.Mode == "conc" && ttIDRe.MatchString(req.Text) {
-			e.Ref = "conc:" + req.Text + ":" + req.IDs[0] // 这次受伤的专注豁免已经掷过：按钮不再显示
+			e.Ref = "conc:" + req.Text + ":" + req.IDs[0] + ttHitSuffix(req.HitIndex) // 这次受伤的专注豁免已经掷过：按钮不再显示
 		}
 		e.Label = ttCleanName(label+"·"+title+" DC "+strconv.Itoa(dc), 50, title)
 		e.Roll = r
@@ -592,6 +602,9 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		}
 		e.Text = strings.TrimSpace(res + " " + strings.Join(notes, " "))
 		room.addLog(e)
+		if !ok && weird {
+			return room.applyAction(u, true, &ttOpRequest{Act: &TTActionReq{Name: "怪影杀手（恐慌）", Kind: "auto", Magic: true, Damage: "5d10", DamageType: "心灵", Targets: []TTActionTarget{{ID: req.IDs[0]}}}})
+		}
 
 	case "fight.portent": // 预言师·预兆：长休后掷两枚（14 级三枚）d20 记在棋子上，之后可以替换 d20 检定
 		if !mine {
@@ -670,8 +683,13 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		}
 		dice, _ := dot["dice"].(string)
 		typ, _ := dot["type"].(string)
-		return room.applyAction(u, true, &ttOpRequest{Act: &TTActionReq{Name: req.Text + "（持续伤害）", Kind: "auto", Damage: dice, DamageType: typ,
-			Targets: []TTActionTarget{{ID: req.IDs[0]}}}})
+		once := ttBool(dot["once"])
+		code, msg := room.applyAction(u, true, &ttOpRequest{Act: &TTActionReq{Name: req.Text + "（持续伤害）", Kind: "auto", Damage: dice, Magic: once, DamageType: typ, Targets: []TTActionTarget{{ID: req.IDs[0]}}}})
+		if code == 0 && once {
+			ttRemoveStatusNamed(it, req.Text)
+			room.broadcastItems([]map[string]interface{}{it})
+		}
+		return code, msg
 
 	case "fight.escape": // 挣脱擒抱：力量（运动）或敏捷（特技）检定，取高的，对抗擒抱时的 DC
 		if !mine {

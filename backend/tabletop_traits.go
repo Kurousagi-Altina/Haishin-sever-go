@@ -240,18 +240,115 @@ func ttSheetEntries(sh map[string]interface{}) [][2]string {
 		off := map[string]bool{}
 		for _, x := range list {
 			if n, _ := x.(string); n != "" {
-				off[ttFeatKey(n)] = true
+				off[ttCanonicalFeat(n)] = true
 			}
 		}
 		kept := out[:0]
 		for _, e := range out {
-			if k := ttFeatKey(e[0]); !off[k] && !off[ttFeatBase(k)] { // 「巨武器大师（Great Weapon Master）」停用「巨武器大师」也算
+			if !off[ttCanonicalFeat(e[0])] { // 「巨武器大师（Great Weapon Master）」停用「巨武器大师」也算
 				kept = append(kept, e)
 			}
 		}
 		out = kept
 	}
 	return out
+}
+
+// Alias pairs from FEAT_MODS (tabletop-feats.js).
+var ttFeatAliases = map[string]string{
+	"savageattacker":            "凶蛮打手",
+	"dualwielder":               "双持客",
+	"two-weaponfighting":        "双武器战斗",
+	"sentinel":                  "哨兵",
+	"greatweaponmaster":         "巨武器大师",
+	"巨型武器大师":                    "巨武器大师",
+	"greatweaponfighting":       "巨武器战斗",
+	"mageslayer":                "巫师杀手",
+	"法师杀手":                      "巫师杀手",
+	"lucky":                     "幸运",
+	"crossbowexpert":            "强弩专家",
+	"弩炮专家":                      "强弩专家",
+	"unarmedfighting":           "徒手战斗",
+	"warcaster":                 "战地施法者",
+	"战争施法者":                     "战地施法者",
+	"interception":              "拦截",
+	"grappler":                  "擒抱者",
+	"擒抱手":                       "擒抱者",
+	"weaponmaster":              "武器大师",
+	"shieldmaster":              "盾牌大师",
+	"sharpshooter":              "神射手",
+	"tavernbrawler":             "酒馆斗殴者",
+	"酒馆斗士":                      "酒馆斗殴者",
+	"polearmmaster":             "长柄武器大师",
+	"长柄大师":                      "长柄武器大师",
+	"defensiveduelist":          "防御式决斗",
+	"防御决斗":                      "防御式决斗",
+	"elementaladept":            "元素掌控",
+	"slasher":                   "劈砍者",
+	"piercer":                   "穿刺者",
+	"crusher":                   "粉碎者",
+	"charger":                   "冲锋手",
+	"spellsniper":               "法术射手",
+	"telekinetic":               "念动力",
+	"poisoner":                  "毒师",
+	"mountedcombatant":          "骑乘战斗",
+	"protection":                "守护",
+	"blindfighting":             "盲斗",
+	"thrownweaponfighting":      "投掷武器战斗",
+	"archery":                   "箭术",
+	"dueling":                   "对决",
+	"defense":                   "防御",
+	"boonofirresistibleoffense": "无敌攻势之恩惠",
+	"boonofcombatprowess":       "英勇战斗之恩惠",
+	"heavyarmormaster":          "重甲大师",
+	"durable":                   "耐性",
+	"tough":                     "健壮",
+	"resilient":                 "强健身心",
+	"healer":                    "医疗师",
+	"chef":                      "大厨",
+	"inspiringleader":           "领袖之证",
+	"musician":                  "音乐家",
+	"boonoffortitude":           "超凡强韧之恩惠",
+	"boonofenergyresistance":    "能量抗性之恩惠",
+	"boonofrecovery":            "强力恢复之恩惠",
+	"boonoffate":                "扭曲命运之恩惠",
+	"boonofspeed":               "神行无拘之恩惠",
+	"boonofdimensionaltravel":   "次元旅行之恩惠",
+	"boonofspellrecall":         "法术溯回之恩惠",
+	"boonofthenightspirit":      "暗夜精魂之恩惠",
+	"boonoftruesight":           "真实视觉之恩惠",
+	"boonofskill":               "博学多才之恩惠",
+	"fey-touched":               "妖精触碰",
+	"shadowtouched":             "影界触碰",
+	"shadow-touched":            "影界触碰",
+	"magicinitiate":             "魔法学徒",
+	"telepathic":                "心灵感应",
+	"心电感应":                      "心灵感应",
+	"ritualcaster":              "仪式施法者",
+	"alert":                     "警戒",
+	"keenmind":                  "敏锐心灵",
+	"observant":                 "观察力",
+	"skulker":                   "隐伏者",
+	"speedy":                    "飙速跑者",
+	"athlete":                   "运动精英",
+	"actor":                     "演员",
+	"crafter":                   "巧匠",
+	"skilled":                   "熟习",
+	"skillexpert":               "技艺专家",
+	"mediumarmormaster":         "中甲大师",
+	"moderatelyarmored":         "中甲运用",
+	"lightlyarmored":            "轻甲运用",
+	"heavilyarmored":            "重甲运用",
+	"martialweapontraining":     "军用武器训练",
+	"abilityscoreimprovement":   "属性值提升",
+}
+
+func ttCanonicalFeat(n string) string {
+	k := ttFeatBase(ttFeatKey(n))
+	if name := ttFeatAliases[k]; name != "" {
+		return name
+	}
+	return k
 }
 
 // ttFeatBase: 去掉名字后面的括号部分（英文名 / 注释）
@@ -265,9 +362,9 @@ func ttFeatBase(k string) string {
 // ttFeatOff: 这张卡在专长栏里停用了这个名字
 func ttFeatOff(sh map[string]interface{}, name string) bool {
 	list, _ := sh["featsOff"].([]interface{})
-	k := ttFeatKey(name)
+	k := ttCanonicalFeat(name)
 	for _, x := range list {
-		if n, _ := x.(string); n != "" && (ttFeatKey(n) == k || ttFeatKey(n) == ttFeatBase(k)) {
+		if n, _ := x.(string); n != "" && ttCanonicalFeat(n) == k {
 			return true
 		}
 	}
@@ -617,7 +714,7 @@ func ttSheetHasSpell(sh map[string]interface{}, name string) bool {
 		return false
 	}
 	for _, s := range ttSheetList(sh, "spells") {
-		if n, _ := s["name"].(string); strings.Contains(n, name) {
+		if n, _ := s["name"].(string); strings.EqualFold(strings.TrimSpace(n), name) || (name != "Shield" && strings.Contains(n, name)) {
 			return true
 		}
 	}
@@ -717,7 +814,7 @@ func (room *TTRoom) reduceHit(it map[string]interface{}, logID string, taken, le
 	return "", true
 }
 
-func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactorID, extraID string) (int, string) {
+func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactorID, extraID string, hitIndex int) (int, string) {
 	var e *TTLogEntry
 	for i := range room.Log {
 		if room.Log[i].ID == logID {
@@ -731,15 +828,20 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		return http.StatusBadRequest, "找不到这次结算（太久远的记录不能再反应）"
 	}
 	var h *TTActionHit
+	occ := 0
 	for _, x := range e.Act.Targets {
 		if x.ID == tokenID {
-			h = x
+			if occ == hitIndex {
+				h = x
+				break
+			}
+			occ++
 		}
 	}
 	if h == nil {
 		return http.StatusBadRequest, "这次攻击没有打到这个棋子"
 	}
-	ref := logID + ":" + tokenID
+	ref := logID + ":" + tokenID + ttHitSuffix(hitIndex)
 	switch mode { // 别人的反应 / 不是反应的特性，和目标自己的反应互不影响
 	case "intercept":
 		ref += ":ic"
@@ -781,6 +883,9 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 	if mode != "legendary" && mode != "absorb" && mode != "interpose" && mode != "indomitable" && mode != "disciplined" && mode != "guided" && mode != "flash" && mode != "portent" && h.Hit != "hit" && h.Hit != "crit" {
 		return http.StatusBadRequest, "这次攻击没有命中"
 	}
+	if ec, _ := rx["econ"].(map[string]interface{}); ttBool(ec["r"]) && !(mode == "guided" && reactorID == e.Act.CasterID) && mode != "portent" && mode != "legendary" && mode != "indomitable" && mode != "disciplined" && room.setting("hintEcon", true) {
+		return http.StatusBadRequest, "反应已用"
+	}
 	sh := room.tokenSheet(it)
 	taken := 0
 	if h.Amount < 0 {
@@ -791,7 +896,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 	absorbType := ""
 	var redirect map[string]interface{}                   // 云雾符文：改成的新目标
 	reapply, reapplyCrit, failFlip := false, false, false // 导引打击 / 预兆：失手改命中、豁免成功改失败 → 重新结算
-	hitFlip, saveFlip := false, false                       // 命中改为未命中 / 豁免失败改为成功（写回原记录，见下）
+	hitFlip, saveFlip := false, false                     // 命中改为未命中 / 豁免失败改为成功（写回原记录，见下）
 	noReaction := mode == "portent"                       // 预兆不是反应
 	switch mode {
 	case "deflect":
@@ -835,7 +940,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		name = "直觉闪避"
 		note = "伤害减半：" + strconv.Itoa(taken) + " → " + strconv.Itoa(left)
 	case "shield":
-		if !ttSheetHasSpell(sh, "盾牌术") && !ttSheetHasSpell(sh, "护盾术") && !ttSheetHas(sh, "盾牌术", "护盾术") { // 2024 译名「护盾术」
+		if !ttSheetHasSpell(sh, "Shield") && !ttSheetHasSpell(sh, "盾牌术") && !ttSheetHasSpell(sh, "护盾术") && !ttSheetHas(sh, "盾牌术", "护盾术") { // 2024 译名「护盾术」
 			return http.StatusBadRequest, "角色卡上没有「护盾术」"
 		}
 		if h.Attack == nil || ttNaturalD20(h.Attack) == 20 {
@@ -915,7 +1020,7 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 		name = "介入盾牌"
 		note = "敏捷豁免成功，伤害 " + strconv.Itoa(taken) + " → 0"
 	case "absorb": // 吸收元素：这次的强酸 / 寒冷 / 火焰 / 闪电 / 雷鸣伤害减半，并抗性到下回合开始
-		if !ttSheetHasSpell(sh, "吸收元素") && !ttSheetHas(sh, "吸收元素", "absorbelements") {
+		if !ttSheetHasSpell(sh, "Absorb Elements") && !ttSheetHasSpell(sh, "吸收元素") && !ttSheetHas(sh, "吸收元素", "absorbelements") {
 			return http.StatusBadRequest, "角色卡上没有「吸收元素」"
 		}
 		best, amt := "", 0
@@ -1158,6 +1263,11 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 	default:
 		return http.StatusBadRequest, "未知的反应"
 	}
+	if mode == "shield" || mode == "absorb" {
+		if !room.payReactionSlot(sh) {
+			return http.StatusBadRequest, "没有可用的一环或更高环法术位"
+		}
+	}
 	if mode != "legendary" && mode != "indomitable" && mode != "disciplined" && !noReaction && room.setting("hintEcon", true) { // 记下反应已用（自己回合开始时恢复）
 		econ, _ := rx["econ"].(map[string]interface{})
 		if econ == nil {
@@ -1173,7 +1283,14 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 	concBefore := ttStatusIDs(it)["concentration"]
 	if back > 0 {
 		// 按减伤重新结算：从这次攻击之前的状态出发，用减少后的伤害重新扣一次
-		if extra, ok := room.reduceHit(it, logID, taken, after, h.Hit == "crit"); ok {
+		// Undo snapshots precede the entire action, including the other hits on this token.
+		other := 0
+		for _, x := range e.Act.Targets {
+			if x != h && x.ID == tokenID && x.Amount < 0 {
+				other -= x.Amount
+			}
+		}
+		if extra, ok := room.reduceHit(it, logID, other+taken, other+after, h.Hit == "crit"); ok {
 			if extra != "" {
 				note += "；" + extra
 			}
@@ -1308,9 +1425,24 @@ func (room *TTRoom) resolveManualSave(u ttUser, gm bool, logID, tokenID, mode st
 			parts = append(parts, TTDamagePart{Dice: strconv.Itoa(p.Roll.Total), Type: p.Type})
 		}
 	}
+	source := ""
+	if e.Act.ConcCast != "" {
+		for id, c := range room.activeScene().Items {
+			if ttActiveCast(c) == e.Act.ConcCast {
+				source = id
+				break
+			}
+		}
+		if source == "" {
+			return http.StatusBadRequest, "原施法已结束专注"
+		}
+	}
+	if e.Act.WoundedDice != "" {
+		dmg = e.Act.DmgExpr
+	}
 	why := map[string]string{"roll": "补掷豁免", "yes": "自己掷：成功", "no": "自己掷：失败"}[mode]
 	req := &ttOpRequest{Op: "action", Hidden: e.Hidden, Act: &TTActionReq{Name: e.Act.Name + "（" + why + "）", Kind: "save", Damage: dmg, DamageType: e.Act.DamageType,
-		Save: e.Act.Save, DC: e.Act.DC, Half: e.Act.Half, KeepDmg: e.Act.KeepDmg, CondHP: e.Act.CondHP, Status: e.Act.StatusDef, Caster: e.Act.CasterID, Magic: e.Act.Magic, Spell: e.Act.Spell, Parts: parts,
+		Prismatic: e.Act.Prismatic, WoundedDice: e.Act.WoundedDice, ConcBy: source, Save: e.Act.Save, DC: e.Act.DC, Half: e.Act.Half, KeepDmg: e.Act.KeepDmg, CondHP: e.Act.CondHP, Status: e.Act.StatusDef, Caster: e.Act.CasterID, Magic: e.Act.Magic, Spell: e.Act.Spell, Parts: parts,
 		School: e.Act.School, Targets: []TTActionTarget{{ID: tokenID, Forced: mode, Cover: h.Cover, Mode: h.SMode}}, Ref: ref}}
 	return room.applyAction(u, true, req)
 }
@@ -1658,4 +1790,31 @@ func ttSaveLeft(r *TTActionResult, taken int) int {
 		return taken / 2
 	}
 	return 0
+}
+
+func ttHitSuffix(i int) string {
+	if i > 0 {
+		return ":hit" + strconv.Itoa(i)
+	}
+	return ""
+}
+func (room *TTRoom) payReactionSlot(sh map[string]interface{}) bool {
+	var chosen map[string]interface{}
+	min := 10
+	for _, sl := range ttSheetList(sh, "slots") {
+		lv, _ := ttNum(sl["level"])
+		cur, _ := ttNum(sl["cur"])
+		if cur >= 1 && lv >= 1 && int(lv) < min {
+			chosen = sl
+			min = int(lv)
+		}
+	}
+	if chosen == nil {
+		return false
+	}
+	cur, _ := ttNum(chosen["cur"])
+	chosen["cur"] = strconv.Itoa(int(cur) - 1)
+	room.broadcastSheet(sh)
+	room.syncToTokens(sh)
+	return true
 }

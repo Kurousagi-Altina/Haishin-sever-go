@@ -899,7 +899,7 @@ function onCombatHudClick(e) {
     if (zb) {
         var zp = zonePrompts.filter(function(p) { return scene.items[p.z] && scene.items[p.t]; }), pi = zb.dataset.zp;
         if (pi === 'x') zonePrompts = [];
-        else if (zp[+pi]) { zoneResolveOn(scene.items[zp[+pi].z], zp[+pi].t); zonePrompts = zonePrompts.filter(function(p) { return p !== zp[+pi]; }); }
+        else if (zp[+pi]) { zoneResolveOn(scene.items[zp[+pi].z], zp[+pi].t,0,false,zp[+pi].phase); zonePrompts = zonePrompts.filter(function(p) { return p !== zp[+pi]; }); }
         renderCombatHud();
         return;
     }
@@ -1159,5 +1159,6 @@ function quickCheckRoll(it, v) {
     else if (v[0] === 'k' && sh.skills && sh.skills[i]) req = { label: sh.skills[i].name, bonus: sh.skills[i].bonus || '+0' };
     if (!req) return;
     req.who = it.label || sh.name;
+    req.checkToken = it;
     openRollDialog(req);
 }

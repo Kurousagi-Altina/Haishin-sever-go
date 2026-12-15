@@ -479,6 +479,9 @@ func (room *TTRoom) applyCombat(u ttUser, gm bool, req *ttOpRequest) (int, strin
 			return 0, ""
 		}
 		delete(sc.Props, "combat")
+		for _, t := range sc.Items {
+			delete(t, "savageTurn")
+		}
 		// 结束战斗：先攻列表清空（棋子全部移出先攻，先攻加值 initMod 保留），下次开战重新加入、重新掷
 		var changed []map[string]interface{}
 		for _, it := range order {

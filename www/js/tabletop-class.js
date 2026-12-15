@@ -244,8 +244,8 @@ function cxTargetBtns(e, t, r) {
     }
     if (clsOn('hcFighter') && tok && r.kind === 'save' && t.saved === 'no' && (me.gm || (tok.owner && tok.owner === me.name))) {
         var tsh = tok.sheet && sheets[tok.sheet], fl = clsLv(tsh, '战士');
-        if (fl >= 9 && !cxRefUsed(e.id + ':' + t.id + ':ind') && cxHas(tok, RE_INDOM, '不屈', byLevel(FIGHTER.indomitable, fl)))
-            h += btn('indom', '不屈（重掷 +' + fl + '）', '不屈（战士 9 级）：由服务器重掷这次豁免并加战士等级 ' + fl + '，成功则重新结算伤害和状态（必须用新结果）', ' data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':ind') + '"');
+        if (fl >= 9 && !cxRefUsed(hitRef(e,t) + ':ind') && cxHas(tok, RE_INDOM, '不屈', byLevel(FIGHTER.indomitable, fl)))
+            h += btn('indom', '不屈（重掷 +' + fl + '）', '不屈（战士 9 级）：由服务器重掷这次豁免并加战士等级 ' + fl + '，成功则重新结算伤害和状态（必须用新结果）', ' data-react-ref="' + escapeHtml(hitRef(e,t) + ':ind') + '"');
     }
     if (tok && r.kind === 'attack' && hit) {
         sortedItems().forEach(function(o) {
@@ -254,10 +254,10 @@ function cxTargetBtns(e, t, r) {
             var atk = r.casterId && scene.items[r.casterId];
             if (!atk || !hostileTo(o, atk)) return; // 攻击者得在这张地图上，而且是敌人（队友的攻击不用改）
             var d = o.id === tok.id ? 0 : creatureDist(o, tok);
-            if (o.id !== tok.id && clsLv(osh, '战士') >= 7 && d <= 60 && !cxRefUsed(e.id + ':' + t.id + ':rs') && cxHas(o, RE_RSHIELD, '符文之盾', sheetProf(osh)))
-                h += btn('rshield', '符文之盾（' + escapeHtml(chipName(o.label)) + '）', '符文之盾（反应）：让攻击者重掷 d20 并采用新结果；不再命中则这次伤害和状态作废', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':rs') + '"');
-            if (knownRune(osh, 'cloud') && d <= 30 && !cxRefUsed(e.id + ':' + t.id + ':cr') && cxHas(o, runeRes(o, 'cloud').re, '云雾符文', runeUses(osh)))
-                h += btn('cloud', '☁ 云雾符文（' + escapeHtml(chipName(o.label)) + '）', '云雾符文（反应）：你或 30 尺内的生物被攻击命中时，把这次攻击改给你 30 尺内另一个生物（攻击者除外），用同一个命中值', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':cr') + '"');
+            if (o.id !== tok.id && clsLv(osh, '战士') >= 7 && d <= 60 && !cxRefUsed(hitRef(e,t) + ':rs') && cxHas(o, RE_RSHIELD, '符文之盾', sheetProf(osh)))
+                h += btn('rshield', '符文之盾（' + escapeHtml(chipName(o.label)) + '）', '符文之盾（反应）：让攻击者重掷 d20 并采用新结果；不再命中则这次伤害和状态作废', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':rs') + '"');
+            if (knownRune(osh, 'cloud') && d <= 30 && !cxRefUsed(hitRef(e,t) + ':cr') && cxHas(o, runeRes(o, 'cloud').re, '云雾符文', runeUses(osh)))
+                h += btn('cloud', '☁ 云雾符文（' + escapeHtml(chipName(o.label)) + '）', '云雾符文（反应）：你或 30 尺内的生物被攻击命中时，把这次攻击改给你 30 尺内另一个生物（攻击者除外），用同一个命中值', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':cr') + '"');
         });
     }
     return h + monkTargetBtns(e, t, r) + casterTargetBtns(e, t, r) + x2TargetBtns(e, t, r);
@@ -273,12 +273,8 @@ function cxClick(el) {
     switch (d.cx) {
     case 'giant':
         if (!c || !tgt) { notice('出手的棋子或目标不在当前场景', true); return true; }
-        masteryDone[d.log + ':gm'] = true;
-        el.remove();
-        var e2 = JSON.parse(JSON.stringify(c.econ || {}));
-        e2.gmKey = turnKey() || ('t' + Date.now());
-        patchItems([{ id: c.id, econ: e2 }]);
-        openActionDialog(cxBase({ name: '巨人之力（' + r.name + '）', kind: 'auto', damage: giantDie(csh), dtype: r.damageType || '',
+        if (onceBtnUsed(c,'gmKey')) return true;
+        openActionDialog(cxBase({ afterOk:function(){ masteryDone[d.log + ':gm']=true; el.remove(); markOnce(c,'gmKey'); }, name: '巨人之力（' + r.name + '）', kind: 'auto', damage: giantDie(csh), dtype: r.damageType || '',
             scaleNote: '巨人之力：每回合一次额外伤害，与武器同类型（重击时请自己把骰子翻倍）' }), c, csh || null);
         act.presetTargets = [tgt.id];
         break;
@@ -306,13 +302,13 @@ function cxClick(el) {
         var tsh = tgt.sheet && sheets[tgt.sheet];
         if (!cxSpend(tgt, RE_INDOM, '不屈', byLevel(FIGHTER.indomitable, clsLv(tsh, '战士')))) return true;
         el.disabled = true;
-        op({ op: 'action.react', text: d.log, target: d.tok, mode: 'indomitable' });
+        op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: 'indomitable' });
         break;
     case 'rshield':
         var by = scene.items[d.by], bsh = by && by.sheet && sheets[by.sheet];
         if (!by || !cxSpend(by, RE_RSHIELD, '符文之盾', sheetProf(bsh))) return true;
         el.disabled = true;
-        op({ op: 'action.react', text: d.log, target: d.tok, mode: 'runeshield', ids: [d.by] });
+        op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: 'runeshield', ids: [d.by] });
         break;
     case 'cloud':
         cloudPick(el, d);
@@ -346,7 +342,7 @@ function cloudPick(el, d) {
         var bsh = by.sheet && sheets[by.sheet], rr = runeRes(by, 'cloud');
         if (!cxSpend(by, rr.re, rr.name, runeUses(bsh))) return;
         el.disabled = true;
-        op({ op: 'action.react', text: d.log, target: d.tok, mode: 'cloud', ids: [d.by, b.dataset.pick] });
+        op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: 'cloud', ids: [d.by, b.dataset.pick] });
     });
     document.body.appendChild(box);
 }
@@ -361,10 +357,11 @@ function maDice(sh, n) { var d = maDie(sh).split('d'); return n + 'd' + d[1]; }
 function monkDC(sh) { return 8 + abilMod(sh, 'wis') + sheetProf(sh); }
 function focusMax(sh) { return monkLv(sh) >= 2 ? monkLv(sh) : 0; }
 function focusCur(it, sh) { var fr = cxRes(it, RE_FOCUS, '功力', focusMax(sh)); return fr ? num(fr.r.cur, 0) : 0; }
-function spendFocus(it, sh, n) {
+function spendFocus(it, sh, n, refundable) {
     var fr = cxRes(it, RE_FOCUS, '功力', focusMax(sh));
     if (!fr) return true;
     if (num(fr.r.cur, 0) < n) { notice('功力不够：需要 ' + n + '，剩 ' + num(fr.r.cur, 0) + '（可以在棋子资源里改）', true); return false; }
+    if (refundable) spendNote(it, RE_FOCUS, '功力', focusMax(sh), n);
     fr.r.cur = num(fr.r.cur, 0) - n;
     patchItems([{ id: it.id, res: fr.res }]);
     notice('功力：剩 ' + fr.r.cur + '/' + fr.r.max);
@@ -481,7 +478,7 @@ function monkSelAct(act0, it, sh) {
         cxDropStatus(it, 'attuned');
         break;
     case 'cx-mk-burst':
-        if (!spendFocus(it, sh, 2)) break;
+        if (!spendFocus(it, sh, 2, true)) break;
         openActionDialog(cxBase({ name: '元素爆破拳', kind: 'save', save: 'dex', dc: dc, half: true, damage: maDice(sh, 3), dtype: '火焰', range: 120, cost: 'a',
             area: { shape: 'circle', size: 20, width: 5, self: false }, scaleNote: '元素爆破拳：伤害类型可以改为强酸 / 寒冷 / 火焰 / 闪电 / 雷鸣。DC = 8 + 感知 ' + signed(abilMod(sh, 'wis')) + ' + 熟练 ' + sheetProf(sh) }), it, sh);
         break;
@@ -512,8 +509,8 @@ function monkTargetBtns(e, t, r) {
         h += btn('mkpush', '推开 10 尺', '把目标从你身边推开 10 尺', ' data-ft2="10"') + btn('mkpush', '拉近 10 尺', '把目标往你这边拉近 10 尺', ' data-ft2="-10"');
     if (tok && (me.gm || (tok.owner && tok.owner === me.name))) {
         var tsh = tok.sheet && sheets[tok.sheet], tlv = monkLv(tsh);
-        if (r.kind === 'save' && t.saved === 'no' && tlv >= 14 && focusCur(tok, tsh) >= 1 && !cxRefUsed(e.id + ':' + t.id + ':dsc'))
-            h += btn('mkdisc', '圆融自在（1 功力重掷）', '圆融自在（14 级）：豁免失败时花 1 功力重掷，必须用新结果（由服务器重掷并重新结算）', ' data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':dsc') + '"');
+        if (r.kind === 'save' && t.saved === 'no' && tlv >= 14 && focusCur(tok, tsh) >= 1 && !cxRefUsed(hitRef(e,t) + ':dsc'))
+            h += btn('mkdisc', '圆融自在（1 功力重掷）', '圆融自在（14 级）：豁免失败时花 1 功力重掷，必须用新结果（由服务器重掷并重新结算）', ' data-react-ref="' + escapeHtml(hitRef(e,t) + ':dsc') + '"');
         if (r.kind === 'react' && /^拨挡攻击/.test(r.name || '') && /→ 0/.test(t.note || '') && tlv >= 3 && focusCur(tok, tsh) >= 1 && !masteryDone[e.id + ':redirect'])
             h += btn('mkredir', '反弹（1 功力）', '拨挡攻击把伤害减到 0 时，花 1 功力把攻击反弹给 5 尺内（远程攻击则 60 尺内）你看得见的一个生物：敏捷豁免（DC ' + monkDC(tsh) + '），失败受到两颗武艺骰 + 敏捷调整值的伤害（与原攻击同类型）');
     }
@@ -531,23 +528,20 @@ function monkClick(el, d) {
     };
     switch (d.cx) {
     case 'mkstun':
-        if (!c || !tgt || !spendFocus(c, csh, 1)) return true;
-        once(d.log + ':stun', 'stunKey');
-        openActionDialog(cxBase({ name: '震慑拳', kind: 'save', save: 'con', dc: monkDC(csh), status: 'stunned', rounds: 1,
+        if (!c || !tgt || onceBtnUsed(c,'stunKey') || !spendFocus(c, csh, 1, true)) return true;
+        openActionDialog(cxBase({ afterOk:function(){once(d.log + ':stun', 'stunKey');}, name: '震慑拳', kind: 'save', save: 'con', dc: monkDC(csh), status: 'stunned', rounds: 1,
             scaleNote: '震慑拳：失败则震慑到你下个回合开始（按 1 轮算）。成功：它速度减半，你们下一次对它的攻击具有优势——请手动处理（可以挂「缓速」或给优势）' }), c, csh);
         act.presetTargets = [tgt.id];
         break;
     case 'mkpull':
         if (!c || !tgt) return true;
-        once(d.log + ':' + d.tok + ':pull');
-        openActionDialog(cxBase({ name: '元素同调（推拉）', kind: 'save', save: 'str', dc: monkDC(csh), casterId: c.id,
+        openActionDialog(cxBase({ afterOk:function(){once(d.log + ':' + d.tok + ':pull');}, name: '元素同调（推拉）', kind: 'save', save: 'str', dc: monkDC(csh), casterId: c.id,
             scaleNote: '元素同调：失败则可以把目标拉近或推开至多 10 尺（结算后在记录里点「推开 / 拉近 10 尺」）' }), c, csh);
         act.presetTargets = [tgt.id];
         break;
     case 'mkepit':
-        if (!c || !tgt) return true;
-        once(d.log + ':epit', 'epKey');
-        openActionDialog(cxBase({ name: '四象神通（' + r.name + '）', kind: 'auto', damage: maDie(csh), dtype: ELEM_TYPES.indexOf(r.damageType) >= 0 ? r.damageType : '火焰',
+        if (!c || !tgt || onceBtnUsed(c,'epKey')) return true;
+        openActionDialog(cxBase({ afterOk:function(){once(d.log + ':epit', 'epKey');}, name: '四象神通（' + r.name + '）', kind: 'auto', damage: maDie(csh), dtype: ELEM_TYPES.indexOf(r.damageType) >= 0 ? r.damageType : '火焰',
             scaleNote: '四象神通：额外一颗武艺骰，伤害类型选元素' }), c, csh);
         act.presetTargets = [tgt.id];
         break;
@@ -560,7 +554,7 @@ function monkClick(el, d) {
         var tsh = tgt && tgt.sheet && sheets[tgt.sheet];
         if (!tgt || !spendFocus(tgt, tsh, 1)) return true;
         el.disabled = true;
-        op({ op: 'action.react', text: d.log, target: d.tok, mode: 'disciplined' });
+        op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: 'disciplined' });
         break;
     case 'mkredir':
         var monk = tgt, msh = monk && monk.sheet && sheets[monk.sheet];
@@ -935,29 +929,29 @@ function casterTargetBtns(e, t, r) {
     // 导引打击：失手（不是天然 1），出手的是战争牧师自己或 30 尺内的生物；征服之誓的神助打击只能给自己用
     if (r.kind === 'attack' && t.hit === 'miss' && c) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
-        if (!osh || !mineTok(o) || outOfPlay(o) || !cdHas(o, osh) || cxRefUsed(e.id + ':' + t.id + ':gs')) return;
+        if (!osh || !mineTok(o) || outOfPlay(o) || !cdHas(o, osh) || cxRefUsed(hitRef(e,t) + ':gs')) return;
         var war = clsOn('hcCleric') && clericLv(osh) >= 3 && isWarDomain(osh), conq = clsOn('hcPaladin') && palLv(osh) >= 3 && isConquest(osh) && o.id === c.id;
         if (!war && !conq) return;
-        if (conq && !war) { h += btn('ccguide', '神助打击 +10', '征服之誓·神助打击（1 次引导神力）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':gs') + '"'); return; }
+        if (conq && !war) { h += btn('ccguide', '神助打击 +10', '征服之誓·神助打击（1 次引导神力）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':gs') + '"'); return; }
         var self = o.id === c.id;
         if (!self && (!canReact(o) || hostileTo(o, c) || tokenSide(o) !== tokenSide(c) || creatureDist(o, c) > 30)) return;
-        h += btn('ccguide', '导引打击 +10' + (self ? '' : '（' + escapeHtml(chipName(o.label)) + '）'), '导引打击（1 次引导神力' + (self ? '' : '，用反应') + '）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':gs') + '"');
+        h += btn('ccguide', '导引打击 +10' + (self ? '' : '（' + escapeHtml(chipName(o.label)) + '）'), '导引打击（1 次引导神力' + (self ? '' : '，用反应') + '）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':gs') + '"');
     });
     // 预兆：服务器掷的豁免 / 攻击，预言师可以用一个预兆替换 d20（每回合一次）
     var roll = r.kind === 'save' ? t.save : r.kind === 'attack' ? t.attack : null;
-    if (clsOn('hcWizard') && roll && tok && !cxRefUsed(e.id + ':' + t.id + ':pt')) sortedItems().forEach(function(o) {
+    if (clsOn('hcWizard') && roll && tok && !cxRefUsed(hitRef(e,t) + ':pt')) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
         if (!osh || !mineTok(o) || outOfPlay(o) || !(o.portent || []).length || wizLv(osh) < 3 || !isDiviner(osh) || onceBtnUsed(o, 'ptKey')) return;
         (o.portent || []).forEach(function(v, i) {
-            h += btn('ccportent', '预兆 ' + num(v, 0), '预兆（每回合一次）：用 ' + num(v, 0) + ' 替换这次' + (r.kind === 'save' ? '豁免' : '攻击') + '的 d20，由服务器重新判定（成功 / 命中变化时自动重新结算）', ' data-by="' + escapeHtml(o.id) + '" data-pi="' + i + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':pt') + '"');
+            h += btn('ccportent', '预兆 ' + num(v, 0), '预兆（每回合一次）：用 ' + num(v, 0) + ' 替换这次' + (r.kind === 'save' ? '豁免' : '攻击') + '的 d20，由服务器重新判定（成功 / 命中变化时自动重新结算）', ' data-by="' + escapeHtml(o.id) + '" data-pi="' + i + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':pt') + '"');
         });
     });
     // 灵光一闪：豁免失败，奇械师自己或 30 尺内看得见的生物
-    if (clsOn('hcArtificer') && r.kind === 'save' && t.saved === 'no' && tok && !cxRefUsed(e.id + ':' + t.id + ':fg')) sortedItems().forEach(function(o) {
+    if (clsOn('hcArtificer') && r.kind === 'save' && t.saved === 'no' && tok && !cxRefUsed(hitRef(e,t) + ':fg')) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
         if (!osh || !mineTok(o) || artLv(osh) < 7 || !canReact(o) || (o.id !== tok.id && creatureDist(o, tok) > 30)) return;
         if (!cxHas(o, RE_FLASH, '灵光一闪', Math.max(1, abilMod(osh, 'int')))) return;
-        h += btn('ccflash', '灵光一闪 ' + signed(Math.max(1, abilMod(osh, 'int'))) + '（' + escapeHtml(chipName(o.label)) + '）', '灵光一闪（反应）：豁免加上智力调整值，达到 DC 则改为成功并重新结算', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(e.id + ':' + t.id + ':fg') + '"');
+        h += btn('ccflash', '灵光一闪 ' + signed(Math.max(1, abilMod(osh, 'int'))) + '（' + escapeHtml(chipName(o.label)) + '）', '灵光一闪（反应）：豁免加上智力调整值，达到 DC 则改为成功并重新结算', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':fg') + '"');
     });
     return h;
 }
@@ -972,10 +966,9 @@ function casterClick(el, d) {
     case 'ccps':
         if (!c || !tgt) return true;
         var ds = d.cx === 'ccds';
-        masteryDone[d.log + (ds ? ':ds' : ':ps')] = true;
-        el.remove();
-        markOnce(c, ds ? 'dsKey' : 'psKey');
-        openActionDialog(cxBase({ name: (ds ? '神圣打击' : '原力蛮击') + '（' + r.name + '）', kind: 'auto', damage: ds ? divineStrike(csh) : primalStrike(csh), dtype: ds ? '光耀' : '雷鸣', magic: true,
+        var key=ds?'dsKey':'psKey';
+        if(onceBtnUsed(c,key)) return true;
+        openActionDialog(cxBase({ afterOk:function(){ masteryDone[d.log+(ds?':ds':':ps')]=true; el.remove(); markOnce(c,key); }, name: (ds ? '神圣打击' : '原力蛮击') + '（' + r.name + '）', kind: 'auto', damage: ds ? divineStrike(csh) : primalStrike(csh), dtype: ds ? '光耀' : '雷鸣', magic: true,
             scaleNote: ds ? '神圣打击：类型可以改为黯蚀（重击时请自己把骰子翻倍）' : '原力蛮击：类型可以改为寒冷 / 火焰 / 闪电 / 雷鸣（重击时请自己把骰子翻倍）' }), c, csh);
         act.presetTargets = [tgt.id];
         break;
@@ -988,18 +981,18 @@ function casterClick(el, d) {
     case 'ccguide':
         if (!by || !cxSpend(by, RE_CD, '引导神力', cdMax(bsh))) return true;
         el.disabled = true;
-        op({ op: 'action.react', text: d.log, target: d.tok, mode: 'guided', ids: [d.by] });
+        op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: 'guided', ids: [d.by] });
         break;
     case 'ccportent':
         if (!by) return true;
         el.parentNode && el.parentNode.querySelectorAll('[data-cx="ccportent"]').forEach(function(x) { x.disabled = true; });
         markOnce(by, 'ptKey');
-        op({ op: 'action.react', text: d.log, target: d.tok, mode: 'portent', ids: [d.by, d.pi] });
+        op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: 'portent', ids: [d.by, d.pi] });
         break;
     case 'ccflash':
         if (!by || !cxSpend(by, RE_FLASH, '灵光一闪', Math.max(1, abilMod(bsh, 'int')))) return true;
         el.disabled = true;
-        op({ op: 'action.react', text: d.log, target: d.tok, mode: 'flash', ids: [d.by] });
+        op({ op: 'action.react', hitIndex: +d.hitIndex || 0, text: d.log, target: d.tok, mode: 'flash', ids: [d.by] });
         break;
     }
     return true;
@@ -1034,7 +1027,7 @@ function casterDialogSync(a, caster, sh) {
 }
 function casterDialogApply(a) {
     if (!$('acFirearmWrap') || $('acFirearmWrap').style.display === 'none' || !$('acFirearm').checked || a.firearmAdded) return;
-    if (a.kind === 'attack' && a.targets > 1) a.onceDice = '1d8'; // 灼热射线这类：只加到一次伤害骰上
+    if ((a.kind === 'attack' || a.each) && a.targets > 1) a.onceDice = '1d8'; // 灼热射线这类：只加到一次伤害骰上
     else a.damage = addToDamage(a.damage || '', '1d8');
     a.firearmAdded = true;
 }

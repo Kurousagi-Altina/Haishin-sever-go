@@ -604,7 +604,7 @@ function x2DialogSync(a, caster, sh) {
         opts.push('<label title="' + escapeHtml(title) + '"><input type="checkbox" data-meta="' + key + '"' + (checked ? ' checked' : '') + (extra || '') + '> ' + label + '</label>');
     };
     // 凶蛮打手：每回合一次武器命中掷两次伤害取高
-    if (a.kind === 'attack' && !a.isSpell && hintOn('hintFeat') && sheetHasEntry(s, /凶蛮打手|savageattacker/i))
+    if (!onceBtnUsed(caster,'savKey') && a.kind === 'attack' && !a.isSpell && hintOn('hintFeat') && sheetHasEntry(s, /凶蛮打手|savageattacker/i))
         box('savage', '凶蛮打手', '每回合一次：武器命中时伤害掷两次取高（服务器自动）', !onceBtnUsed(caster, 'savKey'));
     if (a.isSpell) {
         // 魔能爆：光束数按角色等级（1 / 5 / 11 / 17 级 1 / 2 / 3 / 4 道），每道单独攻击，可以打同一个目标
@@ -641,7 +641,7 @@ function x2DialogSync(a, caster, sh) {
             opts.push('<span class="tt-hint">超魔（术法点 ' + pts + '）</span>');
             metas.forEach(function(m) {
                 if (m.key === 'height' && a.kind !== 'save') return;
-                if (m.key === 'empower' && !a.damage) return;
+                if (m.key === 'empower' && (!a.damage || !/^(attack|save|auto)$/.test(a.kind))) return;
                 if (m.key === 'quick' && (a.cost || 'a') !== 'a') return;
                 box('mm-' + m.key, m.name + '（' + m.cost + '）', m.title, false, ' data-cost="' + m.cost + '"');
             });
@@ -664,7 +664,7 @@ function x2DialogApply(a) {
     a.heighten = false;
     if (!row || row.style.display === 'none') return;
     var on = function(k) { var el = row.querySelector('[data-meta="' + k + '"]'); return !!(el && el.checked); };
-    a.savage = on('savage');
+    a.savage = on('savage') && !onceBtnUsed(act.caster,'savKey');
     var s = act && (act.sheet || (act.caster && act.caster.sheet && sheets[act.caster.sheet]));
     if (on('adept') && !a.adeptAdded && s) {
         var ad = adeptType(s), mi = function(x) { return String(x || '').replace(/(\d*d\d+)(?![\dmr!k])/gi, '$1mi2'); };
@@ -679,6 +679,7 @@ function x2DialogApply(a) {
         notice('一次施法只能用一种超魔（强效、追踪可以叠加）：只用「' + other[0].name + '」', true, 5000);
         chosen = chosen.filter(function(m) { return m.key === 'empower' || m.key === 'seek' || m === other[0]; });
     }
+    chosen=chosen.filter(function(m){return m.key!=='empower' || (a.damage && /^(attack|save|auto)$/.test(a.kind));});
     var need = chosen.reduce(function(n, m) { return n + m.cost; }, 0);
     if (need && act && act.caster && s) { // 点数不够：一个超魔都不生效（先查再改，不留半截效果）
         var have = cxCur(act.caster.sheet === s.id ? act.caster : x2Tok(s) || act.caster, RE_SP, '术法点', spMax(s));

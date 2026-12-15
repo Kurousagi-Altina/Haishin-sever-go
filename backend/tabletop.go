@@ -59,7 +59,7 @@ type TTLogEntry struct {
 	Label  string        `json:"label,omitempty"`
 	Roll   *TTDiceResult `json:"roll,omitempty"`
 	Hidden bool          `json:"hidden,omitempty"`
-	Ref    string        `json:"ref,omitempty"` // reaction entries: "<action log id>:<token id>" they answer
+	Ref    string        `json:"ref,omitempty"`   // reaction entries: "<action log id>:<token id>" they answer
 	Scene  string        `json:"scene,omitempty"` // kind "action": the scene it was resolved on (reactions only work there)
 	// attack rolls aimed at a token: target name, result vs its AC (hit/miss/crit/fumble), cover
 	Target string `json:"target,omitempty"`
@@ -94,17 +94,17 @@ type TTScene struct {
 }
 
 type TTRoom struct {
-	ID        string       `json:"id"`
-	Name      string       `json:"name"`
-	Owner     string       `json:"owner"`
-	CreatedAt string       `json:"created_at"`
-	UpdatedAt string       `json:"updated_at"`
-	Active    string       `json:"active"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Owner     string `json:"owner"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+	Active    string `json:"active"`
 	// scenes that were active before, most recent first (carrySource in tabletop_carry.go)
-	Recent    []string     `json:"recent,omitempty"`
-	Scenes    []*TTScene   `json:"scenes"`
-	Assets    []TTAsset    `json:"assets"`
-	Log       []TTLogEntry `json:"log"`
+	Recent []string     `json:"recent,omitempty"`
+	Scenes []*TTScene   `json:"scenes"`
+	Assets []TTAsset    `json:"assets"`
+	Log    []TTLogEntry `json:"log"`
 	// character / monster / item sheets; tokens link to them via item["sheet"]
 	Sheets map[string]map[string]interface{} `json:"sheets"`
 	// room-wide settings: player permissions (playerTokens / playerDraw / playerMoveOthers /
@@ -138,22 +138,23 @@ type ttUser struct {
 }
 
 type ttOpRequest struct {
-	Op     string                   `json:"op"`
-	Name   string                   `json:"name"` // nickname for door users
-	Items  []map[string]interface{} `json:"items"`
-	IDs    []string                 `json:"ids"`
-	Props  map[string]interface{}   `json:"props"`
-	Scene  string                   `json:"scene"`
-	Text   string                   `json:"text"`
-	Expr   string                   `json:"expr"`
-	Label  string                   `json:"label"`
-	Hidden bool                     `json:"hidden"`
-	FX     map[string]interface{}   `json:"fx"`
-	Sheet  map[string]interface{}   `json:"sheet"`
-	Action string                   `json:"action"` // init / combat
-	Mode   string                   `json:"mode"`   // init: "" / adv / dis
-	Target string                   `json:"target"` // roll: token id the attack is aimed at
-	Cover  int                      `json:"cover"`  // roll: cover bonus to the target's AC (2 / 5)
+	HitIndex int                      `json:"hitIndex"`
+	Op       string                   `json:"op"`
+	Name     string                   `json:"name"` // nickname for door users
+	Items    []map[string]interface{} `json:"items"`
+	IDs      []string                 `json:"ids"`
+	Props    map[string]interface{}   `json:"props"`
+	Scene    string                   `json:"scene"`
+	Text     string                   `json:"text"`
+	Expr     string                   `json:"expr"`
+	Label    string                   `json:"label"`
+	Hidden   bool                     `json:"hidden"`
+	FX       map[string]interface{}   `json:"fx"`
+	Sheet    map[string]interface{}   `json:"sheet"`
+	Action   string                   `json:"action"` // init / combat
+	Mode     string                   `json:"mode"`   // init: "" / adv / dis
+	Target   string                   `json:"target"` // roll: token id the attack is aimed at
+	Cover    int                      `json:"cover"`  // roll: cover bonus to the target's AC (2 / 5)
 	// roll: a hit counts as a critical (paralysed / unconscious target within 5 ft)
 	AutoCrit bool `json:"autoCrit"`
 	// action: attack / spell / ability with targets (tabletop_action.go)
@@ -167,7 +168,7 @@ type ttOpRequest struct {
 	// fight.save (concentration): the DC
 	DC int `json:"dc"`
 	// coc: COC 7 版检定（tabletop_coc.go）
-	Coc *TTCocReq `json:"coc"`
+	Coc   *TTCocReq   `json:"coc"`
 	Group *TTGroupReq `json:"group"`
 	// Server-only result for the initiating player's camera, never broadcast.
 	portalFocus *[2]float64
@@ -921,7 +922,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		var moved []ttMove
 		var hpChanges []ttHPChange
 		var adopt []map[string]interface{} // 新放的 / 刚关联角色卡的棋子：跟角色卡对齐，而不是拿棋子上的旧数反推给卡
-		concLost := map[string]bool{}       // 手动去掉「专注」的棋子：它的专注法术状态一起结束
+		concLost := map[string]bool{}      // 手动去掉「专注」的棋子：它的专注法术状态一起结束
 		for _, patch := range req.Items {
 			id := patch["id"].(string)
 			item := sc.Items[id]
@@ -1069,7 +1070,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		if len(req.IDs) > 1 {
 			xid = req.IDs[1]
 		}
-		if st, msg := room.reactAction(u, gm, req.Text, req.Target, req.Mode, rid, xid); st != 0 {
+		if st, msg := room.reactAction(u, gm, req.Text, req.Target, req.Mode, rid, xid, req.HitIndex); st != 0 {
 			return st, msg
 		}
 
@@ -1670,6 +1671,9 @@ func (t *Tabletop) HandleOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := map[string]interface{}{"success": true}
+	if req.Op == "action" && req.Act != nil {
+		result["empowered"] = req.Act.empowered
+	}
 	if req.portalFocus != nil {
 		result["portalFocus"] = req.portalFocus
 	}

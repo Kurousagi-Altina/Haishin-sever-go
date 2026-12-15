@@ -6,7 +6,7 @@
     <title>跑团桌面</title>
     <link rel="icon" href="./icon.png" type="image/png">
     <link rel="stylesheet" href="css/common.css">
-    <link rel="stylesheet" href="css/tabletop.css?v=2026121503">
+    <link rel="stylesheet" href="css/tabletop.css?v=2026121506">
 </head>
 <body class="tt-body">
 
@@ -577,6 +577,7 @@
                 </span></div>
             <div class="rd-row" id="acSlotRow"><span class="rd-key">环阶</span><select class="tt-select" id="acSlot" style="width:140px;flex:none;"></select>
                 <label><input type="checkbox" id="acUseSlot" onchange="econWarnSync()"> 消耗法术位</label> <span class="tt-hint" id="acUpHint"></span></div>
+            <select class="tt-select" id="acVariant" aria-label="法术变体" style="display:none"></select>
             <div class="tt-hint" id="acScaleNote"></div>
             <div class="rd-row" id="acSaveRow"><span class="rd-key">豁免</span>
                 <select class="tt-select" id="acSave"><option value="str">力量</option><option value="dex">敏捷</option><option value="con">体质</option><option value="int">智力</option><option value="wis">感知</option><option value="cha">魅力</option><option value="strdex">力量或敏捷（目标取高）</option></select>
@@ -665,30 +666,31 @@
     </div>
 
     <script src="js/utils.js"></script>
-    <script src="js/tabletop-sheets.js?v=2026121503"></script>
-    <script src="js/tabletop-combat.js?v=2026121505"></script>
-    <script src="js/tabletop-status.js?v=2026121503"></script>
-    <script src="js/tabletop-action.js?v=2026121503"></script>
-    <script src="js/tabletop-extra.js?v=2026121504"></script>
-    <script src="js/tabletop-autowall.js?v=2026121503"></script>
-    <script src="js/tabletop-prep.js?v=2026121503"></script>
-    <script src="js/tabletop-maps.js?v=2026121503"></script>
-    <script src="js/tabletop-dm.js?v=2026121503"></script>
-    <script src="js/tabletop-fight.js?v=2026121503"></script>
-    <script src="js/tabletop-summon.js?v=2026121503"></script>
-    <script src="js/tabletop-class.js?v=2026121503"></script>
-    <script src="js/tabletop-class2.js?v=2026121503"></script>
-    <script src="js/tabletop-wspell.js?v=2026121503"></script>
-    <script src="js/tabletop-gear.js?v=2026121503"></script>
-    <script src="js/tabletop-avatar.js?v=2026121503"></script>
-    <script src="js/tabletop-feats.js?v=2026121503"></script>
-    <script src="js/feats/feats-combat.js?v=2026121503"></script>
-    <script src="js/feats/feats-defense.js?v=2026121503"></script>
-    <script src="js/feats/feats-magic.js?v=2026121503"></script>
-    <script src="js/tabletop-portal.js?v=2026121504"></script>
-    <script src="js/tabletop-light.js?v=2026121503"></script>
-    <script src="js/tabletop-group.js?v=2026121503"></script>
-    <script src="js/tabletop-coc.js?v=2026121503"></script>
-    <script src="js/tabletop.js?v=2026121505"></script>
+    <script src="js/tabletop-sheets.js?v=2026121506"></script>
+    <script src="js/tabletop-combat.js?v=2026121506"></script>
+    <script src="js/tabletop-status.js?v=2026121506"></script>
+    <script src="js/tabletop-spell-effects.js?v=2026121506"></script>
+    <script src="js/tabletop-action.js?v=2026121506"></script>
+    <script src="js/tabletop-extra.js?v=2026121506"></script>
+    <script src="js/tabletop-autowall.js?v=2026121506"></script>
+    <script src="js/tabletop-prep.js?v=2026121506"></script>
+    <script src="js/tabletop-maps.js?v=2026121506"></script>
+    <script src="js/tabletop-dm.js?v=2026121506"></script>
+    <script src="js/tabletop-fight.js?v=2026121506"></script>
+    <script src="js/tabletop-summon.js?v=2026121506"></script>
+    <script src="js/tabletop-class.js?v=2026121506"></script>
+    <script src="js/tabletop-class2.js?v=2026121506"></script>
+    <script src="js/tabletop-wspell.js?v=2026121506"></script>
+    <script src="js/tabletop-gear.js?v=2026121506"></script>
+    <script src="js/tabletop-avatar.js?v=2026121506"></script>
+    <script src="js/tabletop-feats.js?v=2026121506"></script>
+    <script src="js/feats/feats-combat.js?v=2026121506"></script>
+    <script src="js/feats/feats-defense.js?v=2026121506"></script>
+    <script src="js/feats/feats-magic.js?v=2026121506"></script>
+    <script src="js/tabletop-portal.js?v=2026121506"></script>
+    <script src="js/tabletop-light.js?v=2026121506"></script>
+    <script src="js/tabletop-group.js?v=2026121506"></script>
+    <script src="js/tabletop-coc.js?v=2026121506"></script>
+    <script src="js/tabletop.js?v=2026121506"></script>
 </body>
 </html>

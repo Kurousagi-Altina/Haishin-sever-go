@@ -247,29 +247,30 @@ function fightTargetBtns(e, t, r) {
     if (!t.id || !e.id) return '';
     var mb = masteryBtns(e, t, r) + sneakBtns(e, t, r) + shoveBtns(e, t, r) + featAtkBtns(e, t, r); // 武器精通 / 偷袭 / 推撞 / 顺势斩 / 阻拦（出手的人看得到）
     var tok = scene.items[t.id], ic = interceptBtns(e, t, r) + cxTargetBtns(e, t, r) + fmLogBtnsAll(e, t, r); // 拦截、职业特性、专长模块（各自判断谁看得到）
-    var ps = pendingSaveHtml(e, t, r); // 手动豁免：提示要掷什么（tabletop-class.js）
+    var ps = pendingSaveHtml(e, t, r) + ongoingSpellBtn(e,t); // 手动豁免：提示要掷什么（tabletop-class.js）
     if (!tok || !(me.gm || (tok.owner && tok.owner === me.name))) return ps + mb + ic;
     if (!mineTok(tok)) return ps + mb + ic; // 玩家在线：它的反应 / 专注豁免按钮只给玩家看
     var h = '', m = String(t.note || '').match(/(?:需专注豁免|专注豁免改为) DC (\d+)/);
-    if (m && hasStatus(tok, 'concentration') && !logEntries.some(function(x) { return x.ref === 'conc:' + e.id + ':' + t.id; }))
+    if (m && t.amount < 0 && hasStatus(tok, 'concentration') && (!t.concCast || statusList(tok).some(function(s){return s.castId===t.concCast;})) && !logEntries.some(function(x) { return x.ref === 'conc:' + hitRef(e,t); }))
         h += '<button class="tt-btn small react-btn" data-concsave="' + escapeHtml(t.id) + '" data-dc="' + m[1] + '" data-log="' + escapeHtml(e.id) + '" title="由服务器掷体质豁免，失败自动结束专注">🎲 专注豁免</button>';
     if (me.gm && r.kind === 'save' && t.saved === 'no' && hintOn('hintLegend')) { // 传奇抗性属于「传奇动作 / 抗性」开关
         var lr = (tok.res || []).filter(function(x) { return x.lr || x.name === '传奇抗性'; })[0];
-        if (lr && num(lr.cur, 0) > 0 && !logEntries.some(function(x) { return x.ref === e.id + ':' + t.id; }))
+        if (lr && num(lr.cur, 0) > 0 && !logEntries.some(function(x) { return x.ref === hitRef(e,t); }))
             h += '<button class="tt-btn small react-btn" data-react="legendary" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) +
-                '" data-react-ref="' + escapeHtml(e.id + ':' + t.id) + '" title="扣一次传奇抗性，把这次豁免改为成功并重新结算伤害和状态">传奇抗性（剩 ' + num(lr.cur, 0) + '）</button>';
+                '" data-react-ref="' + escapeHtml(hitRef(e,t)) + '" title="扣一次传奇抗性，把这次豁免改为成功并重新结算伤害和状态">传奇抗性（剩 ' + num(lr.cur, 0) + '）</button>';
     }
     return ps + mb + h + reactSpellBtns(e, t, r, tok) + featDefBtns(e, t, r, tok) + ic; // 炼狱叱喝 / 吸收元素 / 招架 / 介入盾牌 / 拦截
 }
 
 function fightLogClick(el) {
     var d = el.dataset;
+    if (d.ongoing) { useOngoingSpell(d); return true; }
     if (d.oa) { var p = d.oa.split(':'); startOA(p[0], p[1]); return true; }
     if (d.ssave) { op({ op: 'fight.save', ids: [d.ssave], mode: d.sadv ? 'statusadv' : 'status', text: d.st }); el.disabled = true; return true; }
     if (d.dot) { op({ op: 'fight.dot', ids: [d.dot], text: d.st }); el.disabled = true; return true; }
     if (d.zm) { var zq = d.zm.split(':'), zn = +zq[2] || 0; zoneResolveOn(scene.items[zq[0]], zq[1], zn, zn > 0); el.disabled = true; return true; }
     if (d.mv) { op({ op: 'fight.mv', ids: [d.mv], text: d.st }); el.disabled = true; return true; }
-    if (d.concsave) { op({ op: 'fight.save', ids: [d.concsave], mode: 'conc', dc: parseInt(d.dc, 10) || 10, text: d.log || '' }); el.remove(); return true; }
+    if (d.concsave) { el.disabled=true; op({ op: 'fight.save', ids: [d.concsave], mode: 'conc', hitIndex: +d.hitIndex || 0, dc: parseInt(d.dc, 10) || 10, text: d.log || '' }).then(function(ok){if(ok) el.remove(); else el.disabled=false;}); return true; }
     if (d.mst) return masteryClick(el);
     if (d.cs || d.hr) return reactSpellClick(el);
     if (d.ft) return featClick(el);
@@ -1003,9 +1004,9 @@ function counterBtns(e, r) {
 // 受伤的目标后面：炼狱叱喝（反击伤害来源）、吸收元素（减半元素伤害）
 function reactSpellBtns(e, t, r, tok) {
     if (!hintOn('hintReact') || !tok || !canReact(tok)) return '';
-    var h = '', caster = r.casterId && scene.items[r.casterId], ref = e.id + ':' + t.id;
+    var h = '', caster = r.casterId && scene.items[r.casterId], ref = hitRef(e,t);
     var elem = Object.keys(t.types || {}).filter(function(ty) { return ELEMENTAL[ty] && t.types[ty] > 0; });
-    if (elem.length && tokenHasSpell(tok, '吸收元素') && !logEntries.some(function(x) { return x.ref === ref; }))
+    if (elem.length && reactionSlot(tok) && canReact(tok) && tokenHasSpell(tok, '吸收元素') && !logEntries.some(function(x) { return x.ref === ref; }))
         h += '<button class="tt-btn small react-btn" data-react="absorb" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) + '" data-react-ref="' + escapeHtml(ref) +
             '" title="用反应施放吸收元素（一环）：这次的' + escapeHtml(elem.join('、')) + '伤害减半，直到你下回合开始有抗性">吸收元素</button>';
     if (t.amount < 0 && caster && caster.id !== tok.id && creatureDist(tok, caster) <= 60 && tokenHasSpell(tok, '炼狱叱喝') && !masteryDone[ref + ':hr'])
@@ -1164,7 +1165,7 @@ function featAtkBtns(e, t, r) {
 // 记录里每个目标后面（被打的一方）：防御式决斗、介入盾牌
 function featDefBtns(e, t, r, tok) {
     if (!tok || !hintOn('hintFeat') || !canReact(tok)) return '';
-    var ref = e.id + ':' + t.id;
+    var ref = hitRef(e,t);
     if (logEntries.some(function(x) { return x.ref === ref; })) return '';
     var btn = function(mode, label, title) {
         return '<button class="tt-btn small react-btn" data-react="' + mode + '" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) + '" data-react-ref="' + escapeHtml(ref) + '" title="' + escapeHtml(title) + '">' + label + '</button>';
@@ -1179,7 +1180,7 @@ function featDefBtns(e, t, r, tok) {
 // 记录里每个目标后面（旁边的盟友）：拦截
 function interceptBtns(e, t, r) {
     if (r.kind !== 'attack' || !(t.hit === 'hit' || t.hit === 'crit') || !(t.amount < 0) || !t.id || !e.id || !hintOn('hintFeat')) return '';
-    var tok = scene.items[t.id], ref = e.id + ':' + t.id + ':ic';
+    var tok = scene.items[t.id], ref = hitRef(e,t) + ':ic';
     if (!tok || logEntries.some(function(x) { return x.ref === ref; })) return '';
     return sortedItems().filter(function(o) {
         return o.kind === 'token' && o.id !== t.id && o.id !== r.casterId && mineTok(o) && isCreatureToken(o) && tokenSide(o) === tokenSide(tok) &&

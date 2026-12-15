@@ -154,10 +154,8 @@ registerFeat({
         var c = ctx.c, csh = ctx.csh, tok = ctx.tok;
         if (!c || !csh || !tok) { notice('出手的棋子或目标不在当前场景', true); return; }
         if (sub === 'ham') {
-            masteryDone[ent.id + ':' + d.tok + ':slham'] = true;
-            fcbDrop(el, 'slasher', ['ham'], d.log, d.tok);
-            markOnce(c, 'slKey');
-            openActionDialog(cxBase({ name: '伤筋（劈砍者）', kind: 'effect', status: 'slowed', rounds: 1, cost: 'n',
+            if(onceBtnUsed(c,'slKey')) return;
+            openActionDialog(cxBase({ afterOk:function(){ masteryDone[ent.id+':'+d.tok+':slham']=true; fcbDrop(el,'slasher',['ham'],d.log,d.tok); markOnce(c,'slKey'); }, name: '伤筋（劈砍者）', kind: 'effect', status: 'slowed', rounds: 1, cost: 'n',
                 scaleNote: '劈砍者·伤筋：目标速度 −10 尺，持续到你的下回合开始（用「缓速」状态，按目标自己回合结束时消退）' }), c, csh);
             act.presetTargets = [tok.id];
         } else if (sub === 'crit') {
@@ -231,6 +229,7 @@ registerFeat({
         var c = ctx.c, tok = ctx.tok;
         if (!c || !tok) { notice('出手的棋子或目标不在当前场景', true); return; }
         if (sub === 'push') {
+            if (onceBtnUsed(c,'crKey')) return;
             if (fcbSizeRank(tok) > fcbSizeRank(c) + 1) { notice('目标体型比你大超过一级，推不动', true); return; }
             masteryDone[ent.id + ':' + d.tok + ':crpush'] = true;
             fcbDrop(el, 'crusher', ['push'], d.log, d.tok);
