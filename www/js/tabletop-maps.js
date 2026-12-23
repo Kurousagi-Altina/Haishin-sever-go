@@ -102,11 +102,15 @@ function mapBounds() {
 function mapBoundsKey() { var b = mapBounds(); return b ? [b.x0, b.y0, b.x1, b.y1].map(Math.round).join(',') : '0'; }
 
 function drawMapTiles() {
-    var tiles = tileItems();
+    var tiles = layerTiles();
     tiles.forEach(function(t) {
+        var layer = tileLayerOf(t);
+        if (!layer.visible || layer.opacity <= 0) return;
+        ctx.save(); ctx.globalAlpha *= layer.opacity / 100;
         var img = getImg(t.asset);
         if (imgReady(img)) ctx.drawImage(img, t.x || 0, t.y || 0, t.w || img.naturalWidth, t.h || img.naturalHeight);
         else { ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(t.x || 0, t.y || 0, t.w || 0, t.h || 0); }
+        ctx.restore();
     });
     if (me.gm) tileListSync();
 }
@@ -265,7 +269,7 @@ function tileAdd(a, at) { // at：放置中心（世界坐标，拖到地图上�
         var nw = img.naturalWidth, nh = img.naturalHeight, c = at || toWorld(canvas.clientWidth / 2, canvas.clientHeight / 2);
         var x = c.x - nw * k / 2, y = c.y - nh * k / 2;
         x += mapSnapDelta(x, num(p.gridOffX, 0)); y += mapSnapDelta(y, num(p.gridOffY, 0));
-        var t = { id: genId(), kind: 'tile', asset: a.id, name: a.name || '', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, w: Math.round(nw * k * 100) / 100, h: Math.round(nh * k * 100) / 100, nw: nw, nh: nh, z: nextZ() };
+        var t = { id: genId(), kind: 'tile', layer: tileLayers()[tileLayers().length - 1].id, asset: a.id, name: a.name || '', x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, w: Math.round(nw * k * 100) / 100, h: Math.round(nh * k * 100) / 100, nw: nw, nh: nh, z: nextZ() };
         createItems([t]);
         selectOnly([t.id]);
         notice('已放上地形「' + (a.name || '') + '」，正在识别它自带的网格…');
@@ -288,6 +292,7 @@ function tileSelHtml(t) {
     var id = escapeHtml(t.id);
     return '<h4>⛰ 地形 <button class="tt-btn small" data-act="close">✕</button></h4>' +
         '<div class="tt-hint">' + escapeHtml(t.name || '') + (t.nw ? '<br>原图 ' + t.nw + ' × ' + t.nh + ' px，现在约 ' + cols + ' × ' + rows + ' 格' : '') + '</div>' +
+        '<div class="prop-row"><label>所属图层</label><select class="tt-select" onchange="tileAssign(\'' + id + '\',this.value)">' + tileLayerOptions(t) + '</select></div>' +
         '<div class="prop-row"><label>原图每格</label><input class="tt-input narrow" type="number" min="2" step="0.1" value="' + (t.gp || '') + '" placeholder="未设置" onchange="tileSetCell(\'' + id + '\', this.value)"> 像素</div>' +
         '<div class="prop-row"><label>这张图一格</label><input class="tt-input narrow" type="number" min="0.5" step="0.5" value="' + (t.gft || num(scene.props.gridScale, 5)) + '" onchange="tileSetFeet(\'' + id + '\', this.value)"> 尺</div>' +
         '<div class="prop-btns">' +
@@ -317,36 +322,6 @@ function tileSelAct(act, ids) {
 
 // 设置 → 地图：地形列表（选中 / 识别 / 锁定 / 删除）
 var tileListSig = '';
-function tileListSync() {
-    var box = $('tileList');
-    if (!box) return;
-    var tiles = tileItems(), sig = tiles.map(function(t) { return t.id + (t.locked ? 'L' : '') + (t.gp || '') + (t.name || ''); }).join('|');
-    if (sig === tileListSig) return;
-    tileListSig = sig;
-    if (!box.dataset.bound) {
-        box.dataset.bound = '1';
-        box.addEventListener('click', function(e) {
-            var b = e.target.closest('button');
-            if (!b) return;
-            var t = scene.items[b.dataset.tid];
-            if (!t) return;
-            if (b.dataset.tl === 'sel') { if (t.locked) patchItems([{ id: t.id, locked: null }]); selectOnly([t.id]); }
-            else if (b.dataset.tl === 'lock') patchItems([{ id: t.id, locked: t.locked ? null : true }]);
-            else if (b.dataset.tl === 'fit') tileFit(t.id);
-            else if (b.dataset.tl === 'del') deleteItems([t.id]);
-        });
-    }
-    box.innerHTML = tiles.length ? tiles.map(function(t, i) {
-        var tid = escapeHtml(t.id);
-        return '<div class="lobby-row" style="gap:4px;align-items:center;margin:2px 0;"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeHtml(t.name || '') + '">' +
-            (i + 1) + '. ' + escapeHtml(t.name || '地形') + (t.gp ? '' : ' <span class="tt-hint">（未对齐）</span>') + '</span>' +
-            '<button class="tt-btn small" data-tl="sel" data-tid="' + tid + '" title="选中（锁着的会先解锁）">选中</button>' +
-            '<button class="tt-btn small" data-tl="fit" data-tid="' + tid + '" title="识别它自带的网格并对齐">🔍</button>' +
-            '<button class="tt-btn small" data-tl="lock" data-tid="' + tid + '" title="' + (t.locked ? '解锁' : '锁定') + '">' + (t.locked ? '🔒' : '🔓') + '</button>' +
-            '<button class="tt-btn small danger" data-tl="del" data-tid="' + tid + '" title="删除（Ctrl+Z 撤销）">✕</button></div>';
-    }).join('') : '<div class="tt-hint">还没有地形：在资产库图片上点「放地形」，可以在同一张地图上放多张地形图（连着拼或分开放都行）；自带网格的会自动对齐，没有的按第一张地图的比例</div>';
-}
-
 // ===== 框一格：在图上拖框框住一个格子（或几个格子），手动设网格 =====
 // target：'main' = 主地图（改场景网格），否则地形 id（改这块的缩放 / 对齐）
 var mapBox = null;
@@ -420,4 +395,113 @@ function drawMapBox() {
     ctx.setLineDash([6 / view.s, 4 / view.s]);
     ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
     ctx.restore();
+}
+
+// 地形图层按地图资产保存。未设置图层的旧地形归入图层 1。
+function tileLayerKey() { return scene.props.mapAsset || 'default'; }
+function tileLayers() {
+    var all = scene.props.tileLayers || {}, list = all[tileLayerKey()];
+    return Array.isArray(list) && list.length ? list : [{id:'base', name:'图层 1', visible:true, opacity:100, locked:false}];
+}
+function tileLayerOf(t) {
+    var ls = tileLayers();
+    return ls.find(function(l){return l.id === t.layer;}) || ls[0];
+}
+function layerTiles() {
+    var ls = tileLayers();
+    return tileItems().slice().sort(function(a,b){
+        return ls.indexOf(tileLayerOf(a))-ls.indexOf(tileLayerOf(b)) || (a.z||0)-(b.z||0);
+    });
+}
+function tileLayerOptions(t) {
+    return tileLayers().map(function(l){return '<option value="'+escapeHtml(l.id)+'"'+(tileLayerOf(t).id===l.id?' selected':'')+'>'+escapeHtml(l.name)+'</option>';}).join('');
+}
+function tileLayerSave(ls) {
+    var all = Object.assign({}, scene.props.tileLayers || {});
+    all[tileLayerKey()] = ls;
+    setProps({tileLayers:all});
+    tileListSig = '';
+    tileListSync();
+    requestRender();
+}
+function tileAssign(id, layer) {
+    if (!me.gm || !scene.items[id] || !tileLayers().some(function(l){return l.id===layer;})) return;
+    patchItems([{id:id,layer:layer}]);
+}
+function tileLayerCanHit(t) {
+    var l=tileLayerOf(t);
+    return l.visible && l.opacity > 0 && !l.locked;
+}
+function tileListSync() {
+    var box=$('tileList'); if (!box || !me.gm) return;
+    var ls=tileLayers(), tiles=layerTiles();
+    var sig=JSON.stringify([ls,tiles.map(function(t){return [t.id,t.layer,t.name,t.locked,t.gp];})]);
+    if (sig===tileListSig) return;
+    tileListSig=sig;
+    // Avoid interrupting text entry during a remote update.
+    if (box.contains(document.activeElement) && document.activeElement.tagName==='INPUT') {tileListSig='';return;}
+    var expanded=Array.from(box.querySelectorAll('[data-layer-id]')).filter(function(r){return r.querySelector('details[open]');}).map(function(r){return r.dataset.layerId;});
+    box.innerHTML='<button class="tt-btn small" data-layer-act="add">＋ 新建图层</button>'+
+      ls.slice().reverse().map(function(l){
+        var id=escapeHtml(l.id), rows=tiles.filter(function(t){return tileLayerOf(t).id===l.id;}).reverse();
+        var btn=function(a,txt,title){return '<button class="tt-btn small" data-layer-act="'+a+'" data-lid="'+id+'" title="'+title+'">'+txt+'</button>';};
+        return '<div class="side-section" draggable="true" data-layer-id="'+id+'" style="margin:6px 0;padding:6px;border:1px solid #7775;border-radius:6px">'+
+          '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap"><span title="拖动排序">⠿</span>'+
+          btn('visible',l.visible?'◉':'○','显示或隐藏')+
+          '<input class="tt-input" style="width:85px;flex:1;min-width:60px" data-layer-name="'+id+'" value="'+escapeHtml(l.name)+'" maxlength="40">'+
+          btn('lock',l.locked?'🔒':'🔓','锁定图层')+btn('up','↑','上移')+btn('down','↓','下移')+'</div>'+
+          '<label style="display:flex;align-items:center;gap:5px">透明度 <input type="range" min="0" max="100" data-layer-opacity="'+id+'" value="'+l.opacity+'" style="flex:1;min-width:40px"> '+l.opacity+'%</label>'+
+          '<details><summary>地形（'+rows.length+'）</summary>'+rows.map(function(t){
+            var tid=escapeHtml(t.id);
+            return '<div class="lobby-row" style="gap:4px"><span style="flex:1;overflow:hidden">'+escapeHtml(t.name||'地形')+'</span>'+
+              '<button class="tt-btn small" data-tl="sel" data-tid="'+tid+'">选中</button>'+
+              '<select class="tt-select" data-layer-tile="'+tid+'">'+tileLayerOptions(t)+'</select>'+
+              '<button class="tt-btn small danger" data-tl="del" data-tid="'+tid+'">✕</button></div>';
+          }).join('')+'</details>'+btn('delete','删除层','仅空图层可删除')+'</div>';
+      }).join('');
+    box.querySelectorAll('[data-layer-id]').forEach(function(r){if(expanded.includes(r.dataset.layerId)) r.querySelector('details').open=true;});
+    if (box.dataset.layersBound) return;
+    box.dataset.layersBound='1';
+    box.addEventListener('click',function(e){
+      var b=e.target.closest('[data-layer-act],[data-tl]'); if(!b || !me.gm)return;
+      var ls=tileLayers().map(function(l){return Object.assign({},l);}), a=b.dataset.layerAct;
+      if (b.dataset.tl) {
+        var t=scene.items[b.dataset.tid]; if(!t)return;
+        if(b.dataset.tl==='sel') {if(t.locked)patchItems([{id:t.id,locked:null}]);selectOnly([t.id]);}
+        else if(b.dataset.tl==='del') deleteItems([t.id]);
+        return;
+      }
+      if(a==='add') {
+        var n=1;while(ls.some(function(l){return l.name==='图层 '+n;}))n++;
+        ls.push({id:genId(),name:'图层 '+n,visible:true,opacity:100,locked:false});
+      } else {
+        var i=ls.findIndex(function(l){return l.id===b.dataset.lid;}); if(i<0)return;
+        var l=ls[i];
+        if(a==='visible')l.visible=!l.visible;
+        if(a==='lock')l.locked=!l.locked;
+        if(a==='up' && i<ls.length-1){ls.splice(i,1);ls.splice(i+1,0,l);}
+        if(a==='down' && i>0){ls.splice(i,1);ls.splice(i-1,0,l);}
+        if(a==='delete'){
+          if(ls.length===1 || tileItems().some(function(t){return tileLayerOf(t).id===l.id;})){notice('请先移走层内地形，至少保留一层',true);return;}
+          ls.splice(i,1);
+        }
+      }
+      tileLayerSave(ls);
+    });
+    box.addEventListener('change',function(e){
+      if(!me.gm)return;
+      var d=e.target.dataset, ls=tileLayers().map(function(l){return Object.assign({},l);});
+      if(d.layerTile){tileAssign(d.layerTile,e.target.value);return;}
+      var id=d.layerName||d.layerOpacity, l=ls.find(function(x){return x.id===id;}); if(!l)return;
+      if(d.layerName)l.name=e.target.value.trim().slice(0,40)||l.name;
+      if(d.layerOpacity)l.opacity=Math.max(0,Math.min(100,Number(e.target.value)));
+      tileLayerSave(ls);
+    });
+    box.addEventListener('dragstart',function(e){var row=e.target.closest('[data-layer-id]');if(row)e.dataTransfer.setData('text/plain',row.dataset.layerId);});
+    box.addEventListener('dragover',function(e){if(e.target.closest('[data-layer-id]'))e.preventDefault();});
+    box.addEventListener('drop',function(e){
+      e.preventDefault();var row=e.target.closest('[data-layer-id]');if(!row || !me.gm)return;
+      var ls=tileLayers().slice(), i=ls.findIndex(function(l){return l.id===e.dataTransfer.getData('text/plain');}), j=ls.findIndex(function(l){return l.id===row.dataset.layerId;});
+      if(i<0||j<0||i===j)return;var l=ls.splice(i,1)[0];ls.splice(j,0,l);tileLayerSave(ls);
+    });
 }

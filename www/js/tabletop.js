@@ -927,7 +927,7 @@ function hitItem(it, w) {
     if (it.kind === 'light') return lightHit(it, w); // 火把标记看得到时才点得中
     var tol = 6 / view.s;
     var lx = w.x - (it.x || 0), ly = w.y - (it.y || 0);
-    if (it.kind === 'tile' && it.locked) return false; // 锁定的地形点不到（防止点地图时误拖）
+    if (it.kind === 'tile' && (it.locked || (typeof tileLayerCanHit === 'function' && !tileLayerCanHit(it)))) return false; // 锁定的地形点不到（防止点地图时误拖）
     if (it.kind === 'token' || it.kind === 'tile' || it.shape === 'text') {
         var b = itemBBox(it);
         return w.x >= b.x0 && w.x <= b.x1 && w.y >= b.y0 && w.y <= b.y1;
@@ -964,6 +964,7 @@ function selectedZoneAt(w) {
 // 命中测试：棋子优先，其次绘制；迷雾仅在迷雾选择模式下
 function hitTest(w, kinds) {
     var list = sortedItems().reverse();
+    if (typeof layerTiles === 'function') { var tiles=layerTiles().reverse(), n=0; list=list.map(function(t){return t.kind==='tile'?tiles[n++]:t;}); }
     for (var k = 0; k < kinds.length; k++) {
         for (var i = 0; i < list.length; i++) {
             if (list[i].kind === kinds[k] && hitItem(list[i], w) && seeable(list[i])) return list[i];
