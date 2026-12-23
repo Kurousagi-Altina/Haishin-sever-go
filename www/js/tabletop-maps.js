@@ -505,3 +505,25 @@ function tileListSync() {
       if(i<0||j<0||i===j)return;var l=ls.splice(i,1)[0];ls.splice(j,0,l);tileLayerSave(ls);
     });
 }
+
+function toggleTerrainLayers(force) {
+    var panel=$('terrainLayersPanel'), button=$('terrainLayersToggle');
+    if (!panel || !button || !me.gm) return;
+    var open=typeof force==='boolean'?force:panel.hidden;
+    panel.hidden=!open;
+    button.setAttribute('aria-expanded',String(open));
+    button.classList.toggle('active',open);
+    if(open) {
+        var r=button.getBoundingClientRect();
+        panel.style.left=Math.min(r.right+6,Math.max(4,window.innerWidth-panel.offsetWidth-6))+'px';
+        panel.style.top=Math.max(4,Math.min(r.top,window.innerHeight-panel.offsetHeight-6))+'px';
+        tileListSig=''; tileListSync();
+    }
+}
+document.addEventListener('click',function(e){
+    var p=$('terrainLayersPanel'), b=$('terrainLayersToggle');
+    if(!p || !b)return;
+    if(b.contains(e.target)){toggleTerrainLayers();return;}
+    if(!p.hidden && !p.contains(e.target))toggleTerrainLayers(false);
+});
+document.addEventListener('keydown',function(e){if(e.key==='Escape' && $('terrainLayersPanel') && !$('terrainLayersPanel').hidden){toggleTerrainLayers(false);e.stopImmediatePropagation();}},true);

@@ -6,7 +6,7 @@
     <title>跑团桌面</title>
     <link rel="icon" href="./icon.png" type="image/png">
     <link rel="stylesheet" href="css/common.css">
-    <link rel="stylesheet" href="css/tabletop.css?v=2026122301">
+    <link rel="stylesheet" href="css/tabletop.css?v=2026122302">
 </head>
 <body class="tt-body">
 
@@ -110,10 +110,12 @@
                 <button class="tool-btn gm-only" data-tool="portal" title="传送门 (O)：单击地图放置；「连线」模式里先点出发的门再点要去的门（单向，Shift = 双向）；选中传送门在属性里设名字、手动 / 自动、目标">🌀</button>
                 <button class="tool-btn gm-only" data-tool="light" title="光源 (G)：单击地图放环境光源（火把标记默认只有你看得到），或逐点画出光照范围；工具栏「光源列表」统一管理所有角色和环境光源">💡</button>
                 <button class="tool-btn gm-only" data-tool="group" title="群体区域 (U)：圈一批棋子，同时投豁免 / 属性检定，统一加减生命值、生命上限、AC；可以单独移除某个目标">👥</button>
+                <button class="tool-btn gm-only" id="terrainLayersToggle" title="地形图层" aria-label="地形图层" aria-expanded="false">🗂️</button>
                 <div class="tool-sep"></div>
                 <button class="tool-btn" onclick="fitView()" title="适配视图 (0)">⛶</button>
             </div>
 
+            <div id="terrainLayersPanel" class="gm-only" hidden style="position:fixed;z-index:1000;width:min(340px,calc(100vw - 60px));max-height:75vh;overflow:auto;background:#252831;color:#eee;border:1px solid #626773;border-radius:10px;padding:10px;box-shadow:0 5px 22px #0008;"><div style="display:flex;justify-content:space-between;align-items:center"><b>地形图层</b><button class="tt-btn small" onclick="toggleTerrainLayers(false)" aria-label="关闭">✕</button></div><div id="tileList"></div></div>
             <div class="tt-stage" id="stage">
                 <canvas id="board"></canvas>
 
@@ -431,7 +433,7 @@
                                 <button class="tt-btn small" onclick="mapBoxStart('main')" title="在地图上拖框框住正好一个格子，手动设置网格">▢ 框一格</button>
                             </div>
                             <h5 style="margin-top:10px;">地形图层</h5>
-                            <div id="tileList"></div>
+                            <button class="tt-btn small" onclick="toggleTerrainLayers(true)">打开左侧地形图层</button>
                             <div class="tt-hint">支持普通图片，以及 Dungeondraft / DungeonFog 等导出的 Universal VTT 文件（.dd2vtt / .uvtt / .df2vtt，自动读取网格）。</div>
                         </div>
                         <div class="side-section" id="sceneEnterBox"></div>
@@ -666,31 +668,31 @@
     </div>
 
     <script src="js/utils.js"></script>
-    <script src="js/tabletop-sheets.js?v=2026122301"></script>
-    <script src="js/tabletop-combat.js?v=2026122301"></script>
-    <script src="js/tabletop-status.js?v=2026122301"></script>
-    <script src="js/tabletop-spell-effects.js?v=2026122301"></script>
-    <script src="js/tabletop-action.js?v=2026122301"></script>
-    <script src="js/tabletop-extra.js?v=2026122301"></script>
-    <script src="js/tabletop-autowall.js?v=2026122301"></script>
-    <script src="js/tabletop-prep.js?v=2026122301"></script>
-    <script src="js/tabletop-maps.js?v=2026122301"></script>
-    <script src="js/tabletop-dm.js?v=2026122301"></script>
-    <script src="js/tabletop-fight.js?v=2026122301"></script>
-    <script src="js/tabletop-summon.js?v=2026122301"></script>
-    <script src="js/tabletop-class.js?v=2026122301"></script>
-    <script src="js/tabletop-class2.js?v=2026122301"></script>
-    <script src="js/tabletop-wspell.js?v=2026122301"></script>
-    <script src="js/tabletop-gear.js?v=2026122301"></script>
-    <script src="js/tabletop-avatar.js?v=2026122301"></script>
-    <script src="js/tabletop-feats.js?v=2026122301"></script>
-    <script src="js/feats/feats-combat.js?v=2026122301"></script>
-    <script src="js/feats/feats-defense.js?v=2026122301"></script>
-    <script src="js/feats/feats-magic.js?v=2026122301"></script>
-    <script src="js/tabletop-portal.js?v=2026122301"></script>
-    <script src="js/tabletop-light.js?v=2026122301"></script>
-    <script src="js/tabletop-group.js?v=2026122301"></script>
-    <script src="js/tabletop-coc.js?v=2026122301"></script>
-    <script src="js/tabletop.js?v=2026122301"></script>
+    <script src="js/tabletop-sheets.js?v=2026122302"></script>
+    <script src="js/tabletop-combat.js?v=2026122302"></script>
+    <script src="js/tabletop-status.js?v=2026122302"></script>
+    <script src="js/tabletop-spell-effects.js?v=2026122302"></script>
+    <script src="js/tabletop-action.js?v=2026122302"></script>
+    <script src="js/tabletop-extra.js?v=2026122302"></script>
+    <script src="js/tabletop-autowall.js?v=2026122302"></script>
+    <script src="js/tabletop-prep.js?v=2026122302"></script>
+    <script src="js/tabletop-maps.js?v=2026122302"></script>
+    <script src="js/tabletop-dm.js?v=2026122302"></script>
+    <script src="js/tabletop-fight.js?v=2026122302"></script>
+    <script src="js/tabletop-summon.js?v=2026122302"></script>
+    <script src="js/tabletop-class.js?v=2026122302"></script>
+    <script src="js/tabletop-class2.js?v=2026122302"></script>
+    <script src="js/tabletop-wspell.js?v=2026122302"></script>
+    <script src="js/tabletop-gear.js?v=2026122302"></script>
+    <script src="js/tabletop-avatar.js?v=2026122302"></script>
+    <script src="js/tabletop-feats.js?v=2026122302"></script>
+    <script src="js/feats/feats-combat.js?v=2026122302"></script>
+    <script src="js/feats/feats-defense.js?v=2026122302"></script>
+    <script src="js/feats/feats-magic.js?v=2026122302"></script>
+    <script src="js/tabletop-portal.js?v=2026122302"></script>
+    <script src="js/tabletop-light.js?v=2026122302"></script>
+    <script src="js/tabletop-group.js?v=2026122302"></script>
+    <script src="js/tabletop-coc.js?v=2026122302"></script>
+    <script src="js/tabletop.js?v=2026122302"></script>
 </body>
 </html>
