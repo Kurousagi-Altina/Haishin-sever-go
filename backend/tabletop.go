@@ -404,6 +404,9 @@ func (room *TTRoom) normalize() {
 			log.Printf("[TABLETOP] room %s scene %s: converted %d legacy portals", room.ID, sc.ID, n)
 			room.dirty = true
 		}
+		if room.setting("mapBinding", true) && sc.autoBindTerrain() {
+			room.dirty = true
+		}
 		scenes = append(scenes, sc)
 	}
 	room.Scenes = scenes
@@ -921,6 +924,8 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			inBatch[patch["id"].(string)] = true
 		}
 		var moved []ttMove
+		resizeTiles := map[string]bool{}
+		createdItems := false
 		var hpChanges []ttHPChange
 		var adopt []map[string]interface{} // 新放的 / 刚关联角色卡的棋子：跟角色卡对齐，而不是拿棋子上的旧数反推给卡
 		concLost := map[string]bool{}      // 手动去掉「专注」的棋子：它的专注法术状态一起结束
@@ -928,6 +933,15 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			id := patch["id"].(string)
 			item := sc.Items[id]
 			isNew := item == nil
+			oldLayer := ttPortalLayer(item)
+			if isNew {
+				createdItems = true
+			}
+			if item != nil && item["kind"] == "tile" {
+				_, w := patch["w"]
+				_, h := patch["h"]
+				resizeTiles[id] = w || h
+			}
 			if _, ok := patch["status"]; ok && item != nil && item["kind"] == "token" && ttStatusIDs(item)["concentration"] {
 				concLost[id] = true
 			}
@@ -977,6 +991,18 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				if !gm && (k == "hidden" || k == "locked" || k == "owner") {
 					continue
 				}
+				if k == "mapBind" {
+					if !gm {
+						continue
+					}
+					if v != nil && v != false {
+						bid, ok := v.(string)
+						tile := sc.Items[bid]
+						if !ok || tile == nil || tile["kind"] != "tile" || ttPortalLayer(tile) != ttPortalLayer(item) || item["kind"] == "tile" {
+							continue
+						}
+					}
+				}
 				if !gm && k == "layer" {
 					if isNew {
 						wanted, _ := v.(string)
@@ -1006,6 +1032,16 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 					delete(item, k)
 				} else {
 					item[k] = v
+				}
+			}
+			if !isNew && item["kind"] != "tile" && oldLayer != ttPortalLayer(item) {
+				if _, supplied := patch["mapBind"]; !supplied && item["mapBind"] != false {
+					delete(item, "mapBind")
+					if room.setting("mapBinding", true) {
+						if bid := sc.bindingTerrain(item); bid != "" {
+							item["mapBind"] = bid
+						}
+					}
 				}
 			}
 			if item["kind"] == "note" || item["kind"] == "trigger" { // GM 的房间笔记 / 触发区域：永远不发给玩家
@@ -1046,6 +1082,29 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				_, saves := ttStatusOnDamage(c.it) // 物件已经在 changed 里
 				for _, n := range saves {
 					dmgSaves = append(dmgSaves, [2]interface{}{c.it, n})
+				}
+			}
+		}
+		if room.setting("mapBinding", true) {
+			var terrainMoves []ttMove
+			for _, m := range moved {
+				if !resizeTiles[m.id] {
+					terrainMoves = append(terrainMoves, m)
+				}
+			}
+			allMoves, boundChanges := sc.moveTerrainBindings(terrainMoves, inBatch)
+			// Keep all original moves for token followers, plus the newly moved bound items.
+			moved = append(moved, allMoves[len(terrainMoves):]...)
+			changed = append(changed, boundChanges...)
+			if createdItems {
+				for _, it := range sc.Items {
+					if it["kind"] == "tile" || it["mapBind"] != nil {
+						continue
+					}
+					if bid := sc.bindingTerrain(it); bid != "" {
+						it["mapBind"] = bid
+						changed = append(changed, it)
+					}
 				}
 			}
 		}
@@ -1102,6 +1161,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 
 	case "delete":
 		var deleted []string
+		var detached []map[string]interface{}
 		for _, id := range req.IDs {
 			item := sc.Items[id]
 			if item == nil {
@@ -1114,12 +1174,23 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				}
 			}
 			delete(sc.Items, id)
+			if item["kind"] == "tile" {
+				for _, child := range sc.Items {
+					if child["mapBind"] == id {
+						child["mapBind"] = false
+						detached = append(detached, child)
+					}
+				}
+			}
 			deleted = append(deleted, id)
 		}
 		if len(deleted) == 0 {
 			return 0, ""
 		}
 		room.broadcastAll(ttMsg(map[string]interface{}{"type": "del", "ids": deleted}))
+		if len(detached) > 0 {
+			room.broadcastItems(detached)
+		}
 
 	case "props":
 		if len(req.Props) == 0 {
@@ -1275,6 +1346,15 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			} else {
 				room.Settings[k] = v
 			}
+		}
+		if _, ok := req.Props["mapBinding"]; ok && room.setting("mapBinding", true) {
+			for _, sc := range room.Scenes {
+				if sc.autoBindTerrain() {
+					room.dirty = true
+				}
+			}
+			room.broadcastState()
+			break
 		}
 		if standby { // 进出待机：玩家的整个视图要清空 / 恢复
 			room.broadcastState()
@@ -2074,6 +2154,7 @@ func ttCleanName(s string, max int, def string) string {
 }
 
 var ttSettingKeys = map[string]bool{
+	"mapBinding":   true,
 	"playerTokens": true, "playerDraw": true, "playerMoveOthers": true, "playerDoors": true,
 	"timeStop": true, "music": true,
 	// 待机画面：玩家只看到待机图片，看不到房间内容也不能操作（standbyFor / ttStandbyPass）

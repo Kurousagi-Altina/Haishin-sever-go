@@ -3196,6 +3196,7 @@ function renderSelPanel() {
         it.kind === 'wall' ? (WALL_STYLE[it.wtype] || WALL_STYLE.wall).name : '绘制';
     var h = '<h4>' + title + ' <button class="tt-btn small" data-act="close">✕</button></h4>';
     if(me.gm && typeof tileLayerOptions==='function') h += '<div class="prop-row"><label>所属楼层</label><select class="tt-select" data-prop="layer">' + tileLayerOptions(it) + '</select></div>';
+    if(me.gm && typeof terrainBindingHtml==='function') h += terrainBindingHtml(it);
     if (!edit) {
         h += '<div class="tt-hint">' + escapeHtml(it.label || '') + (it.owner ? '<br>控制者：' + escapeHtml(it.owner) : '') +
             (it.kind === 'token' && isPC(it) && (hpNumVisible(it) || tokenAC(it) != null) ? '<br>' + [hpNumVisible(it) ? 'HP ' + hpNumText(it) : '', tokenAC(it) != null ? 'AC ' + escapeHtml(String(tokenACNow(it))) : ''].filter(Boolean).join(' · ') : '') +
@@ -3446,6 +3447,7 @@ function onSelPanelChange(e) {
     }
     if (!prop || ids.length !== 1) return;
     var it = scene.items[ids[0]], g = gridSize(), patch = { id: it.id };
+    if(prop==='mapBind' && me.gm) { patch.mapBind=el.value || false; patchItems([patch]); return; }
     if(prop==='layer' && me.gm && typeof tileLayers==='function' && tileLayers().some(function(l){return l.id===el.value;})) {
         patch.layer=el.value; patchItems([patch]); if(it.kind==='token')selectOnly([it.id]); return;
     }

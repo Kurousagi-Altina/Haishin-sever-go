@@ -334,6 +334,7 @@ function applyStandby() {
 }
 
 function applyRoomSettings() {
+    if($('mapBinding') && document.activeElement!==$('mapBinding')) $('mapBinding').checked=roomSetting('mapBinding',true)!==false;
     var ts = timeStopped();
     $('timeStopFx').style.display = ts ? '' : 'none';
     $('timeStopFx').querySelector('.ts-text').textContent = me.gm ? '⏸ 时间停止中（玩家无法操作地图）' : '⏸ 时间停止';
@@ -905,6 +906,7 @@ function initExtra() {
     $('musicUnlock').addEventListener('click', function() { applyMusic(); });
     $('logList').addEventListener('click', onLogClick);
     initFloatWins();
+    $('mapBinding').addEventListener('change',function(){setRoomSetting('mapBinding',this.checked ? null : false);});
     ['playerTokens', 'playerDraw', 'playerMoveOthers', 'playerDoors'].forEach(function(k) {
         $('perm_' + k).addEventListener('change', function() { setRoomSetting(k, this.checked ? null : false); });
     });
