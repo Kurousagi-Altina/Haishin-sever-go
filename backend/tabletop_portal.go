@@ -162,7 +162,7 @@ func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]in
 		y, _ := ttNum(it["y"])
 		it["x"], it["y"] = x+mx, y+my
 		it["layer"] = ttPortalLayer(dest)
-		if room.setting("mapBinding", true) && it["mapBind"] != false {
+		if room.setting("mapBinding", true) && !room.freeTerrainToken(it) && it["mapBind"] != false {
 			delete(it, "mapBind")
 			if bid := sc.bindingTerrain(it); bid != "" {
 				it["mapBind"] = bid
@@ -186,7 +186,7 @@ func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]in
 	for _, follower := range followers {
 		if follower["kind"] == "token" {
 			follower["layer"] = ttPortalLayer(dest)
-			if room.setting("mapBinding", true) && follower["mapBind"] != false {
+			if room.setting("mapBinding", true) && !room.freeTerrainToken(follower) && follower["mapBind"] != false {
 				delete(follower, "mapBind")
 				if bid := sc.bindingTerrain(follower); bid != "" {
 					follower["mapBind"] = bid

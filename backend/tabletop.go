@@ -404,7 +404,7 @@ func (room *TTRoom) normalize() {
 			log.Printf("[TABLETOP] room %s scene %s: converted %d legacy portals", room.ID, sc.ID, n)
 			room.dirty = true
 		}
-		if room.setting("mapBinding", true) && sc.autoBindTerrain() {
+		if room.autoBindTerrain(sc) {
 			room.dirty = true
 		}
 		scenes = append(scenes, sc)
@@ -925,6 +925,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		}
 		var moved []ttMove
 		resizeTiles := map[string]bool{}
+		changedTileLayers := map[string]bool{}
 		createdItems := false
 		var hpChanges []ttHPChange
 		var adopt []map[string]interface{} // 新放的 / 刚关联角色卡的棋子：跟角色卡对齐，而不是拿棋子上的旧数反推给卡
@@ -1034,15 +1035,17 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 					item[k] = v
 				}
 			}
-			if !isNew && item["kind"] != "tile" && oldLayer != ttPortalLayer(item) {
-				if _, supplied := patch["mapBind"]; !supplied && item["mapBind"] != false {
-					delete(item, "mapBind")
-					if room.setting("mapBinding", true) {
-						if bid := sc.bindingTerrain(item); bid != "" {
-							item["mapBind"] = bid
-						}
-					}
+			if room.freeTerrainToken(item) {
+				item["mapBind"] = false
+				_, xMoved := patch["x"]
+				_, yMoved := patch["y"]
+				_, explicitLayer := patch["layer"]
+				if !isNew && (xMoved || yMoved) && !explicitLayer {
+					item["layer"] = sc.roamingLayer(item)
 				}
+			}
+			if !isNew && item["kind"] == "tile" && oldLayer != ttPortalLayer(item) {
+				changedTileLayers[id] = true
 			}
 			if item["kind"] == "note" || item["kind"] == "trigger" { // GM 的房间笔记 / 触发区域：永远不发给玩家
 				item["hidden"] = true
@@ -1051,6 +1054,30 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				adopt = append(adopt, item)
 			}
 			changed = append(changed, item)
+		}
+		// Re-evaluate manually moved items after the entire batch has been applied.
+		// Terrain movement itself keeps existing occupants attached.
+		if room.setting("mapBinding", true) {
+			for _, patch := range req.Items {
+				id, _ := patch["id"].(string)
+				it := sc.Items[id]
+				if it == nil || it["kind"] == "tile" || room.freeTerrainToken(it) || it["mapBind"] == false {
+					continue
+				}
+				_, x := patch["x"]
+				_, y := patch["y"]
+				_, layer := patch["layer"]
+				_, bind := patch["mapBind"]
+				if !x && !y && !layer && !bind {
+					continue
+				}
+				old, _ := it["mapBind"].(string)
+				if bid := sc.bindingTerrainKeeping(it, old); bid != "" {
+					it["mapBind"] = bid
+				} else {
+					delete(it, "mapBind")
+				}
+			}
 		}
 		for id := range concLost {
 			if it := sc.Items[id]; it != nil && !ttStatusIDs(it)["concentration"] {
@@ -1085,10 +1112,41 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				}
 			}
 		}
+		// Bound objects change floors with their terrain, keeping their own state.
 		if room.setting("mapBinding", true) {
+			for _, child := range sc.Items {
+				bid, _ := child["mapBind"].(string)
+				if !changedTileLayers[bid] || sc.Items[bid] == nil {
+					continue
+				}
+				layer := ttPortalLayer(sc.Items[bid])
+				if ttPortalLayer(child) != layer {
+					child["layer"] = layer
+					changed = append(changed, child)
+				}
+			}
+		}
+		if room.setting("mapBinding", true) {
+			// Resizing terrain leaves items in place and may change what lies underneath.
+			for _, child := range sc.Items {
+				bid, _ := child["mapBind"].(string)
+				if !resizeTiles[bid] {
+					continue
+				}
+				next := sc.bindingTerrainKeeping(child, bid)
+				if next == bid {
+					continue
+				}
+				if next == "" {
+					delete(child, "mapBind")
+				} else {
+					child["mapBind"] = next
+				}
+				changed = append(changed, child)
+			}
 			var terrainMoves []ttMove
 			for _, m := range moved {
-				if !resizeTiles[m.id] {
+				if !resizeTiles[m.id] && sc.Items[m.id] != nil && sc.Items[m.id]["kind"] == "tile" {
 					terrainMoves = append(terrainMoves, m)
 				}
 			}
@@ -1096,9 +1154,9 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			// Keep all original moves for token followers, plus the newly moved bound items.
 			moved = append(moved, allMoves[len(terrainMoves):]...)
 			changed = append(changed, boundChanges...)
-			if createdItems {
+			if createdItems || len(changedTileLayers) > 0 || len(resizeTiles) > 0 || len(terrainMoves) > 0 {
 				for _, it := range sc.Items {
-					if it["kind"] == "tile" || it["mapBind"] != nil {
+					if it["kind"] == "tile" || it["mapBind"] != nil || room.freeTerrainToken(it) {
 						continue
 					}
 					if bid := sc.bindingTerrain(it); bid != "" {
@@ -1177,7 +1235,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			if item["kind"] == "tile" {
 				for _, child := range sc.Items {
 					if child["mapBind"] == id {
-						child["mapBind"] = false
+						delete(child, "mapBind")
 						detached = append(detached, child)
 					}
 				}
@@ -1187,6 +1245,20 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		if len(deleted) == 0 {
 			return 0, ""
 		}
+		var surviving []map[string]interface{}
+		for _, child := range detached {
+			cid, _ := child["id"].(string)
+			if sc.Items[cid] == nil {
+				continue
+			}
+			if room.setting("mapBinding", true) {
+				if bid := sc.bindingTerrain(child); bid != "" {
+					child["mapBind"] = bid
+				}
+			}
+			surviving = append(surviving, child)
+		}
+		detached = surviving
 		room.broadcastAll(ttMsg(map[string]interface{}{"type": "del", "ids": deleted}))
 		if len(detached) > 0 {
 			room.broadcastItems(detached)
@@ -1349,7 +1421,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		}
 		if _, ok := req.Props["mapBinding"]; ok && room.setting("mapBinding", true) {
 			for _, sc := range room.Scenes {
-				if sc.autoBindTerrain() {
+				if room.autoBindTerrain(sc) {
 					room.dirty = true
 				}
 			}

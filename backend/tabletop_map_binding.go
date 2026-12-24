@@ -1,9 +1,52 @@
 package main
 
-// mapBind is a terrain item ID, or false for an explicitly detached item.
-// Missing values are resolved from the item's current floor and position.
-// Only translation is inherited. Appearance, size and rotation remain independent.
+import "math/rand/v2"
+
+// Player characters and their party tokens can travel independently of terrain.
+func (room *TTRoom) freeTerrainToken(it map[string]interface{}) bool {
+	if it["kind"] != "token" {
+		return false
+	}
+	owner, _ := it["owner"].(string)
+	return owner != "" || room.partyToken(it)
+}
+
+// Resolve a roaming token's floor only when it leaves its current floor's terrain.
+// Overlapping floors require an explicit floor change or a portal.
+func (sc *TTScene) roamingLayer(it map[string]interface{}) string {
+	x, y := ttItemCenter(it)
+	current := ttPortalLayer(it)
+	best, bestLayer, bestZ := "", current, 0.0
+	for id, tile := range sc.Items {
+		if tile["kind"] != "tile" {
+			continue
+		}
+		tx, a := ttNum(tile["x"])
+		ty, b := ttNum(tile["y"])
+		w, c := ttNum(tile["w"])
+		h, d := ttNum(tile["h"])
+		if !a || !b || !c || !d || w <= 0 || h <= 0 || x < tx || y < ty || x > tx+w || y > ty+h {
+			continue
+		}
+		layer := ttPortalLayer(tile)
+		if layer == current {
+			return current
+		}
+		z, _ := ttNum(tile["z"])
+		if best == "" || z > bestZ || (z == bestZ && id < best) {
+			best, bestLayer, bestZ = id, layer, z
+		}
+	}
+	return bestLayer
+}
+
+// mapBind caches the terrain currently underneath an item. It is recalculated
+// when the item is moved by hand. False explicitly disables automatic following.
 func (sc *TTScene) bindingTerrain(it map[string]interface{}) string {
+	return sc.bindingTerrainKeeping(it, "")
+}
+
+func (sc *TTScene) bindingTerrainKeeping(it map[string]interface{}, preferred string) string {
 	x, okx := ttNum(it["x"])
 	y, oky := ttNum(it["y"])
 	if !okx || !oky {
@@ -48,7 +91,7 @@ func (sc *TTScene) bindingTerrain(it map[string]interface{}) string {
 			y += (minY + maxY) / 2
 		}
 	}
-	best, bestZ := "", 0.0
+	var candidates []string
 	for id, tile := range sc.Items {
 		if tile["kind"] != "tile" || ttPortalLayer(tile) != ttPortalLayer(it) {
 			continue
@@ -60,22 +103,39 @@ func (sc *TTScene) bindingTerrain(it map[string]interface{}) string {
 		if !a || !b || !c || !d || w <= 0 || h <= 0 || x < tx || y < ty || x > tx+w || y > ty+h {
 			continue
 		}
-		z, _ := ttNum(tile["z"])
-		if best == "" || z > bestZ || (z == bestZ && id < best) {
-			best, bestZ = id, z
+		// Keep an existing association in an overlap until the item leaves it.
+		if id == preferred {
+			return id
 		}
+		candidates = append(candidates, id)
 	}
-	return best
+	if len(candidates) == 0 {
+		return ""
+	}
+	return candidates[rand.IntN(len(candidates))]
 }
 
-func (sc *TTScene) autoBindTerrain() bool {
+func (room *TTRoom) autoBindTerrain(sc *TTScene) bool {
 	changed := false
 	for _, it := range sc.Items {
-		if it["kind"] == "tile" || it["mapBind"] != nil {
+		if room.freeTerrainToken(it) {
+			if it["mapBind"] != false {
+				it["mapBind"] = false
+				changed = true
+			}
 			continue
 		}
-		if id := sc.bindingTerrain(it); id != "" {
-			it["mapBind"] = id
+		if it["kind"] == "tile" || it["mapBind"] == false || !room.setting("mapBinding", true) {
+			continue
+		}
+		old, _ := it["mapBind"].(string)
+		id := sc.bindingTerrainKeeping(it, old)
+		if id != old {
+			if id == "" {
+				delete(it, "mapBind")
+			} else {
+				it["mapBind"] = id
+			}
 			changed = true
 		}
 	}

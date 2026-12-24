@@ -422,6 +422,8 @@ function handleMsg(m) {
             selected = {}; gesture = null; polyDraft = null; wallDraft = null; fitPending = true;
             if (actionMode) cancelActionTargeting(); // 换了场景：之前的选目标作废
             if (rulerPath) endRulerPath();
+        } else if (oldMap !== scene.props.mapAsset) {
+            fitPending = 'map';
         }
         wallsVersion++;
         onSheetsState(m.sheets || []);
@@ -444,7 +446,9 @@ function handleMsg(m) {
         setRoomMeta(m.room);
         break;
     case 'props':
+        var previousMap = scene.props && scene.props.mapAsset;
         scene.props = m.props;
+        if (previousMap !== scene.props.mapAsset) fitPending = 'map';
         onPropsChanged();
         break;
     case 'items':
@@ -626,7 +630,7 @@ function onPropsChanged() {
     $('mapInfo').textContent = p.mapAsset ? '当前地图：' + p.mapW + ' × ' + p.mapH + ' px，约 ' +
         Math.round(p.mapW / gridSize() * 10) / 10 + ' × ' + Math.round(p.mapH / gridSize() * 10) / 10 + ' 格' : '当前场景没有地图';
     if ($('mapInfo').dataset.stash) $('mapInfo').textContent += $('mapInfo').dataset.stash;
-    if (fitPending && (!p.mapAsset || getImg(p.mapAsset).complete)) { fitPending = false; startView(); }
+    if (fitPending && (!p.mapAsset || getImg(p.mapAsset).complete)) finishPendingFit();
     renderSceneEnter();
     onCombatChanged();
     requestRender();
@@ -736,7 +740,7 @@ function getImg(id) {
     if (!img) {
         img = imgCache[id] = new Image();
         img.onload = function() {
-            if (fitPending && scene.props.mapAsset === id) { fitPending = false; startView(); }
+            if (fitPending && scene.props.mapAsset === id) finishPendingFit();
             requestRender();
         };
         img.src = assetURL(id);
@@ -768,6 +772,12 @@ function loadImageSize(id) {
 }
 
 // ===== 视图 =====
+function finishPendingFit() {
+    var mode = fitPending;
+    fitPending = false;
+    if (mode === 'map') fitView();
+    else startView();
+}
 function resizeCanvas() {
     var stage = $('stage');
     var w = stage.clientWidth, h = stage.clientHeight;
@@ -3447,6 +3457,7 @@ function onSelPanelChange(e) {
     }
     if (!prop || ids.length !== 1) return;
     var it = scene.items[ids[0]], g = gridSize(), patch = { id: it.id };
+    if(prop==='mapAuto' && me.gm) { patch.mapBind=el.checked ? null : false; patchItems([patch]); return; }
     if(prop==='mapBind' && me.gm) { patch.mapBind=el.value || false; patchItems([patch]); return; }
     if(prop==='layer' && me.gm && typeof tileLayers==='function' && tileLayers().some(function(l){return l.id===el.value;})) {
         patch.layer=el.value; patchItems([patch]); if(it.kind==='token')selectOnly([it.id]); return;
@@ -3734,7 +3745,6 @@ function setMapAsset(id, extra) {
         var props = { mapAsset: id, mapW: img.naturalWidth, mapH: img.naturalHeight };
         for (var k in extra || {}) props[k] = extra[k];
         var swap = (scene.props.mapAsset || '') !== id;
-        fitPending = true;
         var done = mapSwap(props);
         notice(swap ? '地图已更换：上一张图的墙、迷雾、笔记和怪物跟着那张图收起来了，换回去会恢复' : '地图已更新');
         return done;
