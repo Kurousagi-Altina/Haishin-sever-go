@@ -1642,6 +1642,8 @@ function statusGroupExtras(a) {
 // 区域重新结算时这个生物默认算不算进去（zoneRetrigger 和回合提示共用）
 function zoneEligible(z, t) {
     var a = z.zone.act, cst = scene.items[z.zone.caster] || null, help = a.choose && areaHelps(a);
+    if(typeof sameTerrainLayer==='function' && !sameTerrainLayer(z,t))return false;
+    if(cst && typeof sameTerrainLayer==='function' && !sameTerrainLayer(cst,t))return false;
     if (!isCreatureToken(t) || outOfPlay(t)) return false; // 尸体不算
     if (cst && t.id === cst.id && z.follow === cst.id && !help) return false; // 跟着施放者的光环不含施放者自己
     if (a.enemiesOnly && cst && !hostileTo(cst, t)) return false; // 灵体卫士这类：只影响敌人
@@ -1715,6 +1717,7 @@ function zoneRetrigger(z, moved, phase) {
     var shp = zoneShapeOf(z), done = zoneHitsNow(z), once = zoneOnce(z);
     actionMode.skipped = [];
     actionCandidates().forEach(function(t) {
+        if(m.caster && typeof sameTerrainLayer==='function' && !sameTerrainLayer(m.caster,t))return;
         if (!tokenInShape(t, shp) || !zoneEligible(z, t)) return; // 不默认选的仍然可以再点
         if (once && done[t.id]) { actionMode.skipped.push(t.id); return; }
         actionMode.targets[t.id] = true;

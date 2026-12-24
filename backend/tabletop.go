@@ -172,6 +172,7 @@ type ttOpRequest struct {
 	Group *TTGroupReq `json:"group"`
 	// Server-only result for the initiating player's camera, never broadcast.
 	portalFocus *[2]float64
+	portalLayer string
 }
 
 type Tabletop struct {
@@ -960,6 +961,12 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				item = map[string]interface{}{"id": id, "kind": patch["kind"]}
 				if !gm {
 					item["owner"] = u.name
+					for _, existing := range sc.Items {
+						if existing["kind"] == "token" && existing["owner"] == u.name {
+							item["layer"] = ttPortalLayer(existing)
+							break
+						}
+					}
 				}
 				sc.Items[id] = item
 			}
@@ -968,6 +975,25 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 					continue
 				}
 				if !gm && (k == "hidden" || k == "locked" || k == "owner") {
+					continue
+				}
+				if !gm && k == "layer" {
+					if isNew {
+						wanted, _ := v.(string)
+						allowed := wanted == "base"
+						for existingID, existing := range sc.Items {
+							if existingID != id && existing["kind"] == "token" && existing["owner"] == u.name && ttPortalLayer(existing) == wanted {
+								allowed = true
+								break
+							}
+						}
+						if allowed && wanted != "" {
+							item[k] = wanted
+						}
+					}
+					continue
+				}
+				if !gm && item["kind"] == "wall" && item["wtype"] == "door" && k == "open" && !ttUserHasLayerToken(sc, u.name, ttPortalLayer(item)) {
 					continue
 				}
 				if !gm && k == "follow" && v != nil { // players can only follow tokens they can see
@@ -1676,6 +1702,9 @@ func (t *Tabletop) HandleOp(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.portalFocus != nil {
 		result["portalFocus"] = req.portalFocus
+	}
+	if req.portalLayer != "" {
+		result["portalLayer"] = req.portalLayer
 	}
 	writeJSON(w, http.StatusOK, result)
 }

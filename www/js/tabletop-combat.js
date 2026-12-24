@@ -353,6 +353,7 @@ function segHitsRect(ax, ay, bx, by, x0, y0, x1, y1) {
 // 连线到目标判定圆边缘的四点，被墙挡住 1–2 条 = 半身掩护，3 条 = 四分之三，4 条 = 完全掩护；
 // 攻击者取最有利的起点。连线穿过其他生物的判定圆 = 半身掩护。
 function coverInfo(att, tgt) {
+    if(typeof sameTerrainLayer==='function' && !sameTerrainLayer(att,tgt)) return {level:-1,dist:creatureDist(att,tgt),by:'',walls:0};
     var key = wallsVersion + '|' + att.id + '|' + tgt.id + '|' + num(scene.props.gridScale, 5) + measureRule() + '|' +
         sortedItems().filter(function(t) { return t.kind === 'token'; }).map(function(t) {
             return [t.id, Math.round(t.x), Math.round(t.y), t.w || 0, t.h || 0, t.hitR || '', t.fp || '', t.hp, t.hpMax, t.hidden ? 1 : 0].join(',');
@@ -361,7 +362,7 @@ function coverInfo(att, tgt) {
     var a = tokenCenter(att), b = tokenCenter(tgt), ra = hitPx(att) * 0.9, rt = hitPx(tgt) * 0.9;
     var ring = function(c, r) { return [[c.x + r, c.y], [c.x - r, c.y], [c.x, c.y + r], [c.x, c.y - r]]; };
     var pad = Math.max(ra, rt) + gridSize();
-    var segs = wallSegments(false).filter(function(s) {
+    var segs = wallSegments(false, terrainLayerId(att)).filter(function(s) {
         return Math.max(s[0], s[2]) >= Math.min(a.x, b.x) - pad && Math.min(s[0], s[2]) <= Math.max(a.x, b.x) + pad &&
             Math.max(s[1], s[3]) >= Math.min(a.y, b.y) - pad && Math.min(s[1], s[3]) <= Math.max(a.y, b.y) + pad;
     });
@@ -383,7 +384,7 @@ function coverInfo(att, tgt) {
     var by = '';
     if (level >= 0 && level < 2) {
         sortedItems().some(function(t) {
-            if (t.kind !== 'token' || t.id === att.id || t.id === tgt.id || (t.hidden && !me.gm) || !isCreature(t) || outOfPlay(t) || !visibleToMe(t)) return false; // 尸体不提供掩护
+            if (t.kind !== 'token' || t.id === att.id || t.id === tgt.id || !sameTerrainLayer(t,att) || (t.hidden && !me.gm) || !isCreature(t) || outOfPlay(t) || !visibleToMe(t)) return false; // 尸体不提供掩护
             var c = tokenCenter(t);
             if (distToSeg(c.x, c.y, a.x, a.y, b.x, b.y) < hitPx(t)) { by = t.label || '其他生物'; return true; }
             return false;
@@ -405,10 +406,12 @@ function isCreature(t) {
 }
 
 // 玩家能不能看见这个棋子：自己的总能看见；动态视野外、或被迷雾盖住的看不见（GM 全都能看见）
-function fogCovers(x, y) {
+function fogCovers(x, y, layer) {
+    if(layer==null && typeof activeTerrainLayer==='function')layer=activeTerrainLayer();
     var covered = false;
     sortedItems().forEach(function(f) {
         if (f.kind !== 'fog') return;
+        if(layer!=null && typeof terrainLayerId==='function' && terrainLayerId(f)!==layer)return;
         var lx = x - (f.x || 0), ly = y - (f.y || 0), inside = false;
         if (f.shape === 'brush') {
             var pts = f.points || [], half = (f.width || gridSize()) / 2;
@@ -424,10 +427,11 @@ function fogCovers(x, y) {
 }
 
 function visibleToMe(t) {
+    if(typeof terrainLayerVisible==='function' && !terrainLayerVisible(t))return false;
     if (me.gm || (t.owner && t.owner === me.name)) return true;
     var c = tokenCenter(t);
-    if (visionActive() && !pointVisible(c.x, c.y, computeVision())) return false;
-    return !fogCovers(c.x, c.y);
+    if (visionActive() && !pointVisible(c.x, c.y, computeVision(), terrainLayerId(t))) return false;
+    return !fogCovers(c.x, c.y, terrainLayerId(t));
 }
 
 function coverText(level) {
@@ -462,7 +466,7 @@ function rangeVerdict(rng, dist) {
 // 2024：5 尺内有看得见你、没失能的敌人 → 远程攻击劣势（怪物被玩家贴身也一样）
 function hostileAdjacent(att) {
     return sortedItems().some(function(t) {
-        return t.kind === 'token' && !t.hidden && t.id !== att.id && isCreature(t) && visibleToMe(t) && hostileTo(att, t) && !outOfPlay(t) &&
+        return t.kind === 'token' && sameTerrainLayer(t,att) && !t.hidden && t.id !== att.id && isCreature(t) && visibleToMe(t) && hostileTo(att, t) && !outOfPlay(t) &&
             !['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified'].some(function(id) { return hasStatus(t, id); }) && creatureDist(att, t) <= 5;
     });
 }

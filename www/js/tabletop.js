@@ -921,6 +921,7 @@ function pointInPoly(x, y, pts) {
 }
 
 function hitItem(it, w) {
+    if(typeof terrainLayerVisible==='function' && !terrainLayerVisible(it)) return false;
     if (it.kind === 'note') return Math.hypot(w.x - it.x, w.y - it.y) <= noteRadius() + 2 / view.s; // 房间笔记的编号圆
     if (it.kind === 'trigger') return trigHit(it, w); // 触发区域：点边框选中
     if (it.kind === 'portal') return Math.hypot(w.x - it.x, w.y - it.y) <= portalR(it) + 2 / view.s;
@@ -1090,6 +1091,7 @@ function patchItems(patches) {
 }
 
 function createItems(items) {
+    if(typeof activeTerrainLayer==='function') items.forEach(function(it){if(it.kind!=='tile' && it.layer==null) it.layer=activeTerrainLayer();});
     pushUndo(items.map(function(it) { return { id: it.id, __absent: true }; }));
     wallsVersion++;
     items.forEach(function(it) {
@@ -1247,7 +1249,7 @@ function render() {
     if (typeof drawMapTiles === 'function') drawMapTiles(); // 地形（tabletop-maps.js）
     drawGrid();
 
-    var items = sortedItems();
+    var items = sortedItems().filter(function(it){return typeof terrainLayerVisible==='function' ? terrainLayerVisible(it) : true;});
     items.forEach(function(it) { if (it.kind === 'draw') drawShape(ctx, it); });
     drawPortals(items);
     drawLights(items); // 环境光源的火把标记、💡 工具里的光照范围（tabletop-light.js）
@@ -1255,7 +1257,7 @@ function render() {
     items.forEach(function(it) {
         if (it.kind !== 'token') return;
         // 动态视野下，不在视野内的他人棋子不绘制（避免在已探索的昏暗区域看到敌人）
-        if (vision && it.owner !== me.name && !pointVisible(it.x + (it.w || gridSize()) / 2, it.y + (it.h || gridSize()) / 2, vision)) return;
+        if (vision && it.owner !== me.name && !pointVisible(it.x + (it.w || gridSize()) / 2, it.y + (it.h || gridSize()) / 2, vision, terrainLayerId(it))) return;
         drawToken(it);
     });
     drawTurnRing();
@@ -2041,11 +2043,12 @@ var WALL_STYLE = {
     secret: { color: '#e040fb', name: '暗门' } // 玩家看不到也打不开，GM 打开后才通行
 };
 
-function wallSegments(forMove) {
+function wallSegments(forMove, layerId) {
     var segs = [];
     for (var id in scene.items) {
         var w = scene.items[id];
         if (w.kind !== 'wall') continue;
+        if (layerId != null && typeof terrainLayerId === 'function' && terrainLayerId(w)!==layerId) continue;
         if ((w.wtype === 'door' || w.wtype === 'secret') && w.open) continue;
         if (w.wtype === 'window' && !forMove) continue;
         var pts = w.points || [], x = w.x || 0, y = w.y || 0;
@@ -2063,8 +2066,8 @@ function segmentsCross(ax, ay, bx, by, s) {
     return t > 0.001 && t < 0.999 && u >= 0 && u <= 1;
 }
 
-function moveBlocked(ax, ay, bx, by) {
-    return wallSegments(true).some(function(s) { return segmentsCross(ax, ay, bx, by, s); });
+function moveBlocked(ax, ay, bx, by, layerId) {
+    return wallSegments(true,layerId).some(function(s) { return segmentsCross(ax, ay, bx, by, s); });
 }
 
 // 射线与线段求交，返回射线参数 t（无交点返回 -1）
@@ -2109,6 +2112,7 @@ function visionActive() {
 // 视野来源：GM 预览时用选中的棋子；玩家用自己控制的棋子，没有则用全队（有控制者 / 关联 PC 卡的棋子）
 function visionViewers() {
     var toks = sortedItems().filter(function(t) { return t.kind === 'token' && (!t.hidden || (t.owner && t.owner === me.name)); });
+    if(typeof terrainLayerVisible==='function') toks=toks.filter(terrainLayerVisible);
     if (me.gm) {
         var sel = toks.filter(function(t) { return selected[t.id]; });
         if (sel.length) return sel;
@@ -2123,7 +2127,7 @@ function visionViewers() {
 function computeVision() {
     var g = gridSize(), p = scene.props;
     var viewers = visionViewers();
-    var key = wallsVersion + '|' + (typeof mapBoundsKey === 'function' ? mapBoundsKey() : (p.mapW || 0)) + '|' + (p.dark ? 1 : 0) + '|' + viewers.map(function(t) {
+    var key = wallsVersion + '|' + (typeof activeTerrainLayer==='function'?activeTerrainLayer():'base') + '|' + (typeof mapBoundsKey === 'function' ? mapBoundsKey() : (p.mapW || 0)) + '|' + (p.dark ? 1 : 0) + '|' + viewers.map(function(t) {
         return t.id + ',' + Math.round(t.x) + ',' + Math.round(t.y) + ',' + (t.sight || 0);
     }).join(';') + '|' + (p.dark ? lightsKey() : '');
     if (key === visCache.key) return visCache.polys;
@@ -2132,13 +2136,15 @@ function computeVision() {
     var vb = typeof mapBounds === 'function' ? mapBounds() : null;
     if (vb) b = { x0: vb.x0 - g, y0: vb.y0 - g, x1: vb.x1 + g, y1: vb.y1 + g };
     else b = { x0: -20000, y0: -20000, x1: 20000, y1: 20000 };
-    var segs = wallSegments(false);
+    var segsByLayer = {};
     var polys = viewers.map(function(t) {
+        var layer=typeof terrainLayerId==='function'?terrainLayerId(t):'base';
+        var segs=segsByLayer[layer]||(segsByLayer[layer]=wallSegments(false,layer));
         var cx = t.x + (t.w || g) / 2, cy = t.y + (t.h || g) / 2;
         var r = t.sight > 0 ? t.sight / num(p.gridScale, 5) * g : 0;
-        return { x: cx, y: cy, r: r, dark: !!p.dark, pts: visibilityPolygon(cx, cy, segs, b) };
+        return { x: cx, y: cy, r: r, dark: !!p.dark, layer:layer, pts: visibilityPolygon(cx, cy, segs, b) };
     });
-    if (p.dark) polys.lights = computeLights(segs, b); // 黑暗环境：光源的照亮范围
+    if (p.dark) polys.lights = computeLights(segsByLayer[activeTerrainLayer()] || wallSegments(false,activeTerrainLayer()), b, activeTerrainLayer()); // 黑暗环境：只计算当前楼层的光照
     visCache = { key: key, polys: polys };
     if (!gesture) { // 拖动途中不记录，避免探索记录被大量中间状态挤满
         var ex = explored[scene.id] || (explored[scene.id] = []);
@@ -2148,8 +2154,10 @@ function computeVision() {
     return polys;
 }
 
-function pointVisible(x, y, polys) {
+function pointVisible(x, y, polys, layer) {
+    if(layer==null && typeof activeTerrainLayer==='function')layer=activeTerrainLayer();
     return polys.some(function(p) {
+        if(layer!=null && p.layer!==layer)return false;
         if (!pointInPoly(x, y, p.pts)) return false;
         if (!p.dark) return !p.r || Math.hypot(x - p.x, y - p.y) <= p.r;
         // 黑暗环境：在黑暗视觉范围内，或被光照到
@@ -2971,9 +2979,9 @@ function pathBlocked(g, id, it, hw, hh) {
     (g.trail || []).forEach(function(p) { pts.push({ x: o.x + hw + p.x, y: o.y + hh + p.y }); });
     pts.push({ x: it.x + hw, y: it.y + hh });
     for (var i = 1; i < pts.length; i++) {
-        if (moveBlocked(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y)) return true;
+        if (moveBlocked(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, terrainLayerId(it))) return true;
         // 采样点刚好落在墙线上时，两段都只是「碰到」墙：再查一次跨过这个点的弦
-        if (i > 1 && moveBlocked(pts[i - 2].x, pts[i - 2].y, pts[i].x, pts[i].y)) return true;
+        if (i > 1 && moveBlocked(pts[i - 2].x, pts[i - 2].y, pts[i].x, pts[i].y, terrainLayerId(it))) return true;
     }
     return false;
 }
@@ -3103,7 +3111,7 @@ function onKeyDown(e) {
         var patches = selectedIds().filter(function(id) { return canMove(scene.items[id]); }).map(function(id) {
             var it = scene.items[id], hw = (it.w || gridSize()) / 2, hh = (it.h || gridSize()) / 2;
             var p = { id: id, x: (it.x || 0) + arrows[e.key][0] * step, y: (it.y || 0) + arrows[e.key][1] * step };
-            if (!me.gm && it.kind === 'token' && moveBlocked(it.x + hw, it.y + hh, p.x + hw, p.y + hh)) return null;
+            if (!me.gm && it.kind === 'token' && moveBlocked(it.x + hw, it.y + hh, p.x + hw, p.y + hh, terrainLayerId(it))) return null;
             var add = it.kind === 'token' ? movedPatch(it, pxToFt(step)) : null;
             if (add) { p.moved = add.moved; p.movedKey = add.movedKey; }
             return p;
@@ -3187,6 +3195,7 @@ function renderSelPanel() {
     var title = it.zone ? '持续区域' : it.kind === 'portal' ? '🌀 传送门' : it.kind === 'light' ? '🔥 环境光源' : it.kind === 'note' ? '📌 笔记' : it.kind === 'trigger' ? '⚠ 触发区域' : it.kind === 'token' ? '棋子' : it.kind === 'fog' ? (it.cut ? '揭示区域' : '迷雾') :
         it.kind === 'wall' ? (WALL_STYLE[it.wtype] || WALL_STYLE.wall).name : '绘制';
     var h = '<h4>' + title + ' <button class="tt-btn small" data-act="close">✕</button></h4>';
+    if(me.gm && typeof tileLayerOptions==='function') h += '<div class="prop-row"><label>所属楼层</label><select class="tt-select" data-prop="layer">' + tileLayerOptions(it) + '</select></div>';
     if (!edit) {
         h += '<div class="tt-hint">' + escapeHtml(it.label || '') + (it.owner ? '<br>控制者：' + escapeHtml(it.owner) : '') +
             (it.kind === 'token' && isPC(it) && (hpNumVisible(it) || tokenAC(it) != null) ? '<br>' + [hpNumVisible(it) ? 'HP ' + hpNumText(it) : '', tokenAC(it) != null ? 'AC ' + escapeHtml(String(tokenACNow(it))) : ''].filter(Boolean).join(' · ') : '') +
@@ -3437,6 +3446,9 @@ function onSelPanelChange(e) {
     }
     if (!prop || ids.length !== 1) return;
     var it = scene.items[ids[0]], g = gridSize(), patch = { id: it.id };
+    if(prop==='layer' && me.gm && typeof tileLayers==='function' && tileLayers().some(function(l){return l.id===el.value;})) {
+        patch.layer=el.value; patchItems([patch]); if(it.kind==='token')selectOnly([it.id]); return;
+    }
     if (el.type === 'checkbox') patch[prop] = el.checked || null;
     else if (prop === 'size' && it.shape !== 'text') {
         var cells = parseFloat(el.value);

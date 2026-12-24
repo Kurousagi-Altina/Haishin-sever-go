@@ -117,6 +117,7 @@ function drawPortalLink(p, q, hot) {
 // ===== 使用 =====
 // 手动：棋子边缘离传送门边缘不超过一格；自动传送门的判定圈里也算
 function portalReach(tok, p) {
+    if(typeof terrainLayerId==='function' && terrainLayerId(tok)!==terrainLayerId(p))return false;
     var g = gridSize(), c = tokenCenter(tok), d = Math.hypot(c.x - p.x, c.y - p.y), half = Math.max(tok.w || g, tok.h || g) / 2;
     return d - half - portalR(p) <= g * 1.1 || (p.mode === 'auto' && d <= portalAutoR(p) + g * 0.2);
 }
@@ -153,6 +154,7 @@ function travelThroughPortal(gateId, ids, target, selectTravellers) {
     var serial = ++portalRequest, roomAtStart = roomId, sceneAtStart = scene.id;
     return op({ op: 'portal', scene: gateId, ids: ids, target: target || '' }).then(function(res) {
         if (!res || serial !== portalRequest || roomAtStart !== roomId || sceneAtStart !== scene.id) return;
+        if (me.gm && res.portalLayer && typeof setActiveTerrainLayer==='function') setActiveTerrainLayer(res.portalLayer);
         var point = res.portalFocus;
         if (!me.gm && point && Number.isFinite(point[0]) && Number.isFinite(point[1])) {
             view.x = canvas.clientWidth / 2 - point[0] * view.s;
@@ -190,9 +192,10 @@ function portalAfterMove(orig) {
     Object.keys(orig).forEach(function(id) {
         var t = scene.items[id];
         if (!portalTraveller(t) || !canMove(t) || !orig[id]) return;
+        var sameLayerPorts=ports.filter(function(p){return terrainLayerId(p)===terrainLayerId(t);});
         var c = tokenCenter(t), o = { x: num(orig[id].x, 0) + (t.w || g) / 2, y: num(orig[id].y, 0) + (t.h || g) / 2 };
-        for (var i = 0; i < ports.length; i++) {
-            var p = ports[i], R = portalAutoR(p);
+        for (var i = 0; i < sameLayerPorts.length; i++) {
+            var p = sameLayerPorts[i], R = portalAutoR(p);
             if (Math.hypot(c.x - p.x, c.y - p.y) <= R && Math.hypot(o.x - p.x, o.y - p.y) > R) { (groups[p.id] = groups[p.id] || []).push(id); return; }
         }
     });

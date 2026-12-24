@@ -47,6 +47,22 @@ func (req *ttOpRequest) setPortalFocus(travellers []map[string]interface{}) {
 	}
 }
 
+func ttPortalLayer(it map[string]interface{}) string {
+	if layer, ok := it["layer"].(string); ok && layer != "" {
+		return layer
+	}
+	return "base"
+}
+
+func ttUserHasLayerToken(sc *TTScene, user, layer string) bool {
+	for _, item := range sc.Items {
+		if item["kind"] == "token" && item["owner"] == user && ttPortalLayer(item) == layer {
+			return true
+		}
+	}
+	return false
+}
+
 func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]interface{}, req *ttOpRequest) (int, string) {
 	if !gm && ttHiddenFrom(from, u.name) {
 		return http.StatusBadRequest, "不是传送门"
@@ -111,6 +127,9 @@ func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]in
 		if it == nil || it["kind"] != "token" || it["portal"] != nil {
 			continue
 		}
+		if ttPortalLayer(it) != ttPortalLayer(from) {
+			continue
+		}
 		owner, _ := it["owner"].(string)
 		if !gm && (ttHiddenFrom(it, u.name) || ((owner == "" || owner != u.name) && (ttBool(it["locked"]) || !room.setting("playerMoveOthers", true)))) {
 			continue
@@ -142,6 +161,7 @@ func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]in
 		x, _ := ttNum(it["x"])
 		y, _ := ttNum(it["y"])
 		it["x"], it["y"] = x+mx, y+my
+		it["layer"] = ttPortalLayer(dest)
 		moved = append(moved, ttMove{id, mx, my})
 		changed = append(changed, it)
 	}
@@ -155,7 +175,14 @@ func (room *TTRoom) usePortal(u ttUser, gm bool, sc *TTScene, from map[string]in
 	if !gm {
 		req.setPortalFocus(changed)
 	}
-	changed = append(changed, sc.moveFollowers(moved, inBatch)...)
+	req.portalLayer = ttPortalLayer(dest)
+	followers := sc.moveFollowers(moved, inBatch)
+	for _, follower := range followers {
+		if follower["kind"] == "token" {
+			follower["layer"] = ttPortalLayer(dest)
+		}
+	}
+	changed = append(changed, followers...)
 	room.broadcastItems(changed)
 	if !ttConcealed(dest) {
 		room.broadcastAll(ttMsg(map[string]interface{}{"type": "fx", "from": u.name, "color": ttColorFor(u.name),

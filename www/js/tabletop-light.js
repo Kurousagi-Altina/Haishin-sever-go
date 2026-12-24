@@ -27,8 +27,9 @@ function nextLightName() {
 }
 
 // 「玩家角色」：有控制者的棋子，或关联了玩家角色卡的棋子（不算对玩家隐藏的）
-function partyLightTokens() {
+function partyLightTokens(layer) {
     return sortedItems().filter(function(t) {
+        if(layer!=null && typeof terrainLayerId==='function' && terrainLayerId(t)!==layer)return false;
         return t.kind === 'token' && !t.hidden && (t.owner || (t.sheet && sheets[t.sheet] && sheets[t.sheet].kind === 'pc'));
     });
 }
@@ -49,13 +50,13 @@ function lightCovers(S, x, y) {
 }
 
 // 黑暗场景的光照：角色光源全部 + 有玩家角色在范围里的环境光源（computeVision 调用）
-function computeLights(segs, b) {
-    var out = lightTokens().map(function(t) {
+function computeLights(segs, b, layer) {
+    var out = lightTokens().filter(function(t){return layer==null || terrainLayerId(t)===layer;}).map(function(t) {
         var c = tokenCenter(t), br = feetToPx(num(t.light.bright, 0)), all = feetToPx(num(t.light.bright, 0) + num(t.light.dim, 0));
         return { x: c.x, y: c.y, bright: br, r: all, pts: visibilityPolygon(c.x, c.y, segs, b) };
     });
-    var party = partyLightTokens().map(tokenCenter);
-    sceneLightItems().forEach(function(L) {
+    var party = partyLightTokens(layer).map(tokenCenter);
+    sceneLightItems().filter(function(L){return layer==null || terrainLayerId(L)===layer;}).forEach(function(L) {
         if (L.off) return;
         var S = envLightShape(L, segs, b);
         if (S && envLightTriggered(L, S, party, segs, b)) out.push(S);
@@ -78,12 +79,13 @@ function envLightTriggered(L, S, party, segs, b) {
 // 哪些环境光源现在被触发（亮着）：GM 在 💡 工具里看状态用（按光源 / 玩家角色位置 / 墙缓存）
 var envLitCache = { key: '', ids: {} }, envLitNow = {};
 function envLitIds() {
-    var key = wallsVersion + '|' + lightsKey() + '|' + partyLightTokens().map(function(t) { return Math.round(t.x) + ',' + Math.round(t.y); }).join(';');
+    var layer=typeof activeTerrainLayer==='function'?activeTerrainLayer():null;
+    var key = wallsVersion + '|' + layer + '|' + lightsKey() + '|' + partyLightTokens(layer).map(function(t) { return Math.round(t.x) + ',' + Math.round(t.y); }).join(';');
     if (envLitCache.key === key) return envLitCache.ids;
     var g = gridSize(), vb = typeof mapBounds === 'function' ? mapBounds() : null;
     var b = vb ? { x0: vb.x0 - g, y0: vb.y0 - g, x1: vb.x1 + g, y1: vb.y1 + g } : { x0: -20000, y0: -20000, x1: 20000, y1: 20000 };
-    var segs = wallSegments(false), party = partyLightTokens().map(tokenCenter), ids = {};
-    sceneLightItems().forEach(function(L) {
+    var segs = wallSegments(false,layer), party = partyLightTokens(layer).map(tokenCenter), ids = {};
+    sceneLightItems().filter(function(L){return layer==null || terrainLayerId(L)===layer;}).forEach(function(L) {
         if (L.off) return;
         var S = envLightShape(L, segs, b);
         if (S && envLightTriggered(L, S, party, segs, b)) ids[L.id] = true;
