@@ -41,6 +41,10 @@ function autoWallSync() {
 }
 
 function autoWallClear() {
+    clearTimeout(autoWall.timer);
+    autoWall.tw = null;
+    autoWall.source = null;
+    autoWall.skipped = false;
     autoWall.box = null; autoWall.work = null; autoWall.fill = null; autoWall.seeds = []; autoWall.lines = []; autoWall.doors = []; autoWall.tseeds = [];
     autoWallSync();
     requestRender();
@@ -59,28 +63,63 @@ function autoWallPointerUp(g) {
     else if (g.click) autoWallSeed(g.click);
 }
 
+// 框选取中心处最上方的地形。中心落在空白处时，取框内覆盖面积最大的地形。
+function awSource(a, b, trace) {
+    var layer = activeTerrainLayer(), p = scene.props;
+    var cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    var tiles = layerTiles().reverse().filter(function(t) {
+        var appearance = tileAppearance(t);
+        return terrainLayerId(t) === layer && appearance.visible && appearance.opacity > 0;
+    });
+    if (p.mapAsset && layer === tileLayers()[0].id) {
+        var main = getImg(p.mapAsset);
+        tiles.push({asset:p.mapAsset, x:0, y:0, w:p.mapW || main.naturalWidth, h:p.mapH || main.naturalHeight});
+    }
+    var chosen = null, area = 0;
+    for (var i = 0; i < tiles.length; i++) {
+        var t = tiles[i], x = t.x || 0, y = t.y || 0;
+        if (cx >= x && cx <= x+t.w && cy >= y && cy <= y+t.h) {
+            chosen = t;
+            break;
+        }
+        if (trace) continue;
+        var width = Math.min(x+t.w, Math.max(a.x,b.x)) - Math.max(x, Math.min(a.x,b.x));
+        var height = Math.min(y+t.h, Math.max(a.y,b.y)) - Math.max(y, Math.min(a.y,b.y));
+        if (width > 0 && height > 0 && width*height > area) {
+            area = width*height;
+            chosen = t;
+        }
+    }
+    if (!chosen) { notice('请在当前交互层的可见地形上识别墙体', true); return null; }
+    var img = getImg(chosen.asset);
+    if (!imgReady(img)) { notice('地图还没加载完，稍等再试', true); return null; }
+    var source = {id:chosen.id, img:img, x:chosen.x || 0, y:chosen.y || 0, w:chosen.w, h:chosen.h};
+    if (!(source.w > 0 && source.h > 0)) return null;
+    source.key = JSON.stringify([scene.id,layer,chosen.id,chosen.asset,source.x,source.y,source.w,source.h]);
+    return source;
+}
+
 function autoWallBox(a, b) {
-    var p = scene.props;
-    if (!p.mapAsset) { notice('当前场景没有地图图片', true); return; }
-    var img = getImg(p.mapAsset);
-    if (!imgReady(img)) { notice('地图还没加载完，稍等再试', true); return; }
-    var mw = p.mapW || img.naturalWidth, mh = p.mapH || img.naturalHeight;
-    var x0 = Math.max(0, Math.min(a.x, b.x)), y0 = Math.max(0, Math.min(a.y, b.y));
-    var x1 = Math.min(mw, Math.max(a.x, b.x)), y1 = Math.min(mh, Math.max(a.y, b.y));
+    var source = awSource(a,b,false);
+    if (!source) return;
+    var img = source.img;
+    var x0 = Math.max(source.x, Math.min(a.x, b.x)), y0 = Math.max(source.y, Math.min(a.y, b.y));
+    var x1 = Math.min(source.x+source.w, Math.max(a.x, b.x)), y1 = Math.min(source.y+source.h, Math.max(a.y, b.y));
     var g = gridSize();
     if (x1 - x0 < g / 2 || y1 - y0 < g / 2) { notice('框太小了（至少半格）', true); return; }
-    var ips = img.naturalWidth / mw; // 图片像素 / 世界单位
-    var sw = (x1 - x0) * ips, sh = (y1 - y0) * ips;
-    var k = Math.min(1, AW_MAX / Math.max(sw, sh));
-    var W = Math.max(8, Math.round(sw * k)), H = Math.max(8, Math.round(sh * k));
+    var sx = img.naturalWidth / source.w, sy = img.naturalHeight / source.h;
+    var sw = (x1 - x0) * sx, sh = (y1 - y0) * sy;
+    var scale = Math.min(sx, sy, AW_MAX / Math.max(x1-x0, y1-y0));
+    var W = Math.max(8, Math.round((x1-x0)*scale)), H = Math.max(8, Math.round((y1-y0)*scale));
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var cx = c.getContext('2d', { willReadFrequently: true });
-    cx.drawImage(img, x0 * ips, y0 * ips, sw, sh, 0, 0, W, H);
+    cx.drawImage(img, (x0-source.x)*sx, (y0-source.y)*sy, sw, sh, 0, 0, W, H);
     var data;
     try { data = cx.getImageData(0, 0, W, H).data; } catch (e) { notice('无法读取地图像素', true); return; }
     var lum = new Uint8Array(W * H);
     for (var i = 0, j = 0; i < lum.length; i++, j += 4) lum[i] = (data[j] * 299 + data[j + 1] * 587 + data[j + 2] * 114) / 1000;
+    autoWall.source = source;
     autoWall.box = { x0: x0, y0: y0, x1: x1, y1: y1 };
     autoWall.work = { W: W, H: H, sc: W / (x1 - x0), rgb: data, lum: lum, otsu: awOtsu(lum), blur: null };
     autoWall.fill = null; autoWall.seeds = [];
@@ -93,26 +132,39 @@ function autoWallBox(a, b) {
 // ---------- 沿墙延伸：界面 ----------
 // 整张地图缩到 ≤ AW_TRACE_MAX 取一次像素（换地图 / 换尺寸才重取）
 function awTraceWork() {
-    var p = scene.props;
-    if (!p.mapAsset) { notice('当前场景没有地图图片', true); return null; }
-    var img = getImg(p.mapAsset);
-    if (!imgReady(img)) { notice('地图还没加载完，稍等再试', true); return null; }
-    var mw = p.mapW || img.naturalWidth, mh = p.mapH || img.naturalHeight, key = p.mapAsset + '|' + mw + '|' + mh;
+    var source = autoWall.source;
+    if (!source) return null;
+    var img = source.img, mw = source.w, mh = source.h, key = source.key;
     if (autoWall.tw && autoWall.tw.key === key) return autoWall.tw;
-    var k = Math.min(1, AW_TRACE_MAX / Math.max(img.naturalWidth, img.naturalHeight));
-    var W = Math.max(8, Math.round(img.naturalWidth * k)), H = Math.max(8, Math.round(img.naturalHeight * k));
+    var scale = Math.min(img.naturalWidth / mw, img.naturalHeight / mh, AW_TRACE_MAX / Math.max(mw,mh));
+    var W = Math.max(8, Math.round(mw * scale)), H = Math.max(8, Math.round(mh * scale));
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var cx = c.getContext('2d', { willReadFrequently: true });
     cx.drawImage(img, 0, 0, W, H);
     var data;
     try { data = cx.getImageData(0, 0, W, H).data; } catch (e) { notice('无法读取地图像素', true); return null; }
-    autoWall.tw = { key: key, W: W, H: H, sc: W / mw, rgb: data };
+    autoWall.tw = { key: key, W: W, H: H, sc: W / mw, rgb: data, x:source.x, y:source.y };
     return autoWall.tw;
+}
+
+function awTracePixel(wk, point) {
+    return {x:(point.x-wk.x)*wk.sc, y:(point.y-wk.y)*wk.sc};
+}
+
+function awTraceWorld(wk, point) {
+    return [wk.x+point[0]/wk.sc, wk.y+point[1]/wk.sc];
 }
 
 function autoWallTraceSeed(a, b) {
     if (Math.hypot(b.x - a.x, b.y - a.y) < gridSize() * 0.3) { notice('描得太短了：沿墙拖半格以上', true); return; }
+    var source = awSource(a,b,true);
+    if (!source) return;
+    if (autoWall.tseeds.length && autoWall.source.key !== source.key) {
+        notice('请先生成当前地形的墙体，再描另一块地形', true);
+        return;
+    }
+    autoWall.source = source;
     autoWall.tseeds.push({ a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } });
     awRun();
     autoWallSync();
@@ -132,9 +184,9 @@ function autoWallTraceLink(w) {
     });
     if (!best || best.d > g * 12) { notice('离预览线的端点太远了（12 格以内）：在端点附近的墙上点', true); return; }
     if (best.d < g * 0.3) return;
-    var path = awTraceLink(wk, src.res.md, { x: best.p[0] * wk.sc, y: best.p[1] * wk.sc }, { x: w.x * wk.sc, y: w.y * wk.sc });
+    var path = awTraceLink(wk, src.res.md, awTracePixel(wk,{x:best.p[0],y:best.p[1]}), awTracePixel(wk,w));
     if (!path) return;
-    autoWall.tseeds.push({ link: true, a: { x: best.p[0], y: best.p[1] }, b: { x: w.x, y: w.y }, path: path.map(function(p) { return [p[0] / wk.sc, p[1] / wk.sc]; }) });
+    autoWall.tseeds.push({ link: true, a: { x: best.p[0], y: best.p[1] }, b: { x: w.x, y: w.y }, path: path.map(function(p) { return awTraceWorld(wk,p); }) });
     awRun();
     autoWallSync();
     requestRender();
@@ -149,7 +201,7 @@ function awRunTrace() {
         if (sd.link) continue;
         if (!sd.res || sd.key !== key) {
             sd.key = key;
-            sd.res = awTraceWall(wk, { x: sd.a.x * wk.sc, y: sd.a.y * wk.sc }, { x: sd.b.x * wk.sc, y: sd.b.y * wk.sc }, tau, autoWall.trBranch);
+            sd.res = awTraceWall(wk, awTracePixel(wk,sd.a), awTracePixel(wk,sd.b), tau, autoWall.trBranch);
         }
         if (sd.res && sd.res.md && ++kept > 3) sd.res.md = null;
     }
@@ -161,7 +213,7 @@ function awRunTrace() {
     if (bad) notice('这一段描得不像一面规整的墙（跨过了壁炉、门、拐角，或者是洞穴岩壁这种不规则的边）——换一段描；洞穴用「点地板」', true, 6000);
     var eps = Math.max(1, g * autoWall.simp / 20);
     autoWall.tseeds.forEach(function(sd) {
-        var ls = sd.link ? [sd.path] : sd.res.map(function(l) { return l.map(function(p) { return [p[0] / wk.sc, p[1] / wk.sc]; }); });
+        var ls = sd.link ? [sd.path] : sd.res.map(function(l) { return l.map(function(p) { return awTraceWorld(wk,p); }); });
         // 后描的段不重复画先描出来的墙
         var mine = awDropExisting(ls.map(function(l) { return awAxisSnap(awSimplify(l, eps)); }).filter(function(l) { return l.length > 1; }), g * 0.25, g * 0.3, out);
         out = out.concat(mine);
@@ -179,7 +231,7 @@ function awRunTrace() {
     autoWall.tseeds.forEach(function(sd) {
         if (sd.link || !sd.res || !sd.res.doors) return;
         sd.res.doors.forEach(function(dr) {
-            var a = snap([dr[0][0] / wk.sc, dr[0][1] / wk.sc]), b = snap([dr[1][0] / wk.sc, dr[1][1] / wk.sc]);
+            var a = snap(awTraceWorld(wk,dr[0])), b = snap(awTraceWorld(wk,dr[1]));
             if (Math.hypot(b[0] - a[0], b[1] - a[1]) < g * 0.2) return;
             var mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
             if (doors.some(function(o) { return Math.hypot((o[0][0] + o[1][0]) / 2 - mid[0], (o[0][1] + o[1][1]) / 2 - mid[1]) < g * 0.3; })) return;
@@ -240,9 +292,8 @@ function awRun() {
 function awDropExisting(lines, tol, minLen, extra) {
     var segs = [];
     (extra || []).forEach(function(l) { for (var i = 1; i < l.length; i++) segs.push([l[i - 1][0], l[i - 1][1], l[i][0], l[i][1]]); });
-    Object.keys(scene.items).forEach(function(id) {
-        var it = scene.items[id];
-        if (it.kind !== 'wall' || !it.points) return;
+    wallItems().forEach(function(it) {
+        if (!it.points) return;
         for (var i = 1; i < it.points.length; i++) segs.push([it.x + it.points[i - 1][0], it.y + it.points[i - 1][1], it.x + it.points[i][0], it.y + it.points[i][1]]);
     });
     if (!extra) autoWall.skipped = false;
@@ -279,6 +330,17 @@ function awDropExisting(lines, tol, minLen, extra) {
 function autoWallCommit() {
     var lines = autoWall.lines, doors = autoWall.doors || [];
     if (!lines.length && !doors.length) return;
+    var source = autoWall.source;
+    var tile = source.id && scene.items[source.id];
+    var valid = source.id ? tile && terrainLayerVisible(tile) && tileAppearance(tile).visible &&
+        tileAppearance(tile).opacity > 0 && tile.x === source.x && tile.y === source.y &&
+        tile.w === source.w && tile.h === source.h && getImg(tile.asset) === source.img :
+        activeTerrainLayer() === tileLayers()[0].id && getImg(scene.props.mapAsset) === source.img;
+    if (!valid) {
+        autoWallClear();
+        notice('识别区域的地形已变化，请重新识别', true);
+        return;
+    }
     var z = nextZ(), items = [], nd = 0;
     lines.forEach(function(pts) {
         for (var s = 0; s < pts.length - 1; s += 199) { // 太长的折线拆开
@@ -1087,7 +1149,8 @@ function awBandPrune(S, cell) {
 function awLines(wk) {
     var W = wk.W, H = wk.H, n = W * H, thr = autoWall.thr >= 0 ? autoWall.thr : wk.otsu;
     var m = new Uint8Array(n);
-    for (var i = 0; i < n; i++) m[i] = wk.lum[i] < thr ? 1 : 0;
+    // Otsu 把阈值本身计入深色组，纯黑线条的自动阈值可能正好是 0。
+    for (var i = 0; i < n; i++) m[i] = wk.lum[i] <= thr ? 1 : 0;
     var r = autoWall.thick;
     if (r > 0) m = awDilate(awErode(m, W, H, r), W, H, r); // 开运算：去掉比 2r+1 像素还细的线（网格线、纹理）
     m = awErode(awDilate(m, W, H, 1), W, H, 1);             // 闭运算：补上 1~2 像素的小缺口
@@ -1533,6 +1596,7 @@ function initAutoWall() {
         e.stopPropagation();
         if (b.dataset.aw) {
             if (autoWall.mode !== b.dataset.aw) {
+                if (autoWall.mode === 'trace' || b.dataset.aw === 'trace') autoWallClear();
                 autoWall.mode = b.dataset.aw;
                 autoWall.seeds = []; autoWall.fill = null; autoWall.lines = []; autoWall.doors = [];
                 if (autoWall.mode === 'trace') autoWall.box = null;
