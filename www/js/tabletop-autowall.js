@@ -71,7 +71,7 @@ function awSource(a, b, trace) {
         var appearance = tileAppearance(t);
         return terrainLayerId(t) === layer && appearance.visible && appearance.opacity > 0;
     });
-    if (p.mapAsset && layer === tileLayers()[0].id) {
+    if (p.mapAsset && layer === terrainLayerId({layer:'base'})) {
         var main = getImg(p.mapAsset);
         tiles.push({asset:p.mapAsset, x:0, y:0, w:p.mapW || main.naturalWidth, h:p.mapH || main.naturalHeight});
     }
@@ -335,7 +335,7 @@ function autoWallCommit() {
     var valid = source.id ? tile && terrainLayerVisible(tile) && tileAppearance(tile).visible &&
         tileAppearance(tile).opacity > 0 && tile.x === source.x && tile.y === source.y &&
         tile.w === source.w && tile.h === source.h && getImg(tile.asset) === source.img :
-        activeTerrainLayer() === tileLayers()[0].id && getImg(scene.props.mapAsset) === source.img;
+        activeTerrainLayer() === terrainLayerId({layer:'base'}) && getImg(scene.props.mapAsset) === source.img;
     if (!valid) {
         autoWallClear();
         notice('识别区域的地形已变化，请重新识别', true);

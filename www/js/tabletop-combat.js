@@ -473,7 +473,7 @@ function hostileAdjacent(att) {
 
 // 掷骰确认框里的目标说明；返回 { target, cover, html, dis, blocked }
 function attackContext(o) {
-    var tgt = targetToken(), att = attackerToken();
+    var tgt = targetToken(), att = o.caster && scene.items[o.caster.id] || attackerToken();
     if (!tgt) return null;
     var ctxInfo = { target: tgt, cover: 0, dis: false, blocked: false, lines: [] };
     var name = escapeHtml(tgt.label || '目标');

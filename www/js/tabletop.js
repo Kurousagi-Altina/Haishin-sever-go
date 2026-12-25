@@ -20,6 +20,7 @@ var fogOpts = { mode: 'cover', shape: 'rect' };
 var recentMade = { fog: [], draw: [], portal: [], light: [] }; // 自己刚画的迷雾 / 绘制 / 放的传送门（右键轻点逐个撤销）
 var wallOpts = { type: 'wall', mode: 'draw', shape: 'line', lockDoor: false }; // shape：line 逐点折线 / rect 拖出矩形 / ellipse 拖出圆形
 var wallDraft = null;
+var wallCutMode = 'node';
 var delConfirm = null; // Delete 删很多个物件时的二次确认
 var wallsVersion = 0;
 var visCache = { key: '', polys: [] };
@@ -2235,7 +2236,19 @@ function segmentsCross(ax, ay, bx, by, s) {
 }
 
 function moveBlocked(ax, ay, bx, by, layerId) {
-    return wallSegments(true,layerId).some(function(s) { return segmentsCross(ax, ay, bx, by, s); });
+    if (ax === bx && ay === by) return false;
+    return wallSegments(true,layerId).some(function(s) {
+        // 旧场景里已压在线上的棋子可以离开，正常移动不能停在墙上。
+        if (distToSeg(ax, ay, s[0], s[1], s[2], s[3]) < 1e-7 &&
+            distToSeg(bx, by, s[0], s[1], s[2], s[3]) >= 1e-7) return false;
+        return segCross([ax,ay], [bx,by], [s[0],s[1]], [s[2],s[3]]);
+    });
+}
+
+function tokenMoveBlocked(it, x, y, alt) {
+    if (it.kind !== 'token' || (me.gm && alt)) return false;
+    var hw = (it.w || gridSize()) / 2, hh = (it.h || gridSize()) / 2;
+    return moveBlocked(it.x + hw, it.y + hh, x + hw, y + hh, terrainLayerId(it));
 }
 
 // 射线与线段求交，返回射线参数 t（无交点返回 -1）
@@ -2435,6 +2448,17 @@ function drawWalls(items, gmView) {
         drawLabel(distText(Math.hypot(cur.x - last.x, cur.y - last.y)), cur.x, cur.y, st2.color);
     }
     if (gmView && tool === 'wall' && wallOpts.mode === 'draw' && !gesture) drawWallCursor();
+    if (gmView && !preview && tool === 'wall' && wallOpts.mode === 'cut' && wallCutMode === 'node') {
+        var hit = wallSegAt(cursorWorld, true);
+        if (hit) {
+            ctx.save();
+            ctx.fillStyle = '#ffeb3b';
+            ctx.beginPath();
+            ctx.arc(hit.x, hit.y, 5 / view.s, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
 }
 
 // 画墙时光标处的落点：已经画下的点 + 下一个点会落在哪（吸到已有墙的拐点时画成实心大点）
@@ -2530,12 +2554,24 @@ function doorAt(w) {
 }
 
 function syncWallOpts() {
+    var cutting = wallOpts.mode === 'cut';
+    $('wallCutTools').hidden = !cutting;
+    $('wallHint').style.display = cutting ? 'none' : '';
+    $('wallCutTools').querySelectorAll('[data-cut]').forEach(function(b) {
+        b.classList.toggle('primary', b.dataset.cut === wallCutMode);
+    });
+    syncWallCutSelection();
     document.querySelectorAll('[data-walltype]').forEach(function(b) { b.classList.toggle('active', b.dataset.walltype === wallOpts.type && wallOpts.mode === 'draw'); });
     document.querySelectorAll('[data-wallmode]').forEach(function(b) { b.classList.toggle('active', b.dataset.wallmode === wallOpts.mode); });
     document.querySelectorAll('[data-wallshape]').forEach(function(b) { b.classList.toggle('active', b.dataset.wallshape === wallOpts.shape && wallOpts.mode === 'draw'); });
     if ($('wallDoorLockL')) { $('wallDoorLockL').style.display = wallOpts.type === 'door' && wallOpts.mode === 'draw' ? '' : 'none'; $('wallDoorLock').checked = !!wallOpts.lockDoor; }
     if (typeof autoWallSync === 'function') autoWallSync();
     if (typeof doorGapSync === 'function') doorGapSync();
+}
+
+function syncWallCutSelection() {
+    var button = $('wallCutTools').querySelector('[data-cut="delete"]');
+    button.disabled = wallOpts.mode !== 'cut' || !wallSegSel();
 }
 
 // 一键清除：先在下拉里选类型，再点出现的红色按钮确认（不用浏览器的 confirm 弹窗——内嵌页面里它会被直接当成「取消」）
@@ -2617,7 +2653,7 @@ function updateCursor() {
     var c = 'default';
     if (gesture && gesture.type === 'pan') c = 'grabbing';
     else if (spaceDown || tool === 'pan') c = 'grab';
-    else if (tool === 'draw' || tool === 'ruler' || tool === 'note' || (tool === 'portal' && portalOpts.mode === 'place') || tool === 'light' || tool === 'group' || (tool === 'fog' && fogOpts.shape !== 'select') || (tool === 'wall' && (wallOpts.mode === 'draw' || wallOpts.mode === 'auto'))) c = 'crosshair';
+    else if (tool === 'draw' || tool === 'ruler' || tool === 'note' || (tool === 'portal' && portalOpts.mode === 'place') || tool === 'light' || tool === 'group' || (tool === 'fog' && fogOpts.shape !== 'select') || (tool === 'wall' && (wallOpts.mode === 'draw' || wallOpts.mode === 'auto' || wallOpts.mode === 'cut'))) c = 'crosshair';
     canvas.style.cursor = c;
 }
 
@@ -2702,6 +2738,10 @@ function onPointerDown(e) {
         return;
     }
 
+    if (tool === 'wall' && wallOpts.mode === 'cut') {
+        wallCutAt(w, wallCutMode === 'segment' || e.shiftKey);
+        return;
+    }
     if (tool === 'wall' && wallOpts.mode === 'auto') { autoWallPointerDown(w, start); return; } // 自动画墙：拖框 / 点地板
     if (tool === 'wall' && wallOpts.mode === 'doors') { doorGapPointerDown(w, e); requestRender(); return; } // 找门洞：点缺口补门
 
@@ -2849,7 +2889,7 @@ function onPointerMove(e) {
     cursorWorld = w;
     cursorAlt = !!e.altKey;
     cursorShift = !!e.shiftKey;
-    if (polyDraft || lightDraft || (tool === 'wall' && wallOpts.mode === 'draw')) requestRender(); // 画墙：预览线 / 落点跟着光标走
+    if (polyDraft || lightDraft || (tool === 'wall' && (wallOpts.mode === 'draw' || wallOpts.mode === 'cut'))) requestRender();
     if (rulerPath && !gesture) {
         rulerPath.b = rulerPoint(w, e.altKey);
         sendRulerPath();
@@ -2896,6 +2936,15 @@ function onPointerMove(e) {
     case 'move':
         if (!st.moved) return;
         gesture.alt = e.altKey;
+        // 在广播之前检查每一步，避免其他客户端看到棋子穿墙再弹回。
+        for (var movingId in gesture.orig) {
+            var moving = scene.items[movingId], origin = gesture.orig[movingId];
+            if (moving && tokenMoveBlocked(moving, origin.x + dx, origin.y + dy, e.altKey)) {
+                gesture.blocked = true;
+                return;
+            }
+        }
+        gesture.blocked = false;
         var trail = gesture.trail || (gesture.trail = [{ x: 0, y: 0 }]), lastT = trail[trail.length - 1];
         if (Math.hypot(dx - lastT.x, dy - lastT.y) * view.s > 6 && trail.length < 500) trail.push({ x: dx, y: dy }); // 实际拖过的路线
         var patches = [];
@@ -3015,20 +3064,10 @@ function onPointerUp(e) {
     case 'move':
         if (!g.start.moved) break;
         pushUndo(g.snap || []);
-        var patches = [], blocked = false, noRoom = false, nudged = false;
+        var patches = [], blocked = !!g.blocked, noRoom = false, nudged = false;
         for (var id in g.orig) {
             var it = scene.items[id];
             if (!it) continue;
-            if (it.kind === 'token' && !me.gm) {
-                var hw = (it.w || gridSize()) / 2, hh = (it.h || gridSize()) / 2;
-                if (pathBlocked(g, id, it, hw, hh)) {
-                    it.x = g.orig[id].x; // 玩家不能穿墙 / 穿窗 / 穿过关着的门
-                    it.y = g.orig[id].y;
-                    blocked = true;
-                    patches.push({ id: id, x: it.x, y: it.y });
-                    continue;
-                }
-            }
             if (it.kind === 'token') {
                 // 按吸附档位对齐，再确认能放下（不压墙、不和其他生物重叠），否则挪到最近的空位
                 var c = dropSpot(it, it.x, it.y, g.orig[id], e.altKey);
@@ -3036,8 +3075,8 @@ function onPointerUp(e) {
                     c = g.orig[id];
                     noRoom = true;
                 } else if (c.moved) nudged = true;
-                it.x = c.x;
-                it.y = c.y;
+                if (tokenMoveBlocked(it, c.x, c.y, e.altKey)) blocked = true;
+                else { it.x = c.x; it.y = c.y; }
             }
             var mp = { id: id, x: it.x, y: it.y };
             if (it.kind === 'token') { // 战斗中自己的回合：累计本回合移动距离
@@ -3147,19 +3186,6 @@ function onPointerUp(e) {
     requestRender();
 }
 
-// 玩家拖动棋子：沿实际拖过的路线检查墙（可以绕过拐角），而不只是起点到终点的直线
-function pathBlocked(g, id, it, hw, hh) {
-    var o = g.orig[id], pts = [{ x: o.x + hw, y: o.y + hh }];
-    (g.trail || []).forEach(function(p) { pts.push({ x: o.x + hw + p.x, y: o.y + hh + p.y }); });
-    pts.push({ x: it.x + hw, y: it.y + hh });
-    for (var i = 1; i < pts.length; i++) {
-        if (moveBlocked(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, terrainLayerId(it))) return true;
-        // 采样点刚好落在墙线上时，两段都只是「碰到」墙：再查一次跨过这个点的弦
-        if (i > 1 && moveBlocked(pts[i - 2].x, pts[i - 2].y, pts[i].x, pts[i].y, terrainLayerId(it))) return true;
-    }
-    return false;
-}
-
 // 取消手势（Esc、第二根手指）：拖到一半的棋子放回原处
 function cancelGesture() {
     var g = gesture;
@@ -3259,6 +3285,10 @@ function onKeyDown(e) {
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
+        if (tool === 'wall' && wallOpts.mode === 'cut' && !wallSegSel()) {
+            notice('请先用「选线段」或 Shift+点击选中要裁掉的一段');
+            return;
+        }
         if (tool === 'wall' && typeof wallSegApply === 'function' && wallSegApply('')) return; // 只删选中的这一段墙
         var del = selectedIds().filter(function(id) { return canEdit(scene.items[id]); });
         if (!del.length) return;
@@ -3284,9 +3314,9 @@ function onKeyDown(e) {
     if (arrows[e.key]) {
         var step = e.shiftKey ? snapStep() : gridSize();
         var patches = selectedIds().filter(function(id) { return canMove(scene.items[id]); }).map(function(id) {
-            var it = scene.items[id], hw = (it.w || gridSize()) / 2, hh = (it.h || gridSize()) / 2;
+            var it = scene.items[id];
             var p = { id: id, x: (it.x || 0) + arrows[e.key][0] * step, y: (it.y || 0) + arrows[e.key][1] * step };
-            if (!me.gm && it.kind === 'token' && moveBlocked(it.x + hw, it.y + hh, p.x + hw, p.y + hh, terrainLayerId(it))) return null;
+            if (tokenMoveBlocked(it, p.x, p.y, e.altKey)) return null;
             var add = it.kind === 'token' ? movedPatch(it, pxToFt(step)) : null;
             if (add) { p.moved = add.moved; p.movedKey = add.movedKey; }
             return p;
@@ -3342,6 +3372,7 @@ function onDrop(e) {
 
 // ===== 属性面板 =====
 function renderSelPanel() {
+    if (wallOpts.mode === 'cut') syncWallCutSelection();
     var panel = $('selPanel');
     var ids = selectedIds();
     if (!ids.length) { panel.className = 'tt-float'; panel.innerHTML = ''; return; }
@@ -4128,7 +4159,7 @@ function loadDiceDefault() {
 function roll(expr, label, hidden, vs) {
     var body = { op: 'roll', expr: expr, label: label || '', hidden: !!hidden };
     if (vs && vs.target) { body.target = vs.target; body.cover = vs.cover || 0; if (vs.autoCrit) body.autoCrit = true; }
-    op(body);
+    return op(body);
 }
 
 function sendChat() {
@@ -4327,6 +4358,11 @@ function openRollDialog(o) {
     $('rdHidden').checked = typeof o.hidden==='boolean' ? o.hidden : $('diceHidden').checked;
     // 攻击检定：显示目标的距离、触及 / 射程、掩护，并对目标 AC 结算
     rd.ctx = rd.d20 && o.attack ? attackContext(o) : null;
+    var caster = o.caster && scene.items[o.caster.id];
+    if (rd.d20 && o.attack && caster && pendingTides(caster)) {
+        rd.tidesCaster = caster.id;
+        if (!rd.ctx && !rd.mode && hintOn('autoCond')) rd.mode = 'adv';
+    }
     $('rdTargetRow').style.display = rd.ctx ? '' : 'none';
     if (rd.ctx) {
         $('rdTarget').innerHTML = rd.ctx.lines.join('<br>');
@@ -4383,7 +4419,13 @@ function confirmRollDialog() {
     if (!rollDialogExpr().replace(/[+\-]0$/, '')) { notice('公式是空的', true); return; }
     var label = $('rdLabel').value.trim();
     var vs = rd.ctx && $('rdVs').checked ? { target: rd.ctx.target.id, cover: rd.ctx.cover, autoCrit: rd.ctx.autoCrit } : null;
-    roll(rollDialogExpr(), (rd.who ? rd.who + '·' : '') + label, $('rdHidden').checked, vs);
+    var tidesCaster = rd.tidesCaster;
+    roll(rollDialogExpr(), (rd.who ? rd.who + '·' : '') + label, $('rdHidden').checked, vs).then(function(ok) {
+        var caster = tidesCaster && scene.items[tidesCaster];
+        if (!ok || !caster || !pendingTides(caster)) return;
+        var remaining = statusList(caster).filter(function(s) { return s.id !== 'lucky' || !RE_TIDES.test(s.name || ''); });
+        patchItems([{id:caster.id, status:remaining.length ? remaining : null}]);
+    });
     if (advMode) { advMode = ''; renderDiceButtons(); } // 骰子栏里的优势 / 劣势只作用于一次掷骰
     closeRollDialog();
 }
@@ -4666,11 +4708,30 @@ function init() {
     $('optsWall').addEventListener('click', function(e) {
         var b = e.target.closest('button');
         if (!b) return;
+        if (b.dataset.cut) {
+            if (b.dataset.cut === 'delete') wallSegApply('');
+            else {
+                wallCutMode = b.dataset.cut;
+                wallSeg = null;
+                selectOnly([]);
+            }
+            syncWallOpts();
+            return;
+        }
+        if (wallOpts.mode === 'cut') {
+            wallSeg = null;
+            selectOnly([]);
+        }
         if (b.dataset.walltype) { wallOpts.type = b.dataset.walltype; wallOpts.mode = 'draw'; }
         if (b.dataset.wallshape) { wallOpts.shape = b.dataset.wallshape; wallOpts.mode = 'draw'; }
         if (b.dataset.wallmode) wallOpts.mode = b.dataset.wallmode;
         finishWall();
-        if (wallOpts.mode === 'draw') selectOnly([]);
+        if (wallOpts.mode === 'cut') {
+            wallCutMode = 'node';
+            wallSeg = null;
+            selectOnly([]);
+            notice('点墙或窗加节点，再用「选线段」或 Shift+点击选段，按 Delete 删除');
+        } else if (wallOpts.mode === 'draw') selectOnly([]);
         syncWallOpts();
         updateCursor();
     });

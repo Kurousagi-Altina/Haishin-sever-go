@@ -236,7 +236,7 @@ function statusAttackMods(att, tgt, dist) {
     var vx = statusList(att).filter(function(s) { return s.id === 'vex' && s.vs === tgt.id; })[0]; // 精通「侵扰」/ 战士「究明攻击」
     if (vx) r.adv.push(aName + (vx.name === '究明攻击' ? '究明攻击' : '侵扰（武器精通）'));
     if (hasStatus(att, 'sapped')) r.dis.push(aName + '被削弱（武器精通）');
-    if (hasStatus(att, 'lucky')) r.adv.push(aName + '幸运');
+    if (hasStatus(att, 'lucky')) r.adv.push(aName + (pendingTides(att) ? '混乱之潮' : '幸运'));
     [['blinded', '目盲'], ['paralyzed', '麻痹'], ['petrified', '石化'], ['restrained', '束缚'], ['stunned', '震慑'], ['unconscious', '昏迷']].forEach(function(c) {
         if (hasStatus(tgt, c[0])) r.adv.push(tName + c[1]);
     });

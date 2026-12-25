@@ -509,13 +509,13 @@ function applySlotLevel(a, lv) {
 }
 
 // 施放时扣法术位（勾了「消耗法术位」时）
-function consumeSlot(a, sheetId) {
+function consumeSlot(a, sheetId, cast) {
     gearSpend(a);    // 装备上的法术：扣充能（tabletop-gear.js）
     wsFreeSpend(a);  // 免费次数（星图·光导箭等，tabletop-wspell.js）
     var sh = sheetId && sheets[sheetId];
     if (!a.useSlot || !(a.slotLevel > 0) || !sh || !canEditSheet(sh)) return;
     var s = slotOf(sh, a.slotLevel);
-    if (s && s.cur > 0) { changeSlot(sh, s.idx, -1); notice('已消耗 1 个 ' + a.slotLevel + ' 环法术位（剩 ' + (s.cur - 1) + '）'); cxAfterSlot(a, sh); }
+    if (s && s.cur > 0) { changeSlot(sh, s.idx, -1); notice('已消耗 1 个 ' + a.slotLevel + ' 环法术位（剩 ' + (s.cur - 1) + '）'); cxAfterSlot(a, sh, cast); }
     else notice('没有剩余的 ' + a.slotLevel + ' 环法术位（仍然施放了，可在角色卡上调整）', true);
 }
 
@@ -1006,9 +1006,9 @@ function actionRollOnly() {
     if(a.kind!=='attack' && !a.damage) return notice('这个行动没有可以掷的骰子',true);
     a._refunds = null; // 只掷骰也算用掉了
     closeActionDialog(true);
-    consumeSlot(a, act.sheet && act.sheet.id);
+    consumeSlot(a, act.sheet && act.sheet.id, sorCastContext(a, act.sheet, act.caster));
     econAfterAction(a, act.caster);
-    if (a.kind === 'attack') openRollDialog({ hidden: a.hidden, who: who, label: a.name + ' 命中', bonus: a.attack, attack: true, range: { normal: a.range, long: a.rangeLong, reach: a.reach } });
+    if (a.kind === 'attack') openRollDialog({ hidden: a.hidden, who: who, label: a.name + ' 命中', bonus: a.attack, attack: true, caster: act.caster, range: { normal: a.range, long: a.rangeLong, reach: a.reach } });
     else if (a.damage) openRollDialog({ hidden: a.hidden, who: who, label: a.name + (a.kind === 'heal' ? ' 治疗' : a.kind === 'temp' ? ' 临时生命' : ' 伤害'), expr: a.each && a.targets>1 ? 'repeat('+a.targets+','+a.damage+')' : a.damage });
     else notice('这个行动没有可以掷的骰子', true);
 }
@@ -1345,7 +1345,7 @@ function placeZoneOnly() {
         op({ op: 'action', hidden: !!a.hidden, act: { name: a.name, kind: 'effect', detail:a.detail||'', caster: caster.id, concentration: !!a.conc, targets: [],
             spell: !!a.isSpell, magic: !!(a.magic || a.isSpell), school: a.school || '', slotLevel: slotWillSpend(a, m.sheetId) ? a.slotLevel : 0 } });
     }
-    consumeSlot(a, m.sheetId);
+    consumeSlot(a, m.sheetId, sorCastContext(a, sheets[m.sheetId], caster));
     a._refunds = null; // 已经施放
     cancelActionTargeting();
     notice('「' + a.name + '」已放到地图上；需要时选中区域边框点「⚡ 对区域内结算」');
@@ -1570,6 +1570,7 @@ function confirmActionTargeting() {
     spellHitEffects(a,body.act);
     if (isPathShape(a.area) && !m.locked && m.pts && m.pts.length > 1) finishPathShape();
     var caster = m.caster, zoneId = m.zoneId, sheetId = m.sheetId, ids = targets.map(function(o) { return o.id; });
+    var cast = zoneId ? null : sorCastContext(a, sheets[sheetId], caster);
     var shape = a.zone && a.area && a.area.shape && !zoneId ? actionShape() : null;
     var refunds = a._refunds; a._refunds = null;
     cancelActionTargeting();
@@ -1579,7 +1580,7 @@ function confirmActionTargeting() {
         if (a.conc && !zoneId && caster) endOldConcZones(caster.id);
         if (shape) createZone(a, shape, caster, ids);
         if (zoneId) recordZoneHits(zoneId, ids);
-        if (!zoneId) consumeSlot(a, sheetId);
+        if (!zoneId) consumeSlot(a, sheetId, cast);
         if (!zoneId) { econAfterAction(a, caster); rechargeAfterAction(a, caster); } // 动作经济：记上这次的消耗；充能能力扣掉充能
         if (ok.empowered===0 && a.empower && a.meta && a.meta.includes('强效')) {
             a.meta=a.meta.filter(function(m){return m!=='强效';});

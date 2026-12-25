@@ -915,6 +915,9 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 				if !gm && !ttCanEdit(room, item, u, patch) {
 					return http.StatusForbidden, "无权修改该物件"
 				}
+				if !gm && item["kind"] == "token" && sc.blockedTokenMove(item, patch) {
+					return http.StatusConflict, "移动路径被墙、窗或关闭的门挡住了"
+				}
 				continue
 			}
 			kind, _ := patch["kind"].(string)

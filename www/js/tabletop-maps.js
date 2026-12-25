@@ -476,6 +476,9 @@ function tileLayerOptions(t) {
     return tileLayers().map(function(l,i){return '<option value="'+escapeHtml(l.id)+'"'+(tileLayerOf(t).id===l.id?' selected':'')+'>'+(i+1)+'. '+escapeHtml(l.name)+'</option>';}).join('');
 }
 function tileLayerSave(ls) {
+    // 排序只改显示次序，保留当前交互层的 ID。
+    var working = activeTerrainLayer();
+    if (ls.some(function(l){return l.id === working;})) activeTerrainLayers.set(activeLayerKey(), working);
     // Move legacy layer appearance to its maps before changing the layer list.
     var patches=tileItems().filter(function(t){
         return t.tileVisible == null || t.tileOpacity == null || t.tileLockSet !== true;
@@ -590,9 +593,11 @@ function tileListSync() {
         var btn=function(a,txt,title){return '<button class="tt-btn small" data-layer-act="'+a+'" data-lid="'+id+'" title="'+title+'">'+txt+'</button>';};
         var active=workingLayer===l.id;
         return '<div class="side-section" data-layer-id="'+id+'" style="margin:6px 0;padding:6px;border:1px solid '+(active?'#4fc3f7':'#7775')+';border-radius:6px">'+
-          '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap"><strong>'+(layerIndex+1)+'.</strong>'+
+          '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">'+
+          '<strong draggable="true" data-drag-layer="'+id+'" title="拖到目标图层的上半部或下半部" style="cursor:grab;padding:4px">⠿ '+(layerIndex+1)+'.</strong>'+
           '<button class="tt-btn small'+(active?' primary':'')+'" data-layer-act="active" data-lid="'+id+'" aria-pressed="'+active+'">'+(active?'交互中':'设为交互层')+'</button>'+
-          '<input class="tt-input" style="width:85px;flex:1;min-width:60px" data-layer-name="'+id+'" value="'+escapeHtml(l.name).replace(/"/g,'&quot;')+'" maxlength="40"></div>'+
+          '<input class="tt-input" style="width:85px;flex:1;min-width:60px" data-layer-name="'+id+'" value="'+escapeHtml(l.name).replace(/"/g,'&quot;')+'" maxlength="40">'+
+          btn('up','↑','上移一层')+btn('down','↓','下移一层')+'</div>'+
           '<details><summary>地形（'+rows.length+'）</summary>'+rows.map(function(t){
             var tid=escapeHtml(t.id), a=tileAppearance(t);
             if(!active) return '<div class="tt-hint" style="padding:5px 0;overflow-wrap:anywhere">'+escapeHtml(t.name||'地形')+(a.visible?'':'（隐藏）')+' · '+a.opacity+'%'+(a.locked?' · 已锁定':'')+'</div>';
@@ -610,6 +615,8 @@ function tileListSync() {
           }).join('')+'</details>'+btn('delete','删除层','仅空图层可删除')+'</div>';
       }).join('');
     box.querySelectorAll('[data-layer-id]').forEach(function(r){
+        r.querySelector('[data-layer-act="up"]').disabled = r.dataset.layerId===ls[0].id;
+        r.querySelector('[data-layer-act="down"]').disabled = r.dataset.layerId===ls[ls.length-1].id;
         r.querySelector('details').open = expanded.includes(r.dataset.layerId) || (changedLayer && r.dataset.layerId===workingLayer);
     });
     if (box.dataset.layersBound) return;
@@ -619,7 +626,7 @@ function tileListSync() {
       var b=e.target.closest('[data-layer-act],[data-tl]');
       if(!b){
         var row=e.target.closest('[data-layer-id]');
-        if(row && !e.target.closest('input,select,details')) setActiveTerrainLayer(row.dataset.layerId);
+        if(row && !e.target.closest('input,select,details,[data-drag-layer]')) setActiveTerrainLayer(row.dataset.layerId);
         return;
       }
       var ls=tileLayers().map(function(l){return Object.assign({},l);}), a=b.dataset.layerAct;
@@ -634,11 +641,17 @@ function tileListSync() {
       }
       if(a==='add') {
         var n=1;while(ls.some(function(l){return l.name==='图层 '+n;}))n++;
-        ls.push({id:genId(),name:'图层 '+n});
+        ls.unshift({id:genId(),name:'图层 '+n});
       } else {
         var i=ls.findIndex(function(l){return l.id===b.dataset.lid;}); if(i<0)return;
         var l=ls[i];
         if(a==='active'){setActiveTerrainLayer(l.id);return;}
+        if(a==='up' || a==='down'){
+          var destination=i+(a==='up'?-1:1);
+          if(destination<0 || destination>=ls.length)return;
+          ls.splice(i,1);
+          ls.splice(destination,0,l);
+        }
         if(a==='delete'){
           if(ls.length===1 || sortedItems().some(function(t){return terrainLayerId(t)===l.id;})){notice('请先移走层内物件，至少保留一层',true);return;}
           if(activeTerrainLayer()===l.id) setActiveTerrainLayer(ls[i===0?1:0].id);
@@ -681,16 +694,51 @@ function tileListSync() {
       if(!tileListSig) requestRender();
     });
     box.addEventListener('dragstart',function(e){
-      var handle=e.target.closest('[data-drag-tile]');
+      var handle=e.target.closest('[data-drag-tile],[data-drag-layer]');
       if(!handle){e.preventDefault();return;}
-      e.dataTransfer.setData('application/x-tabletop-tile',handle.dataset.dragTile);
+      if(handle.dataset.dragLayer) e.dataTransfer.setData('application/x-tabletop-layer',handle.dataset.dragLayer);
+      else e.dataTransfer.setData('application/x-tabletop-tile',handle.dataset.dragTile);
       e.dataTransfer.effectAllowed='move';
     });
+    function clearDropMarker(){
+      var marked=box.querySelector('[data-drop-side]');
+      if(marked){marked.style.boxShadow='';delete marked.dataset.dropSide;}
+    }
+    function dropAbove(row,e){
+      var bounds=row.getBoundingClientRect();
+      return e.clientY < bounds.top + bounds.height/2;
+    }
+    box.addEventListener('dragend',clearDropMarker);
+    box.addEventListener('dragleave',function(e){if(!box.contains(e.relatedTarget))clearDropMarker();});
     box.addEventListener('dragover',function(e){
-      if(e.target.closest('[data-layer-id]') && Array.from(e.dataTransfer.types).includes('application/x-tabletop-tile')) {e.preventDefault();e.dataTransfer.dropEffect='move';}
+      var row=e.target.closest('[data-layer-id]'), types=Array.from(e.dataTransfer.types);
+      if(!row || (!types.includes('application/x-tabletop-layer') && !types.includes('application/x-tabletop-tile')))return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect='move';
+      if(types.includes('application/x-tabletop-layer')){
+        clearDropMarker();
+        var above=dropAbove(row,e);
+        row.dataset.dropSide=above?'top':'bottom';
+        row.style.boxShadow='inset 0 '+(above?'3px':'-3px')+' 0 #4fc3f7';
+      }
     });
     box.addEventListener('drop',function(e){
+      clearDropMarker();
       e.preventDefault();var row=e.target.closest('[data-layer-id]');if(!row || !me.gm)return;
+      var layerId=e.dataTransfer.getData('application/x-tabletop-layer');
+      if(layerId){
+        var layers=tileLayers().slice();
+        var from=layers.findIndex(function(l){return l.id===layerId;});
+        var to=layers.findIndex(function(l){return l.id===row.dataset.layerId;});
+        if(from<0 || to<0 || from===to)return;
+        var insertion=to+(dropAbove(row,e)?0:1);
+        if(from<insertion)insertion--;
+        if(from===insertion)return;
+        var moved=layers.splice(from,1)[0];
+        layers.splice(insertion,0,moved);
+        tileLayerSave(layers);
+        return;
+      }
       var id=e.dataTransfer.getData('application/x-tabletop-tile');
       if(id && scene.items[id] && scene.items[id].kind==='tile' && terrainLayerId(scene.items[id])!==row.dataset.layerId)
         tileAssign(id,row.dataset.layerId);

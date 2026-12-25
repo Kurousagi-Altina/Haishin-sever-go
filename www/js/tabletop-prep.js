@@ -18,6 +18,8 @@ function wallFrom(src, pts, z) {
     var o = pts[0];
     var it = { id: genId(), kind: 'wall', wtype: src.wtype || 'wall', x: r1(o[0]), y: r1(o[1]), z: z,
         points: pts.map(function(p) { return [r1(p[0] - o[0]), r1(p[1] - o[1])]; }) };
+    if (src.layer) it.layer = src.layer;
+    if (src.mapBind !== undefined) it.mapBind = src.mapBind;
     if (it.wtype === 'door' || it.wtype === 'secret') { it.open = !!src.open; if (src.locked) it.locked = true; }
     return it;
 }
@@ -58,9 +60,10 @@ function wallVertexAt(w, skip) {
     return best;
 }
 
-function wallSegAt(w) {
+function wallSegAt(w, cutOnly) {
     var tol = 7 / view.s, best = null, bd = tol;
     wallItems().reverse().forEach(function(it) {
+        if (cutOnly && (it.locked || (it.wtype && it.wtype !== 'wall' && it.wtype !== 'window'))) return;
         var p = wallAbsPts(it);
         for (var i = 1; i < p.length; i++) {
             var d = distToSeg(w.x, w.y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]);
@@ -78,7 +81,7 @@ function wallSegAt(w) {
 var wallSeg = null; // { id, seg }：第 seg 段 = 第 seg 和 seg+1 个拐点之间
 function wallSegSel() {
     var s = wallSeg, it = s && scene.items[s.id];
-    if (!it || !selected[s.id] || Object.keys(selected).length !== 1 || !it.points || s.seg >= it.points.length - 1) return null;
+    if (!terrainLayerVisible(it) || !selected[s.id] || Object.keys(selected).length !== 1 || !it.points || s.seg >= it.points.length - 1) return null;
     return { it: it, seg: s.seg };
 }
 
@@ -162,6 +165,28 @@ function wallVertexUp(g) {
     wallVertexSend(g);
     pushUndo(g.snap);
     wallsVersion++;
+}
+
+function wallCutAt(w, chooseSegment) {
+    var hit = wallSegAt(w, true);
+    wallSeg = null;
+    if (!hit) { selectOnly([]); return; }
+    var it = scene.items[hit.id];
+    if (chooseSegment) {
+        wallSeg = {id:hit.id, seg:hit.seg};
+        selectOnly([hit.id]);
+        return;
+    }
+    var points = it.points.slice();
+    var node = [r1(hit.x - (it.x || 0)), r1(hit.y - (it.y || 0))];
+    if (wallNear(node, points[hit.seg]) || wallNear(node, points[hit.seg+1])) {
+        selectOnly([hit.id]);
+        notice('这里已有节点，请在两节点之间点击');
+        return;
+    }
+    points.splice(hit.seg+1, 0, node);
+    patchItems([{id:it.id, points:points}]);
+    selectOnly([it.id]);
 }
 
 // 双击：拐点上 = 删掉这个拐点（只剩一段时删掉整段墙），线段上 = 加一个拐点

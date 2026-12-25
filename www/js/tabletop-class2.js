@@ -130,7 +130,7 @@ function palSelAct(act0, it, sh) {
 }
 
 // ===== 术士（2024）+ 狂野术法 / 龙族术法 =====
-var RE_SP = /术法点|sorcery\s*points/i, RE_INNATE = /先天术法|innate\s*sorcery/i, RE_SRESTORE = /术法复苏|sorcerous\s*restoration/i, RE_TIDES = /混乱之潮|tides\s*of\s*chaos/i;
+var RE_SP = /术法点|sorcery\s*points/i, RE_INNATE = /先天术法|innate\s*sorcery/i, RE_SRESTORE = /术法复苏|sorcerous\s*restoration/i, RE_TIDES = /混[乱沌]之潮|tides?\s*of\s*chaos/i;
 var RE_WILDMAGIC = /狂野术法|狂野魔法|wild\s*magic/i;
 var SLOT_COST = { 1: 2, 2: 3, 3: 5, 4: 6, 5: 7 }, SLOT_MINLV = { 1: 2, 2: 3, 3: 5, 4: 7, 5: 9 };
 var METAMAGIC = [
@@ -289,7 +289,7 @@ function sorPanelBtns(it, sh) {
     if (lv >= 5 && sheetHasEntry(sh, RE_SRESTORE))
         b.push(cxBtn('cx-so-restore', '术法复苏（' + cxLeft(it, RE_SRESTORE, '术法复苏', 1) + '）', '术法复苏（短休结束时，每长休一次）：恢复至多 ' + Math.floor(lv / 2) + ' 点术法点'));
     if (isWildMagic(sh) && sheetHasEntry(sh, RE_TIDES))
-        b.push(hasStatus(it, 'lucky') ? '' : cxBtn('cx-so-tides', '🌀 混乱之潮（' + cxLeft(it, RE_TIDES, '混乱之潮', 1) + '）', '混乱之潮：下一次 D20 检定具有优势（攻击、由服务器掷的豁免自动取优势）。用完后用法术位施放术士法术时会恢复，并自动掷狂野魔法浪涌表'));
+        b.push(hasStatus(it, 'lucky') ? '' : cxBtn('cx-so-tides', '🌀 混乱之潮（' + cxLeft(it, RE_TIDES, '混乱之潮', 1) + '）', '混乱之潮：下一次 D20 检定具有优势。用于本次法术攻击时，等下次用法术位施放术士法术才恢复并自动掷浪涌表。'));
     return b;
 }
 
@@ -358,20 +358,35 @@ function sorSelAct(act0, it, sh) {
     return true;
 }
 
-// 用法术位施放术士法术后：狂野魔法浪涌（每回合一次掷 d20，20 = 掷浪涌表）；混乱之潮用过的话恢复并直接掷浪涌表
+// 预扣次数只是预备优势。施法在法术攻击之前，只有此前已用掉的混乱之潮才可恢复。
+function pendingTides(tok) {
+    return statusList(tok).some(function(s) { return s.id === 'lucky' && RE_TIDES.test(s.name || ''); });
+}
+
+function sorCastContext(a, sh, caster) {
+    if (!sh || !a.useSlot || !(a.slotLevel >= 1) || !sorLv(sh) || !isWildMagic(sh) || !clsOn('hcSorcerer')) return null;
+    var tok = caster && caster.sheet === sh.id ? caster : x2Tok(sh);
+    return {
+        tokenId: tok && tok.id,
+        restoreTides: !!tok && sheetHasEntry(sh, RE_TIDES) && !pendingTides(tok) && cxCur(tok, RE_TIDES, '混乱之潮', 1) <= 0,
+        turn: turnKey()
+    };
+}
+
 var surgeTurn = {};
-function sorAfterSlot(a, sh) {
-    if (!sh || !sorLv(sh) || !isWildMagic(sh) || !clsOn('hcSorcerer') || !(a.slotLevel >= 1)) return;
-    var tok = x2Tok(sh);
-    if (tok && sheetHasEntry(sh, RE_TIDES) && cxCur(tok, RE_TIDES, '混乱之潮', 1) <= 0) {
+function sorAfterSlot(a, sh, cast) {
+    if (cast === undefined) cast = sorCastContext(a, sh);
+    if (!cast) return;
+    var tok = cast.tokenId && scene.items[cast.tokenId];
+    if (tok && cast.restoreTides && cxCur(tok, RE_TIDES, '混乱之潮', 1) <= 0) {
         cxGain(tok, RE_TIDES, '混乱之潮', 1, 1);
         op({ op: 'fight.surge', ids: [tok.id], mode: 'table', text: '混乱之潮恢复' });
         notice('混乱之潮已恢复；自动在狂野魔法浪涌表上掷了 d100（结果所有人可见）', false, 6000);
         return;
     }
-    var k = sh.id + '|' + (turnKey() || '');
-    if (turnKey() && surgeTurn[k]) return;
-    surgeTurn[k] = true;
+    var k = sh.id + '|' + cast.turn;
+    if (cast.turn && surgeTurn[k]) return;
+    if (cast.turn) surgeTurn[k] = true;
     if (tok) op({ op: 'fight.surge', ids: [tok.id], mode: 'check' }); // 服务器掷 d20，20 就接着掷浪涌表并公示
     else sheetRoll(sh, '狂野魔法浪涌（掷出 20 再掷 1d100 查浪涌表）', '1d20');
 }

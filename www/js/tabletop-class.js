@@ -1033,8 +1033,8 @@ function casterDialogApply(a) {
 }
 
 // 专业预言（预言师 6 级）：用二环以上法术位施放预言法术后，恢复一个更低环（≤ 五环）的已用法术位
-function cxAfterSlot(a, sh) {
-    sorAfterSlot(a, sh); // 狂野魔法浪涌 / 混乱之潮（tabletop-class2.js）
+function cxAfterSlot(a, sh, cast) {
+    sorAfterSlot(a, sh, cast); // 狂野魔法浪涌 / 混乱之潮（tabletop-class2.js）
     if (!sh || wizLv(sh) < 6 || !isDiviner(sh) || a.school !== '预言' || !(a.slotLevel >= 2) || !clsOn('hcWizard')) return;
     for (var lv = Math.min(5, a.slotLevel - 1); lv >= 1; lv--) {
         var s = slotOf(sh, lv);
