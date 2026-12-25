@@ -317,7 +317,7 @@ function lightSyncUI() {
 
 function lightRowsData() {
     var rows = [];
-    sortedItems().forEach(function(it) {
+    sortedItems().filter(terrainLayerVisible).forEach(function(it) {
         if (it.kind === 'token' && it.light && num(it.light.bright, 0) + num(it.light.dim, 0) > 0) rows.push({ kind: 'token', it: it });
         else if (isLightItem(it)) rows.push({ kind: 'env', it: it });
     });

@@ -119,7 +119,7 @@ function drawMapTiles() {
 function drawTileOutlines() {
     if (!me.gm) return;
     tileItems().forEach(function(t) {
-        if (!selected[t.id]) return;
+        if (!selected[t.id] || !terrainLayerVisible(t)) return;
         ctx.save();
         ctx.strokeStyle = '#ffb300';
         ctx.lineWidth = 2 / view.s;
@@ -193,7 +193,7 @@ function tileFit(id) {
     mapDetectAsset(t.asset).then(function(r) {
         return mapConfirmDetect(r, '这块地形').then(function(ok) {
             t = scene.items[id];
-            if (!ok || !t) return;
+            if (!ok || !terrainLayerVisible(t)) return;
             patchItems([tilePatchFit(t, r.p, r.ox, r.oy)]);
             notice('已对齐：原图每格 ' + Math.round(r.p * 10) / 10 + ' 像素 → 缩放到场景的 1 格');
             renderSelPanel();
@@ -231,7 +231,7 @@ function tileSetCell(id, v) {
 
 // 场景网格变了（主地图识别 / 框格）：已经设过网格的地形重新缩放对齐
 function tilesRefit() {
-    var patches = tileItems().filter(function(t) { return t.gp && !tileAppearance(t).locked; }).map(function(t) { return tilePatchFit(t, t.gp, t.gox || 0, t.goy || 0); });
+    var patches = tileItems().filter(function(t) { return terrainLayerVisible(t) && t.gp && !tileAppearance(t).locked; }).map(function(t) { return tilePatchFit(t, t.gp, t.gox || 0, t.goy || 0); });
     if (patches.length) patchItems(patches);
     return patches.length;
 }
@@ -256,7 +256,7 @@ function mapFitMain() {
 function tileBaseScale() {
     var p = scene.props, mi = p.mapAsset && getImg(p.mapAsset);
     if (p.mapW && mi && mi.naturalWidth) return p.mapW / mi.naturalWidth;
-    var first = tileItems()[0];
+    var first = tileItems().find(terrainLayerVisible);
     return first && first.nw && first.w ? first.w / first.nw : 1;
 }
 
@@ -410,7 +410,9 @@ function tileLayerOf(t) {
     return ls.find(function(l){return l.id === t.layer;}) || ls.find(function(l){return l.id === 'base';}) || ls[0];
 }
 // A terrain layer also identifies a floor for walls, tokens, portals and other objects.
-var activeTerrainLayerId = '';
+// The working layer belongs to this client and map, not to the shared scene.
+var activeTerrainLayers = new Map();
+function activeLayerKey() { return JSON.stringify([scene.id, tileLayerKey()]); }
 function terrainLayerId(it) {
     var ls=tileLayers();
     return it && ls.some(function(l){return l.id===it.layer;}) ? it.layer : (ls.find(function(l){return l.id==='base';}) || ls[0]).id;
@@ -431,17 +433,37 @@ function activeTerrainLayer() {
         var toks=sortedItems().filter(function(t){return t.kind==='token' && t.owner===me.name;});
         var chosen=toks.find(function(t){return selected[t.id];}) || toks[0];
         if(chosen && ls.some(function(l){return l.id===chosen.layer;}))return chosen.layer;
-    } else if(typeof localStorage!=='undefined') {
-        try { var saved=localStorage.getItem('ttActiveFloor:'+scene.id+':'+tileLayerKey()); if(ls.some(function(l){return l.id===saved;}))return saved; } catch(e) {}
+    } else {
+        var saved=activeTerrainLayers.get(activeLayerKey());
+        if(ls.some(function(l){return l.id===saved;}))return saved;
     }
-    if(ls.some(function(l){return l.id===activeTerrainLayerId;}))return activeTerrainLayerId;
-    return (ls.find(function(l){return l.id==='base';}) || ls[0]).id;
+    return ls[0].id;
 }
-function terrainLayerVisible(it) { return terrainLayerId(it)===activeTerrainLayer(); }
+function terrainLayerVisible(it) { return !!it && terrainLayerId(it)===activeTerrainLayer(); }
 function setActiveTerrainLayer(id) {
-    if(!me.gm || !tileLayers().some(function(l){return l.id===id;}))return;
-    if(typeof localStorage!=='undefined')try{localStorage.setItem('ttActiveFloor:'+scene.id+':'+tileLayerKey(),id);}catch(e){}
-    activeTerrainLayerId=id; tileListSig=''; tileListSync(); requestRender();
+    if(!me.gm || id===activeTerrainLayer() || !tileLayers().some(function(l){return l.id===id;}))return;
+    cancelGesture();
+    closeTokenMenu();
+    if(actionMode) cancelActionTargeting();
+    if(target.id) setTarget('');
+    if(rulerPath) endRulerPath();
+    wallDraft = polyDraft = wallSeg = mapBox = null;
+    portalLinkSrc = '';
+    cancelLightArea();
+    autoWallClear();
+    activeTerrainLayers.set(activeLayerKey(),id);
+    wallsVersion++;
+    doorGap.ignored = {};
+    notesDirty();
+    selectOnly([]);
+    groupClear();
+    wallClearReset();
+    fogClearReset();
+    clearDrawAsk = 0;
+    portalSyncUI();
+    lightSyncUI();
+    doorGapSync();
+    tileListSync();
 }
 function layerTiles() {
     var ls = tileLayers();
@@ -470,9 +492,10 @@ function tileLayerSave(ls) {
     requestRender();
 }
 function tileAssign(id, layer) {
-    if (!me.gm || !scene.items[id] || !tileLayers().some(function(l){return l.id===layer;})) return;
+    if (!me.gm || !terrainLayerVisible(scene.items[id]) || !tileLayers().some(function(l){return l.id===layer;})) return;
     var a=tileAppearance(scene.items[id]);
     patchItems([{id:id,layer:layer,tileVisible:a.visible,tileOpacity:a.opacity,locked:a.locked,tileLockSet:true}]);
+    if(selected[id]) selectOnly(selectedIds());
 }
 function tileLayerCanHit(t) {
     var a=tileAppearance(t);
@@ -488,14 +511,14 @@ function tileAppearance(t) {
     };
 }
 function tileSetAppearance(id, changes) {
-    if (!me.gm || !scene.items[id] || scene.items[id].kind !== 'tile') return;
+    if (!me.gm || !terrainLayerVisible(scene.items[id]) || scene.items[id].kind !== 'tile') return;
     patchItems([Object.assign({id:id}, changes)]);
     tileListSig=''; tileListSync(); requestRender();
 }
 var tileOpacityDrag = null;
 function tileOpacityPreview(input) {
     var id=input.dataset.tileOpacity, t=scene.items[id];
-    if(!me.gm || !t || t.kind!=='tile')return;
+    if(!me.gm || !terrainLayerVisible(t) || t.kind!=='tile')return;
     if(input.dataset.opacityStart==null) {
         input.dataset.opacityStart=String(tileAppearance(t).opacity);
         input.dataset.opacityHadValue=String(t.tileOpacity!=null);
@@ -550,42 +573,60 @@ function tileListSync() {
     var box=$('tileList'); if (!box || !me.gm) return;
     if(tileOpacityDrag && box.contains(tileOpacityDrag.input)){tileListSig='';return;}
     var ls=tileLayers(), tiles=layerTiles();
-    var sig=JSON.stringify([ls,tiles.map(function(t){return [t.id,t.layer,t.name,tileAppearance(t)];})]);
+    var workingLayer=activeTerrainLayer();
+    var sig=JSON.stringify([scene.id,tileLayerKey(),workingLayer,ls,tiles.map(function(t){return [t.id,t.layer,t.name,tileAppearance(t)];})]);
     if (sig===tileListSig) return;
     tileListSig=sig;
     // Avoid interrupting text entry during a remote update.
     if (box.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && document.activeElement.type!=='range') {tileListSig='';return;}
+    var changedLayer = box.dataset.workingLayer !== workingLayer || box.dataset.mapKey !== activeLayerKey();
+    box.dataset.workingLayer = workingLayer;
+    box.dataset.mapKey = activeLayerKey();
     var expanded=Array.from(box.querySelectorAll('[data-layer-id]')).filter(function(r){return r.querySelector('details[open]');}).map(function(r){return r.dataset.layerId;});
     box.innerHTML='<button class="tt-btn small" data-layer-act="add">＋ 新建图层</button>'+
+      '<div class="tt-hint" style="margin-top:5px">仅可操作交互层中的地形和物件</div>'+
       ls.map(function(l, layerIndex){
         var id=escapeHtml(l.id), rows=tiles.filter(function(t){return tileLayerOf(t).id===l.id;}).reverse();
         var btn=function(a,txt,title){return '<button class="tt-btn small" data-layer-act="'+a+'" data-lid="'+id+'" title="'+title+'">'+txt+'</button>';};
-        var active=activeTerrainLayer()===l.id;
+        var active=workingLayer===l.id;
         return '<div class="side-section" data-layer-id="'+id+'" style="margin:6px 0;padding:6px;border:1px solid '+(active?'#4fc3f7':'#7775')+';border-radius:6px">'+
           '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap"><strong>'+(layerIndex+1)+'.</strong>'+
-          btn('active',active?'当前':'设为当前','设为当前楼层，之后放置的物件会归到这一层')+
-          '<input class="tt-input" style="width:85px;flex:1;min-width:60px" data-layer-name="'+id+'" value="'+escapeHtml(l.name)+'" maxlength="40"></div>'+
+          '<button class="tt-btn small'+(active?' primary':'')+'" data-layer-act="active" data-lid="'+id+'" aria-pressed="'+active+'">'+(active?'交互中':'设为交互层')+'</button>'+
+          '<input class="tt-input" style="width:85px;flex:1;min-width:60px" data-layer-name="'+id+'" value="'+escapeHtml(l.name).replace(/"/g,'&quot;')+'" maxlength="40"></div>'+
           '<details><summary>地形（'+rows.length+'）</summary>'+rows.map(function(t){
             var tid=escapeHtml(t.id), a=tileAppearance(t);
-            return '<div style="border-top:1px solid #7774;padding:5px 0"><div class="lobby-row" style="gap:4px"><span draggable="true" data-drag-tile="'+tid+'" title="拖到其他图层">⠿</span><span style="flex:1;overflow:hidden">'+escapeHtml(t.name||'地形')+'</span>'+
+            if(!active) return '<div class="tt-hint" style="padding:5px 0;overflow-wrap:anywhere">'+escapeHtml(t.name||'地形')+(a.visible?'':'（隐藏）')+' · '+a.opacity+'%'+(a.locked?' · 已锁定':'')+'</div>';
+            return '<div style="border-top:1px solid #7774;padding:5px 0">'+
+              '<div class="lobby-row" style="gap:6px;margin-bottom:6px;flex-wrap:nowrap">'+
+              '<span draggable="true" data-drag-tile="'+tid+'" title="拖到其他图层" style="cursor:grab">⠿</span>'+
+              '<input class="tt-input" style="min-width:0" data-tile-name="'+tid+'" value="'+escapeHtml(t.name||'').replace(/"/g,'&quot;')+'" placeholder="地形" maxlength="120" aria-label="地形名称" title="回车或点到空白处保存，Esc 取消"></div>'+
+              '<div class="lobby-row" style="gap:4px;margin-bottom:6px">'+
               '<button class="tt-btn small" data-tl="visible" data-tid="'+tid+'" title="显示或隐藏这块地形">'+(a.visible?'◉':'○')+'</button>'+
               '<button class="tt-btn small" data-tl="lock" data-tid="'+tid+'" title="锁定或解锁这块地形">'+(a.locked?'🔒':'🔓')+'</button>'+
-              '<button class="tt-btn small" data-tl="sel" data-tid="'+tid+'">选中</button>'+
+              '<button class="tt-btn small" data-tl="sel" data-tid="'+tid+'"'+(a.locked?' disabled title="请先解锁"':'')+'>选中</button>'+
               '<select class="tt-select" data-layer-tile="'+tid+'">'+tileLayerOptions(t)+'</select>'+
               '<button class="tt-btn small danger" data-tl="del" data-tid="'+tid+'">✕</button></div>'+
               '<label style="display:flex;align-items:center;gap:5px">不透明度 <input type="range" min="0" max="100" data-tile-opacity="'+tid+'" value="'+a.opacity+'" style="flex:1;min-width:40px;touch-action:none"><span>'+a.opacity+'%</span></label></div>';
           }).join('')+'</details>'+btn('delete','删除层','仅空图层可删除')+'</div>';
       }).join('');
-    box.querySelectorAll('[data-layer-id]').forEach(function(r){if(expanded.includes(r.dataset.layerId)) r.querySelector('details').open=true;});
+    box.querySelectorAll('[data-layer-id]').forEach(function(r){
+        r.querySelector('details').open = expanded.includes(r.dataset.layerId) || (changedLayer && r.dataset.layerId===workingLayer);
+    });
     if (box.dataset.layersBound) return;
     box.dataset.layersBound='1';
     box.addEventListener('click',function(e){
-      var b=e.target.closest('[data-layer-act],[data-tl]'); if(!b || !me.gm)return;
+      if(!me.gm)return;
+      var b=e.target.closest('[data-layer-act],[data-tl]');
+      if(!b){
+        var row=e.target.closest('[data-layer-id]');
+        if(row && !e.target.closest('input,select,details')) setActiveTerrainLayer(row.dataset.layerId);
+        return;
+      }
       var ls=tileLayers().map(function(l){return Object.assign({},l);}), a=b.dataset.layerAct;
       if (b.dataset.tl) {
-        var t=scene.items[b.dataset.tid]; if(!t)return;
+        var t=scene.items[b.dataset.tid]; if(!terrainLayerVisible(t))return;
         var appearance=tileAppearance(t);
-        if(b.dataset.tl==='sel') {if(appearance.locked)tileSetAppearance(t.id,{locked:false,tileLockSet:true});selectOnly([t.id]);}
+        if(b.dataset.tl==='sel' && !appearance.locked) selectOnly([t.id]);
         else if(b.dataset.tl==='visible') tileSetAppearance(t.id,{tileVisible:!appearance.visible});
         else if(b.dataset.tl==='lock') tileSetAppearance(t.id,{locked:!appearance.locked,tileLockSet:true});
         else if(b.dataset.tl==='del') deleteItems([t.id]);
@@ -593,23 +634,43 @@ function tileListSync() {
       }
       if(a==='add') {
         var n=1;while(ls.some(function(l){return l.name==='图层 '+n;}))n++;
-        var fresh={id:genId(),name:'图层 '+n}; ls.push(fresh); activeTerrainLayerId=fresh.id;
-        if(typeof localStorage!=='undefined')try{localStorage.setItem('ttActiveFloor:'+scene.id+':'+tileLayerKey(),fresh.id);}catch(e){}
+        ls.push({id:genId(),name:'图层 '+n});
       } else {
         var i=ls.findIndex(function(l){return l.id===b.dataset.lid;}); if(i<0)return;
         var l=ls[i];
-        if(a==='active'){setActiveTerrainLayer(l.id);selectOnly([]);return;}
+        if(a==='active'){setActiveTerrainLayer(l.id);return;}
         if(a==='delete'){
           if(ls.length===1 || sortedItems().some(function(t){return terrainLayerId(t)===l.id;})){notice('请先移走层内物件，至少保留一层',true);return;}
-          if(activeTerrainLayerId===l.id)activeTerrainLayerId='';
+          if(activeTerrainLayer()===l.id) setActiveTerrainLayer(ls[i===0?1:0].id);
           ls.splice(i,1);
         }
       }
       tileLayerSave(ls);
     });
+    box.addEventListener('keydown',function(e){
+      if(!e.target.dataset.tileName || e.isComposing || (e.key!=='Enter' && e.key!=='Escape'))return;
+      e.preventDefault();
+      if(e.key==='Escape') {
+        var tile=scene.items[e.target.dataset.tileName];
+        e.target.value=tile && tile.name || '';
+      }
+      e.target.blur();
+    });
     box.addEventListener('change',function(e){
       if(!me.gm)return;
-      var d=e.target.dataset, ls=tileLayers().map(function(l){return Object.assign({},l);});
+      var d=e.target.dataset;
+      if(d.tileName){
+        var tile=scene.items[d.tileName];
+        if(!terrainLayerVisible(tile) || tile.kind!=='tile')return;
+        var name=e.target.value.trim();
+        e.target.value=name || tile.name || '';
+        if(name && name!==tile.name){
+          patchItems([{id:tile.id,name:name}]);
+          if(selected[tile.id])renderSelPanel();
+        }
+        return;
+      }
+      var ls=tileLayers().map(function(l){return Object.assign({},l);});
       if(d.layerTile){tileAssign(d.layerTile,e.target.value);return;}
       if(d.tileOpacity)return;
       var id=d.layerName, l=ls.find(function(x){return x.id===id;}); if(!l)return;

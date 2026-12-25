@@ -8,7 +8,7 @@
 // ===================== 通用 =====================
 var WALL_EPS = 0.75; // 世界坐标：两个拐点算重合的距离
 
-function wallItems() { return sortedItems().filter(function(it) { return it.kind === 'wall'; }); }
+function wallItems() { return sortedItems().filter(function(it) { return it.kind === 'wall' && terrainLayerVisible(it); }); }
 function wallAbsPts(it) { return (it.points || []).map(function(p) { return [(it.x || 0) + p[0], (it.y || 0) + p[1]]; }); }
 function wallNear(a, b, tol) { return Math.hypot(a[0] - b[0], a[1] - b[1]) <= (tol || WALL_EPS); }
 function r1(v) { return Math.round(v * 10) / 10; }
@@ -451,7 +451,7 @@ function doorGapSync() {
 // ===================== 3. 房间笔记 =====================
 function noteRadius() { return Math.max(gridSize() * 0.3, 11 / view.s); }
 function noteItems() {
-    return Object.keys(scene.items).map(function(id) { return scene.items[id]; }).filter(function(it) { return it.kind === 'note'; })
+    return Object.keys(scene.items).map(function(id) { return scene.items[id]; }).filter(function(it) { return it.kind === 'note' && terrainLayerVisible(it); })
         .sort(function(a, b) { return String(a.num || '').localeCompare(String(b.num || ''), 'zh', { numeric: true }) || (a.z || 0) - (b.z || 0); });
 }
 function nextNoteNum() {

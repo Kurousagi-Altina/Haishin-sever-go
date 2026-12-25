@@ -12,7 +12,7 @@ function groupHasAbilities(t) {
 }
 
 function groupTokens() {
-    return groupSel.ids.map(function(id) { return scene.items[id]; }).filter(function(t) { return t && t.kind === 'token'; });
+    return groupSel.ids.map(function(id) { return scene.items[id]; }).filter(function(t) { return t && t.kind === 'token' && terrainLayerVisible(t); });
 }
 
 function groupAreaFrom(a, b, shape) {
@@ -27,7 +27,7 @@ function groupInside(c, A) {
 
 function groupSet(ids) {
     var seen = {};
-    groupSel.ids = ids.filter(function(id) { if (seen[id] || !scene.items[id]) return false; seen[id] = true; return true; }).slice(0, 100);
+    groupSel.ids = ids.filter(function(id) { if (seen[id] || !terrainLayerVisible(scene.items[id])) return false; seen[id] = true; return true; }).slice(0, 100);
     Object.keys(groupSel.results).forEach(function(id) { if (!seen[id]) delete groupSel.results[id]; });
     groupRender();
     requestRender();
@@ -54,7 +54,7 @@ function groupPointerUp(g, w) {
         return;
     }
     var A = groupAreaFrom(g.a, w, groupOpts.shape);
-    var inside = sortedItems().filter(function(t) { return t.kind === 'token' && groupInside(tokenCenter(t), A); }).map(function(t) { return t.id; });
+    var inside = sortedItems().filter(function(t) { return t.kind === 'token' && terrainLayerVisible(t) && groupInside(tokenCenter(t), A); }).map(function(t) { return t.id; });
     groupSel.area = A;
     if (!g.add) groupSel.results = {};
     groupSet(g.add ? groupSel.ids.concat(inside) : inside);

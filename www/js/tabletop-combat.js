@@ -318,14 +318,14 @@ function attackerToken() {
         if (s && s.kind === 'token' && canEdit(s) && s.id !== target.id) return s;
     }
     var c = combatState(), cur = c && scene.items[c.turn];
-    if (cur && canEdit(cur) && cur.id !== target.id) return cur;
-    var mine = sortedItems().filter(function(t) { return t.kind === 'token' && t.owner === me.name && t.id !== target.id; });
+    if (terrainLayerVisible(cur) && canEdit(cur) && cur.id !== target.id) return cur;
+    var mine = sortedItems().filter(function(t) { return t.kind === 'token' && terrainLayerVisible(t) && t.owner === me.name && t.id !== target.id; });
     return mine[0] || null;
 }
 
 function targetToken() {
     var t = target.id && scene.items[target.id];
-    if (!t) target.id = '';
+    if (!terrainLayerVisible(t)) { target.id = ''; return null; }
     return t || null;
 }
 
@@ -673,6 +673,7 @@ function combatAction(action) {
 function focusToken(id) {
     var it = scene.items[id];
     if (!it) return;
+    if (!terrainLayerVisible(it)) { notice('请先切换到该棋子所在的图层'); return; }
     var c = tokenCenter(it);
     view.x = canvas.clientWidth / 2 - c.x * view.s;
     view.y = canvas.clientHeight / 2 - c.y * view.s;

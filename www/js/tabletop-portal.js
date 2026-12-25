@@ -251,7 +251,7 @@ function portalSyncUI() {
 function portalJumpFill() {
     var sel = $('portalJump');
     if (!sel) return;
-    sel.innerHTML = '<option value="">跳到传送门…</option>' + scenePortals().map(function(p) {
+    sel.innerHTML = '<option value="">跳到传送门…</option>' + scenePortals().filter(terrainLayerVisible).map(function(p) {
         return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(portalTitle(p)) + (p.hidden ? '（隐藏）' : '') + '</option>';
     }).join('');
 }

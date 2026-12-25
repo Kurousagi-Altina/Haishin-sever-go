@@ -414,13 +414,23 @@ function handleMsg(m) {
         m.scene.items.forEach(function(it) { scene.items[it.id] = it; });
         renderAssets(); // 资产库的「当前地图 / 收着 N 件」标记
         if (newScene || oldMap !== scene.props.mapAsset) { // 规划中的墙（自动识别预览 / 描过的段）属于原来那张图
+            closeTokenMenu();
+            wallClearReset();
+            fogClearReset();
+            clearDrawAsk = 0;
+            mapBox = null;
+            portalLinkSrc = '';
+            polyDraft = null;
+            gesture = null;
+            selected = {};
+            groupClear();
+            if (actionMode) cancelActionTargeting();
             if (typeof autoWallClear === 'function') autoWallClear();
             if (typeof wallSeg !== 'undefined') wallSeg = null;
             wallDraft = null;
         }
         if (newScene) {
-            selected = {}; gesture = null; polyDraft = null; wallDraft = null; fitPending = true;
-            if (actionMode) cancelActionTargeting(); // 换了场景：之前的选目标作废
+            fitPending = true;
             if (rulerPath) endRulerPath();
         } else if (oldMap !== scene.props.mapAsset) {
             fitPending = 'map';
@@ -436,6 +446,10 @@ function handleMsg(m) {
         renderUsers();
         updateGmUi();
         onPropsChanged();
+        if (newScene || oldMap !== scene.props.mapAsset) {
+            portalSyncUI();
+            lightSyncUI();
+        }
         renderSelPanel();
         lastTurn = null;
         onCombatChanged();
@@ -877,6 +891,7 @@ function nextZ() {
 
 function canEdit(it) { return me.gm || (it.owner && it.owner === me.name); }
 function canMove(it) {
+    if (!terrainLayerVisible(it)) return false;
     if (me.gm) return !it.locked;
     if (timeStopped()) return false;
     return canEdit(it) || (it.kind === 'token' && !it.locked && !!roomSetting('playerMoveOthers', true));
@@ -986,14 +1001,21 @@ function hitTest(w, kinds) {
 
 // 玩家看不见（迷雾 / 视野外）的棋子不能被点到、框选到
 function seeable(it) {
+    if (!terrainLayerVisible(it)) return false;
     return me.gm || it.kind !== 'token' || (it.owner && it.owner === me.name) || visibleToMe(it);
 }
 
-function selectedIds() { return Object.keys(selected).filter(function(id) { return scene.items[id]; }); }
+function selectedIds() {
+    return Object.keys(selected).filter(function(id) {
+        if (terrainLayerVisible(scene.items[id])) return true;
+        delete selected[id];
+        return false;
+    });
+}
 
 function selectOnly(ids) {
     selected = {};
-    ids.forEach(function(id) { selected[id] = true; });
+    ids.forEach(function(id) { if (terrainLayerVisible(scene.items[id])) selected[id] = true; });
     renderSelPanel();
     if (me.gm) scheduleCombatUi(); // GM 的状态栏显示选中的棋子
     requestRender();
@@ -1166,11 +1188,11 @@ function addMarker() {
 
 var clearDrawAsk = 0;
 function clearDrawings() {
-    var ids = sortedItems().filter(function(it) { return it.kind === 'draw' && canEdit(it); }).map(function(it) { return it.id; });
+    var ids = sortedItems().filter(function(it) { return it.kind === 'draw' && terrainLayerVisible(it) && canEdit(it); }).map(function(it) { return it.id; });
     if (!ids.length) { notice('没有可以清除的绘制'); return; }
     if (performance.now() - clearDrawAsk > 4000) { // 点两次确认（内嵌浏览器会吞掉 confirm 弹窗）
         clearDrawAsk = performance.now();
-        notice('再点一次「清除绘制」确认删除' + (me.gm ? '本场景的全部 ' : '你画的 ') + ids.length + ' 个绘制', true, 4000);
+        notice('再点一次「清除绘制」确认删除当前图层' + (me.gm ? '的全部 ' : '中你画的 ') + ids.length + ' 个绘制', true, 4000);
         return;
     }
     clearDrawAsk = 0;
@@ -1181,9 +1203,11 @@ function clearDrawings() {
 // 右键轻点：撤销自己刚画的上一笔迷雾 / 绘制
 function toolRightUndo(kind) {
     var r = recentMade[kind] || [];
-    while (r.length) {
-        var id = r.pop(), it = scene.items[id];
-        if (it && canEdit(it)) {
+    for (var i = r.length - 1; i >= 0; i--) {
+        var id = r[i], it = scene.items[id];
+        if (!it) { r.splice(i, 1); continue; }
+        if (terrainLayerVisible(it) && canEdit(it)) {
+            r.splice(i, 1);
             deleteItems([id]);
             notice(kind === 'fog' ? '已撤销上一笔' + (it.cut ? '揭示' : '遮盖') + '（Ctrl+Z 恢复）' : kind === 'portal' ? '已撤回刚放的「' + portalTitle(it) + '」（Ctrl+Z 恢复）' : '已撤销上一笔（Ctrl+Z 恢复）');
             return;
@@ -1202,7 +1226,7 @@ function fogCoverAll() {
 // 一键清除迷雾：全部揭示 / 全部遮盖 / 全部（下拉选好再点红色按钮确认）
 var FOG_CLEAR_NAME = { reveal: '揭示', cover: '遮盖', all: '迷雾' }, fogClearPending = null;
 function fogClearIds(type) {
-    return sortedItems().filter(function(it) { return it.kind === 'fog' && (type === 'all' || (type === 'reveal') === !!it.cut); }).map(function(it) { return it.id; });
+    return sortedItems().filter(function(it) { return it.kind === 'fog' && terrainLayerVisible(it) && (type === 'all' || (type === 'reveal') === !!it.cut); }).map(function(it) { return it.id; });
 }
 function fogClearCounts() {
     var sel = $('fogClearSel');
@@ -1218,7 +1242,7 @@ function fogClearPick(type) {
     fogClearReset();
     if (!type) return;
     var n = fogClearIds(type).length;
-    if (!n) { notice('本场景没有' + FOG_CLEAR_NAME[type]); return; }
+    if (!n) { notice('当前图层没有' + FOG_CLEAR_NAME[type]); return; }
     $('fogClearSel').value = type;
     $('fogClearGo').textContent = '确认删除 ' + n + ' 块' + FOG_CLEAR_NAME[type];
     $('fogClearGo').style.display = '';
@@ -2383,7 +2407,7 @@ function syncWallOpts() {
 // 一键清除：先在下拉里选类型，再点出现的红色按钮确认（不用浏览器的 confirm 弹窗——内嵌页面里它会被直接当成「取消」）
 var WALL_CLEAR_NAME = { wall: '墙', window: '窗', door: '门', secret: '暗门', all: '墙体（含门窗）' }, wallClearPending = null;
 function wallClearIds(type) {
-    return sortedItems().filter(function(it) { return it.kind === 'wall' && (type === 'all' || (it.wtype || 'wall') === type); }).map(function(it) { return it.id; });
+    return wallItems().filter(function(it) { return type === 'all' || (it.wtype || 'wall') === type; }).map(function(it) { return it.id; });
 }
 function wallClearCounts() {
     var sel = $('wallClearSel');
@@ -2402,7 +2426,7 @@ function wallClearPick(type) {
     wallClearReset();
     if (!type) return;
     var ids = wallClearIds(type);
-    if (!ids.length) { notice('本场景没有' + WALL_CLEAR_NAME[type]); return; }
+    if (!ids.length) { notice('当前图层没有' + WALL_CLEAR_NAME[type]); return; }
     $('wallClearSel').value = type;
     var go = $('wallClearGo');
     go.textContent = '确认删除 ' + ids.length + ' 段' + WALL_CLEAR_NAME[type];
@@ -2949,6 +2973,7 @@ function onPointerUp(e) {
         if (tool === 'wall') { wallsInBox(x0, y0, x1, y1).forEach(function(id) { selected[id] = true; }); renderSelPanel(); break; } // 框选墙
         sortedItems().forEach(function(it) {
             if (it.kind === 'fog' || it.kind === 'wall' || !seeable(it)) return;
+            if (it.kind === 'tile' && !tileLayerCanHit(it)) return;
             var b = itemBBox(it);
             if (b.x1 >= x0 && b.x0 <= x1 && b.y1 >= y0 && b.y0 <= y1) selected[it.id] = true;
         });
@@ -3460,7 +3485,7 @@ function onSelPanelChange(e) {
     if(prop==='mapAuto' && me.gm) { patch.mapBind=el.checked ? null : false; patchItems([patch]); return; }
     if(prop==='mapBind' && me.gm) { patch.mapBind=el.value || false; patchItems([patch]); return; }
     if(prop==='layer' && me.gm && typeof tileLayers==='function' && tileLayers().some(function(l){return l.id===el.value;})) {
-        patch.layer=el.value; patchItems([patch]); if(it.kind==='token')selectOnly([it.id]); return;
+        patch.layer=el.value; patchItems([patch]); selectOnly(selectedIds()); return;
     }
     if (el.type === 'checkbox') patch[prop] = el.checked || null;
     else if (prop === 'size' && it.shape !== 'text') {
