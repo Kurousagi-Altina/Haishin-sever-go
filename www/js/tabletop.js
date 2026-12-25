@@ -26,6 +26,8 @@ var visCache = { key: '', polys: [] };
 var explored = {}; // 场景 id → 已探索的视野多边形（仅本机内存）
 var selected = {};
 var gesture = null;
+var followerPreview = null;
+var remoteMoves = new Map();
 var polyDraft = null;
 var cursorWorld = { x: 0, y: 0 };
 var cursorAlt = false; // 最近一次指针移动时是否按着 Alt（画墙预览用）
@@ -84,9 +86,11 @@ function op(body) {
 }
 
 // 物件更新队列：同一时间只有一个请求在途，未发送的补丁按 id 合并，保证顺序且自动节流
-var itemQueue = { pending: {}, order: [], busy: false, inflight: {} };
-function queueItems(patches) {
+var itemQueue = { pending: {}, order: [], busy: false, inflight: {}, dragging: new Set() };
+function queueItems(patches, drag) {
     patches.forEach(function(p) {
+        if (drag) itemQueue.dragging.add(p.id);
+        else if ('x' in p || 'y' in p) itemQueue.dragging.delete(p.id);
         var cur = itemQueue.pending[p.id];
         if (!cur) { cur = itemQueue.pending[p.id] = {}; itemQueue.order.push(p.id); }
         for (var k in p) cur[k] = p[k];
@@ -95,13 +99,18 @@ function queueItems(patches) {
 }
 function flushItems() {
     if (itemQueue.busy || !itemQueue.order.length) return;
-    var ids = itemQueue.order.splice(0, 400); // 服务器单次最多接受 500 个
+    // 普通拖动和其他操作分开发送，避免把缩放或撤销当成拖动。
+    var drag = itemQueue.dragging.has(itemQueue.order[0]);
+    var count = 1;
+    while (count < 400 && count < itemQueue.order.length && itemQueue.dragging.has(itemQueue.order[count]) === drag) count++;
+    var ids = itemQueue.order.splice(0, count);
+    ids.forEach(function(id) { itemQueue.dragging.delete(id); });
     var items = ids.map(function(id) { var p = itemQueue.pending[id]; delete itemQueue.pending[id]; return p; });
     var infl = {};
     items.forEach(function(p) { infl[p.id] = p; });
     itemQueue.inflight = infl;
     itemQueue.busy = true;
-    op({ op: 'items', items: items }).then(function(ok) {
+    op({ op: 'items', items: items, drag: drag }).then(function(ok) {
         itemQueue.busy = false;
         itemQueue.inflight = {};
         if (!ok) connect(); // 被拒绝：重新连接以拿到服务器上的真实状态
@@ -345,6 +354,7 @@ function stopRoomExtras() {
     if (rulerPath) endRulerPath();
     itemQueue.pending = {};
     itemQueue.order = [];
+    itemQueue.dragging.clear();
     undoStack = [];
     redoStack = [];
     if ($('statusBar')) $('statusBar').style.display = 'none';
@@ -406,6 +416,8 @@ function renderSheetsRemote() {
 function handleMsg(m) {
     switch (m.type) {
     case 'state':
+        remoteMoves.clear();
+        followerPreview = null;
         me = m.me;
         if (webOutdated(m.me && m.me.web)) return; // 服务器上部署了新网页：自动刷新到新版本
         var newScene = m.scene.id !== scene.id, oldMap = scene.props && scene.props.mapAsset;
@@ -466,11 +478,24 @@ function handleMsg(m) {
         onPropsChanged();
         break;
     case 'items':
+        var receivedAt = performance.now();
         m.items.forEach(function(it) {
+            var localFollower = followerPreview && followerPreview.positions.has(it.id);
+            if (followerPreview && followerPreview.finished) {
+                var pos = followerPreview.positions.get(it.id);
+                if (pos && Math.abs(pos.x - it.x) < 0.001 && Math.abs(pos.y - it.y) < 0.001) {
+                    followerPreview.positions.delete(it.id);
+                }
+            }
             // 本地正在拖动或还有未确认的修改：只合并服务器上其他字段（如被别人改了血量、状态），
             // 自己正在改的字段保持本地值，避免棋子来回跳
             var dragging = gesture && gesture.ids && gesture.ids[it.id];
-            if (dragging || itemQueue.pending[it.id] || itemQueue.inflight[it.id]) { mergeServerItem(it, dragging); return; }
+            if (dragging || itemQueue.pending[it.id] || itemQueue.inflight[it.id]) {
+                remoteMoves.delete(it.id);
+                mergeServerItem(it, dragging);
+                return;
+            }
+            updateRemoteMove(scene.items[it.id], it, m.drag && !localFollower, receivedAt);
             if (it.kind === 'wall') wallsVersion++;
             scene.items[it.id] = it;
         });
@@ -482,6 +507,7 @@ function handleMsg(m) {
         break;
     case 'del':
         m.ids.forEach(function(id) {
+            remoteMoves.delete(id);
             if (scene.items[id] && scene.items[id].kind === 'wall') wallsVersion++;
             delete scene.items[id];
             delete selected[id];
@@ -1259,6 +1285,90 @@ function fogClearGo() {
 function fogClearAll() { fogClearPick('all'); }
 
 // ===== 渲染 =====
+// 只在绘制时补帧，命中检测和规则结算始终使用最新坐标。
+function remotePosition(move, now) {
+    var fraction = Math.max(0, Math.min(1, (now - move.start) / 60));
+    return {
+        x: move.from.x + (move.to.x - move.from.x) * fraction,
+        y: move.from.y + (move.to.y - move.from.y) * fraction
+    };
+}
+
+function updateRemoteMove(previous, next, drag, now) {
+    if (!previous || previous.layer !== next.layer) {
+        remoteMoves.delete(next.id);
+        return;
+    }
+    if (previous.x === next.x && previous.y === next.y) return;
+    if (!drag || ![previous.x, previous.y, next.x, next.y].every(Number.isFinite)) {
+        remoteMoves.delete(next.id);
+        return;
+    }
+    var current = remoteMoves.get(next.id);
+    var from = current ? remotePosition(current, now) : { x: previous.x, y: previous.y };
+    remoteMoves.set(next.id, { from: from, to: { x: next.x, y: next.y }, start: now });
+}
+
+// 跟随物件只在本地绘制时预览。服务端仍负责移动、判定和广播。
+function previewFollowers(drag) {
+    if (!drag.followers) {
+        var roots = Object.keys(drag.orig);
+        var seen = new Set(roots);
+        var links = new Map();
+        var items = Object.values(scene.items);
+        drag.followers = [];
+        function attach(it, root) {
+            if (seen.has(it.id)) return;
+            seen.add(it.id);
+            drag.followers.push({ id: it.id, root: root, x: it.x || 0, y: it.y || 0 });
+        }
+        items.forEach(function(it) {
+            if (it.follow) {
+                if (!links.has(it.follow)) links.set(it.follow, []);
+                links.get(it.follow).push(it);
+            }
+            if (roomSetting('mapBinding', true) && drag.orig[it.mapBind] && scene.items[it.mapBind].kind === 'tile') {
+                attach(it, it.mapBind);
+            }
+        });
+        roots.forEach(function(id) {
+            (links.get(id) || []).forEach(function(it) { attach(it, id); });
+        });
+        for (var i = 0; i < drag.followers.length; i++) {
+            var parent = drag.followers[i];
+            (links.get(parent.id) || []).forEach(function(it) { attach(it, parent.root); });
+        }
+    }
+    if (!drag.followers.length) return;
+    var positions = new Map();
+    drag.followers.forEach(function(f) {
+        var root = scene.items[f.root], start = drag.orig[f.root];
+        if (root && scene.items[f.id]) {
+            positions.set(f.id, { x: f.x + root.x - start.x, y: f.y + root.y - start.y });
+        }
+    });
+    followerPreview = { positions: positions, finished: false };
+}
+
+function finishFollowerPreview() {
+    var preview = followerPreview;
+    if (!preview) return;
+    preview.finished = true;
+    preview.positions.forEach(function(pos, id) {
+        var it = scene.items[id];
+        if (!it || (Math.abs(pos.x - it.x) < 0.001 && Math.abs(pos.y - it.y) < 0.001)) {
+            preview.positions.delete(id);
+        }
+    });
+    // 丢包或中途解绑时，回到服务器坐标。
+    setTimeout(function() {
+        if (followerPreview === preview) {
+            followerPreview = null;
+            requestRender();
+        }
+    }, 1500);
+}
+
 function requestRender() {
     if (renderPending) return;
     renderPending = true;
@@ -1270,6 +1380,30 @@ function applyView(c) { c.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * v
 function render() {
     renderPending = false;
     if (!canvas || $('table').style.display === 'none') return;
+    if (!remoteMoves.size && (!followerPreview || !followerPreview.positions.size)) return renderScene();
+    var saved = scene.items;
+    var projected = Object.assign({}, saved);
+    var now = performance.now();
+    remoteMoves.forEach(function(move, id) {
+        if (!saved[id] || now - move.start >= 60) {
+            remoteMoves.delete(id);
+            return;
+        }
+        projected[id] = Object.assign({}, saved[id], remotePosition(move, now));
+    });
+    if (remoteMoves.size) requestRender();
+    if (followerPreview) followerPreview.positions.forEach(function(pos, id) {
+        if (saved[id]) projected[id] = Object.assign({}, saved[id], pos);
+    });
+    scene.items = projected;
+    try {
+        renderScene();
+    } finally {
+        scene.items = saved;
+    }
+}
+
+function renderScene() {
     var p = scene.props;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = p.bg || '#1b1d22';
@@ -2634,6 +2768,8 @@ function onPointerDown(e) {
             if (movable.length) {
                 var orig = {};
                 movable.forEach(function(id) { orig[id] = { x: scene.items[id].x || 0, y: scene.items[id].y || 0 }; });
+                movable.forEach(function(id) { remoteMoves.delete(id); });
+                followerPreview = null;
                 gesture = { type: 'move', start: start, ids: idSet(movable), orig: orig, lastSent: 0, snap: snapshotItems(movable, ['x', 'y', 'moved', 'movedKey']) };
             }
         } else if (tool === 'portal' && !e.shiftKey) {
@@ -2770,8 +2906,9 @@ function onPointerMove(e) {
             it.y = gesture.orig[id].y + dy;
             patches.push({ id: id, x: it.x, y: it.y });
         }
+        previewFollowers(gesture);
         var now = performance.now();
-        if (now - gesture.lastSent > 60) { gesture.lastSent = now; queueItems(patches); }
+        if (now - gesture.lastSent > 60) { gesture.lastSent = now; queueItems(patches, true); }
         break;
     case 'resize':
         var t = scene.items[gesture.id];
@@ -2910,13 +3047,15 @@ function onPointerUp(e) {
             }
             patches.push(mp);
         }
+        previewFollowers(g);
+        finishFollowerPreview();
         if (blocked) notice('被墙挡住了', true);
         // 移动了自己能操作的持续区域（如月华之光）：问一下要不要对新位置里的生物结算
         var movedZones = Object.keys(g.orig).map(function(id) { return scene.items[id]; }).filter(function(z) {
             return z && z.zone && z.zone.act && canEdit(z) && (z.x !== g.orig[z.id].x || z.y !== g.orig[z.id].y);
         });
         if (movedZones.length === 1) { var mz = movedZones[0]; setTimeout(function() { if (!actionMode && scene.items[mz.id]) zoneRetrigger(scene.items[mz.id], true); }, 50); }
-        queueItems(patches);
+        queueItems(patches, true);
         if (!blocked) setTimeout(function() { if (!portalAfterMove(g.orig)) checkPortals(Object.keys(g.orig)); }, 50);
         Object.keys(g.orig).forEach(function(mid) { oaCheckMove(mid, g.orig[mid], g.trail); if (!blocked) zoneMoveCheck(mid, g.orig[mid], g.trail); }); // 借机攻击提示；区域：移动 / 进入
         break;
@@ -3024,6 +3163,7 @@ function pathBlocked(g, id, it, hw, hh) {
 // 取消手势（Esc、第二根手指）：拖到一半的棋子放回原处
 function cancelGesture() {
     var g = gesture;
+    if (g && g.type === 'move') followerPreview = null;
     if (g && g.type === 'ruler') sendFx({ t: 'ruler-end' });
     gesture = null;
     if (g && (g.type === 'move' || g.type === 'resize' || g.type === 'rotate' || g.type === 'wvert' || g.type === 'dxform' || g.type === 'pscale') && g.start && g.start.moved && g.snap) {

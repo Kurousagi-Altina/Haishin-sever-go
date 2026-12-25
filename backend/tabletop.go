@@ -138,6 +138,7 @@ type ttUser struct {
 }
 
 type ttOpRequest struct {
+	Drag     bool                     `json:"drag"` // 普通拖动，接收端可平滑显示中间位置
 	HitIndex int                      `json:"hitIndex"`
 	Op       string                   `json:"op"`
 	Name     string                   `json:"name"` // nickname for door users
@@ -758,7 +759,18 @@ func (room *TTRoom) broadcastUsers() {
 // broadcastItems sends full items; non-GMs get items hidden from them as deletions instead
 // (a token's owner still sees it while the GM hides it from everyone else).
 func (room *TTRoom) broadcastItems(items []map[string]interface{}) {
-	all := ttMsg(map[string]interface{}{"type": "items", "items": items})
+	room.broadcastItemUpdate(items, false)
+}
+
+func (room *TTRoom) broadcastItemUpdate(items []map[string]interface{}, drag bool) {
+	message := func(list []map[string]interface{}) []byte {
+		data := map[string]interface{}{"type": "items", "items": list}
+		if drag {
+			data["drag"] = true
+		}
+		return ttMsg(data)
+	}
+	all := message(items)
 	hpStep := ttHPStep(room.activeScene().Props)
 	cache := map[string][][]byte{} // per player name
 	for sub := range room.subs {
@@ -778,7 +790,7 @@ func (room *TTRoom) broadcastItems(items []map[string]interface{}) {
 				}
 			}
 			if len(visible) > 0 {
-				msgs = append(msgs, ttMsg(map[string]interface{}{"type": "items", "items": room.ttPlayerItems(visible, hpStep)}))
+				msgs = append(msgs, message(room.ttPlayerItems(visible, hpStep)))
 			}
 			if len(hiddenIDs) > 0 {
 				msgs = append(msgs, ttMsg(map[string]interface{}{"type": "del", "ids": hiddenIDs}))
@@ -1167,7 +1179,7 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 			}
 		}
 		changed = append(changed, sc.moveFollowers(moved, inBatch)...)
-		room.broadcastItems(changed)
+		room.broadcastItemUpdate(changed, req.Drag)
 		for _, x := range dmgSaves {
 			room.damageSaveHint(x[0].(map[string]interface{}), x[1].(string))
 		}
