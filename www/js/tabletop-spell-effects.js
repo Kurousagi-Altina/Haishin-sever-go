@@ -4,6 +4,29 @@ var summonStats = {
     元素召唤术:[11,50,10], 构装召唤术:[13,40,15], 巨虫术:[11,30,10], 天界召唤术:[11,40,10],
     龙类召唤术:[14,50,10], 邪魔召唤术:[12,50,15]
 };
+function isViperSpell(name) {
+    return /^(?:(?:希伦的)?剧毒灵蛇|sylun[eé]['’]s\s+viper)$/i.test(String(name || '').trim());
+}
+// 规则数据同时列出召唤和撕咬。只有召唤是施法，旧版数据也按这两步处理。
+function viperCastRule(r) {
+    return { name:'希伦的剧毒灵蛇', level:3, school:'咒法', source:r && r.source, castingTime:{unit:'bonus'},
+        range:{type:'self'}, tempHp:'15', upcast:{from:3, perLevelFlat:5} };
+}
+function viperLevel(tok) {
+    if (!tok || !(num(tok.hpTemp, 0) > 0)) return 0;
+    var st = statusList(tok).find(function(s) { return s.id === 'viper'; });
+    return st && st.slotLevel >= 3 && st.slotLevel <= 9 ? +st.slotLevel : 0;
+}
+function openViperBite(tok, sh) {
+    var lv = viperLevel(tok);
+    if (!lv || !sh || tok.sheet !== sh.id || !canEdit(tok)) return notice('请先用自己的棋子召唤剧毒灵蛇', true);
+    openActionDialog(cxBase({ name:'剧毒灵蛇·毒牙撕咬', kind:'attack', cost:'a', range:50, viperBite:lv,
+        attack:normBonus((sheetCasting(sh) || {}).atk) || '+0', damage:(lv-2)+'d6', dtype:'力场',
+        isSpell:true, spellAttack:true, magic:true, school:'咒法',
+        status:'poisoned', also:['incapacitated'], stDep:true, until:'srcStart',
+        scaleNote:lv+' 环灵蛇 · 魔法动作，不再扣法术位。命中后中毒至你下回合开始，此次中毒期间同时失能。'
+    }), tok, sh);
+}
 function spellDetails(a, lv) {
     var name = a.ruleName, n = lv - a.spellLevel, area = a.area, s = summonStats[name];
     if (Array.isArray(s)) {
@@ -14,6 +37,10 @@ function spellDetails(a, lv) {
             '，HP '+(hitPoints[name]||hp)+'，多重攻击 '+Math.floor(lv/2)+' 次'+(name==='龙类召唤术'?'，另有吐息':'');
     }
     switch(name) {
+    case '希伦的剧毒灵蛇':
+        a.status='viper'; a.rounds=600; a.selfOnly=true;
+        a.damage=String(15+5*n);
+        return '获得 '+a.damage+' 点临时生命，攀爬速度等于自身速度。持续 1 小时，临时生命耗尽时提前结束。点「毒牙撕咬」进行 50 尺远程法术攻击（'+(1+n)+'d6 力场）。';
     case '云雾术': area.size=20*lv; return '半径 '+area.size+' 尺';
     case '困惑术': area.size=10+5*n; return '半径 '+area.size+' 尺';
     case '造水术/枯水术': area.size=30+5*n; return 10*lv+' 加仑，或边长 '+area.size+' 尺的立方体';
@@ -75,6 +102,8 @@ function showSpellDetails(a) {
     $('acScaleNote').textContent=[a.detail,a.scaleNote].filter(Boolean).join(' · ');
 }
 function spellHitEffects(a,body) {
+    if (a.ruleName==='希伦的剧毒灵蛇' && body.status && body.status.id==='viper') body.status.slotLevel=a.slotLevel;
+    if (a.viperBite) body.viperBite=a.viperBite;
     if(a.kind==='save' && a.rays) body.prismatic=true;
     if(a.kind==='save' && a.woundedDice && /^([1-4])d8$/.test(a.damage)) body.woundedDice=a.damage.replace('d8','d12');
     if(a.lateDice && (a.kind==='attack'||a.kind==='save') && !body.status)

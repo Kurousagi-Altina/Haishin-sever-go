@@ -1,7 +1,7 @@
 // 跑团桌面：DM 备团工具（第二批）
 // 1. 按房间揭示迷雾：迷雾工具「🏠 房间」，点房间里任意一点，沿墙围出的区域揭开（或盖上）
 // 2. 触发区域：📌 工具的「触发区域」，玩家棋子走进去时提醒 GM（只给 GM 看），可一键结算陷阱效果
-// 3. 遭遇预设：选中怪物「编入遭遇」，团本里按 2024 规则算难度，一键显示 + 掷先攻 + 开战
+// 3. 遭遇预设：可见怪物编入或选中时加入先攻，开战时掷尚未确定的先攻
 // 4. 进入场景时：自动换音乐、弹讲义、移到开场镜头
 // 5. 随机表：GM 自定义可掷的表，结果写进记录（可暗骰）
 // 6. 场景模板：单个场景导出成 zip，在任何房间导入
@@ -274,18 +274,24 @@ function encSelHtml(ids) {
         '<button class="tt-btn small" data-act="encSet" title="把选中的 GM 棋子编进这个遭遇，在「📌 团本」里一键开战">编入</button></div>';
 }
 
+function encounterJoinPatch(t) {
+    if (hasStatus(t, 'hidden')) return null;
+    return initiativeJoinPatch(t);
+}
+
 function encStart(name) {
-    var mem = encMembers(name);
-    if (!mem.length) return;
-    var unhide = mem.filter(function(t) { return t.hidden; }).map(function(t) { return { id: t.id, hidden: null }; });
-    if (unhide.length) patchItems(unhide);
-    var pcs = Object.keys(scene.items).map(function(id) { return scene.items[id]; }).filter(function(t) { return t.kind === 'token' && t.owner && !inInit(t); });
-    if (pcs.length) patchItems(pcs.map(function(t) { return { id: t.id, init: 0, initTie: Math.random() }; }));
-    var roll = mem.filter(function(t) { return !inInit(t); }).map(function(t) { return t.id; });
-    var go = function() { if (!combatState()) startCombatWith('prep'); };
-    if (roll.length) op({ op: 'init', action: 'roll', ids: roll }).then(function() { setTimeout(go, 300); });
-    else go();
-    notice('遭遇「' + name + '」开始：' + mem.length + ' 个单位现身并掷了先攻');
+    var mem = encMembers(name).filter(function(t) { return canEnterInitiative(t) && !hasStatus(t, 'hidden'); });
+    if (!mem.length) { notice('遭遇中没有可见的怪物，请先显示需要参战的棋子', true); return; }
+    var pcs = sortedItems().filter(function(t) { return t.owner && canEnterInitiative(t); });
+    var patches = mem.map(encounterJoinPatch).concat(pcs.map(initiativeJoinPatch)).filter(Boolean);
+    if (patches.length) patchItems(patches);
+    if (!combatState()) {
+        startCombatWith('prep');
+        return;
+    }
+    var roll = mem.filter(function(t) { return initPending(t) && autoInitOK(t); }).map(function(t) { return t.id; });
+    if (roll.length) rollInit(roll);
+    renderCombat();
 }
 
 function encPaneHtml() {
@@ -295,7 +301,7 @@ function encPaneHtml() {
         '队伍 ' + pb.levels.length + ' 人（' + pb.levels.join('、') + ' 级）· 经验预算：低 ' + pb.low + ' / 中 ' + pb.mid + ' / 高 ' + pb.high :
         '队伍等级从场景里玩家棋子关联的人物卡读取（人物卡要填等级）') + '</div>';
     if (!names.length) {
-        return h + '<div class="tt-hint">在地图上选中一个或多个怪物，属性面板里「遭遇 → 编入」，就能在这里看难度、一键现身开战。怪物卡要有 CR 才能算经验。</div></div>';
+        return h + '<div class="tt-hint">在地图上选中怪物，在属性面板里编入遭遇。编入或选中遭遇时，可见怪物自动加入先攻。怪物卡要有 CR 才能算经验。</div></div>';
     }
     h += '<ul class="enc-list">' + names.map(function(n) {
         var mem = encMembers(n), xp = 0, unknown = 0, hidden = 0;
@@ -303,8 +309,8 @@ function encPaneHtml() {
         var d = encDifficulty(xp, pb);
         return '<li><div class="enc-main"><b>' + escapeHtml(n) + '</b> <span class="enc-diff ' + d.cls + '">' + d.text + '</span>' +
             '<div class="tt-hint">' + mem.length + ' 个单位 · ' + xp + ' XP' + (unknown ? '（' + unknown + ' 个没有 CR）' : '') + (hidden ? ' · ' + hidden + ' 个隐藏中' : '') + '</div></div>' +
-            '<span class="ho-btns"><button class="tt-btn small primary" data-encstart="' + escapeHtml(n) + '" title="全部现身、加入先攻并掷先攻；没在战斗时连同玩家一起开战">开战</button>' +
-            '<button class="tt-btn small" data-encsel="' + escapeHtml(n) + '">选中</button>' +
+            '<span class="ho-btns"><button class="tt-btn small primary" data-encstart="' + escapeHtml(n) + '" title="可见怪物加入先攻并掷未定的先攻，隐藏棋子保持隐藏">开战</button>' +
+            '<button class="tt-btn small" data-encsel="' + escapeHtml(n) + '" title="选中本层遭遇棋子，可见怪物自动加入先攻">选中</button>' +
             '<button class="tt-btn small" data-enchide="' + escapeHtml(n) + '" title="' + (hidden === mem.length ? '对玩家显示' : '对玩家隐藏') + '">' + (hidden === mem.length ? '👁' : '🙈') + '</button>' +
             '<button class="tt-btn small danger" data-encdel="' + escapeHtml(n) + '" title="解散遭遇（棋子保留）">✕</button></span></li>';
     }).join('') + '</ul></div>';
@@ -355,7 +361,15 @@ function dmPaneClick(e) {
     if (!el) return false;
     var d = el.dataset;
     if (d.encstart) encStart(d.encstart);
-    else if (d.encsel) { var ms = encMembers(d.encsel); if (ms.length) { focusToken(ms[0].id); selectOnly(ms.map(function(t) { return t.id; })); } }
+    else if (d.encsel) {
+        var ms = encMembers(d.encsel).filter(terrainLayerVisible);
+        if (!ms.length) { notice('请先切换到遭遇棋子所在的图层'); return true; }
+        var joins = ms.map(encounterJoinPatch).filter(Boolean);
+        if (joins.length) patchItems(joins);
+        focusToken(ms[0].id);
+        selectOnly(ms.map(function(t) { return t.id; }));
+        renderCombat();
+    }
     else if (d.enchide) {
         var mh = encMembers(d.enchide), allHidden = mh.every(function(t) { return t.hidden; });
         patchItems(mh.map(function(t) { return { id: t.id, hidden: allHidden ? null : true }; }));
@@ -382,7 +396,12 @@ function dmSelAct(act, ids) {
         var name = (($('selPanel').querySelector('[data-encname]') || {}).value || '').trim().slice(0, 30);
         if (!name) { notice('先填遭遇的名字', true); return true; }
         var toks = ids.filter(function(id) { var t = scene.items[id]; return t && t.kind === 'token' && !t.owner; });
-        patchItems(toks.map(function(id) { return { id: id, enc: name }; }));
+        patchItems(toks.map(function(id) {
+            var patch = encounterJoinPatch(scene.items[id]) || { id: id };
+            patch.enc = name;
+            return patch;
+        }));
+        renderCombat();
         notice('已把 ' + toks.length + ' 个单位编入遭遇「' + name + '」');
     } else if (act === 'encClear') {
         patchItems(ids.filter(function(id) { return scene.items[id] && scene.items[id].enc; }).map(function(id) { return { id: id, enc: null }; }));

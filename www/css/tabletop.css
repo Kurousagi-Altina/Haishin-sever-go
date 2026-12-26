@@ -122,6 +122,34 @@ input[type="color"].tt-input { padding: 0 2px; width: 36px; height: 28px; }
     font-size: 14px; animation: tt-toast 4s ease forwards; white-space: nowrap;
 }
 .roll-toast b { font-size: 20px; margin-left: 6px; }
+#reactionHints {
+    position: absolute;
+    top: 64px;
+    right: 12px;
+    z-index: 12;
+    width: min(340px, calc(100% - 24px));
+    max-height: 50%;
+    overflow: auto;
+    pointer-events: none;
+}
+.reaction-hint {
+    position: relative;
+    margin-bottom: 6px;
+    padding: 10px 42px 10px 12px;
+    border: 1px solid #6c90a6;
+    border-left: 3px solid #4fc3f7;
+    border-radius: 8px;
+    background: #202632f5;
+    color: #e0e7ef;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.reaction-hint b { color: #94dcff; }
+.reaction-hint button { pointer-events: auto; margin-top: 5px; }
+.reaction-hint button[aria-label] { position: absolute; top: 4px; right: 6px; }
+.tt-compact #reactionHints { top: 48px; max-height: 42%; }
+.tt-compact .reaction-hint button { min-height: 34px; }
 @keyframes tt-toast { 0% { opacity: 0; transform: translateY(-8px); } 8% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
 
 .tt-notice {
@@ -452,6 +480,8 @@ textarea.ask-input { resize: vertical; min-height: 80px; }
     background: rgba(28,22,22,0.95); border: 1px solid #b71c1c; font-size: 13px; max-width: calc(100% - 40px); }
 .action-bar .ab-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .action-bar .ab-line + .ab-line { margin-top: 6px; }
+.action-bar .warn { color: #ffd180; }
+.action-bar .bad { color: #ff8a80; }
 .act-log { margin-top: 2px; }
 .act-roll { font-size: 12px; color: #ccc; }
 .act-target { font-size: 12px; margin-top: 2px; }

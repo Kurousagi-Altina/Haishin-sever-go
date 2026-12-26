@@ -647,12 +647,12 @@
    "id": "spell:希伦的剧毒灵蛇",
    "name": "希伦的剧毒灵蛇",
    "en": "Sylune's Viper",
-   "aliases": [],
+   "aliases": ["剧毒灵蛇", "Syluné's Viper"],
    "source": "被遗忘的国度",
    "section": "setting",
    "path": "topics/被遗忘的国度/费伦英雄/第五章/新法术.htm",
    "alsoIn": [],
-   "summary": "召唤魔法毒蛇，附赠动作发动近战法术攻击，命中受毒素伤害。",
+   "summary": "附赠动作召唤灵蛇，获得15点临时生命和等同于自身速度的攀爬速度。临时生命耗尽时法术提前结束。期间可用魔法动作对50尺内一个生物进行远程法术攻击。命中造成1d6力场伤害，目标中毒至你下回合开始，此次中毒期间同时失能。",
    "uncertain": [],
    "level": 3,
    "school": "咒法",
@@ -703,7 +703,7 @@
    "upcast": {
     "perLevelDice": "1d6",
     "perLevelTargets": 0,
-    "text": "每高1环：伤害/效果骰+1d6",
+    "text": "每高1环，临时生命增加5点，撕咬的力场伤害增加1d6。",
     "step": 1,
     "from": 3
    },

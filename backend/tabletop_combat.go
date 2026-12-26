@@ -69,6 +69,27 @@ func ttHiddenFrom(it map[string]interface{}, name string) bool {
 
 var ttInitKeys = map[string]bool{"init": true, "initMod": true, "initRolled": true, "initTie": true, "initHidden": true, "initD20": true, "initB": true}
 
+func ttFollowsMaster(sh map[string]interface{}) bool {
+	master, _ := sh["master"].(string)
+	return sh["kind"] == "summon" && master != "" && sh["initMode"] != "own"
+}
+
+func (room *TTRoom) canEnterInitiative(it map[string]interface{}) bool {
+	return it["kind"] == "token" && !ttBool(it["hidden"]) && !ttFollowsMaster(room.tokenSheet(it))
+}
+
+// 地图隐藏或跟随主控的棋子退出独立先攻，保留先攻加值。
+func ttClearInitiative(it map[string]interface{}) bool {
+	changed := false
+	for _, k := range []string{"init", "initRolled", "initTie", "initHidden", "initD20", "initB", "turnStart"} {
+		if _, ok := it[k]; ok {
+			delete(it, k)
+			changed = true
+		}
+	}
+	return changed
+}
+
 // ttHPStep: how coarse players see the HP of GM-controlled tokens, in percent
 // (scene prop hpStep; default 25 = the bar moves in quarters, 0 = exact numbers).
 func ttHPStep(props map[string]interface{}) float64 {
@@ -220,6 +241,77 @@ func ttCombatState(round int, it map[string]interface{}) map[string]interface{} 
 	return map[string]interface{}{"round": float64(round), "turn": it["id"], "key": ttInitKey(it)}
 }
 
+func (sc *TTScene) hasActiveInitiative() bool {
+	for _, it := range sc.Items {
+		if it["kind"] == "token" && !ttOutOfTurn(it) {
+			if _, ok := ttNum(it["init"]); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// 旧存档可能停在已退出独立先攻的棋子上。恢复时只推进顺序，不重复执行回合效果。
+func (sc *TTScene) restoreVisibleTurn(state map[string]interface{}) {
+	key, _ := state["key"].([]interface{})
+	r, _ := ttNum(state["round"])
+	round := max(1, int(r))
+	var first map[string]interface{}
+	for _, it := range sc.initOrder() {
+		if ttOutOfTurn(it) {
+			continue
+		}
+		if first == nil {
+			first = it
+		}
+		if len(key) != 4 || ttSortsAfter(it, key) {
+			sc.Props["combat"] = ttCombatState(round, it)
+			return
+		}
+	}
+	if first != nil {
+		sc.Props["combat"] = ttCombatState(round+1, first)
+	} else {
+		delete(sc.Props, "combat")
+	}
+}
+
+// 当前行动者退出独立先攻时，沿原排序键继续轮转。
+func (room *TTRoom) advanceRemovedTurn(u ttUser, sc *TTScene) {
+	if sc.hasActiveInitiative() {
+		room.applyCombat(u, true, &ttOpRequest{Action: "next"})
+	} else {
+		delete(sc.Props, "combat")
+		room.broadcastProps(sc)
+	}
+}
+
+// 同一张随从卡可能在多个场景有棋子。只有当前场景需要广播并执行回合效果。
+func (room *TTRoom) clearFollowerInitiative(u ttUser, id string) {
+	active := room.activeScene()
+	var changed []map[string]interface{}
+	advance := false
+	for _, st := range room.sheetTokens(id) {
+		if !ttClearInitiative(st.it) {
+			continue
+		}
+		state, _ := st.sc.Props["combat"].(map[string]interface{})
+		if st.sc == active {
+			changed = append(changed, st.it)
+			advance = advance || state["turn"] == st.it["id"]
+		} else if state["turn"] == st.it["id"] {
+			st.sc.restoreVisibleTurn(state)
+		}
+	}
+	if len(changed) > 0 {
+		room.broadcastItems(changed)
+	}
+	if advance {
+		room.advanceRemovedTurn(u, active)
+	}
+}
+
 func ttItemLabel(it map[string]interface{}) string {
 	if s, _ := it["label"].(string); strings.TrimSpace(s) != "" {
 		return strings.TrimSpace(s)
@@ -232,7 +324,7 @@ func ttItemLabel(it map[string]interface{}) string {
 func (sc *TTScene) initOrder() []map[string]interface{} {
 	var list []map[string]interface{}
 	for _, it := range sc.Items {
-		if it["kind"] != "token" {
+		if it["kind"] != "token" || ttBool(it["hidden"]) {
 			continue
 		}
 		if _, ok := ttNum(it["init"]); ok {
@@ -283,7 +375,7 @@ func (room *TTRoom) applyInit(u ttUser, gm bool, req *ttOpRequest) (int, string)
 	var changed []map[string]interface{}
 	for _, id := range req.IDs {
 		it := sc.Items[id]
-		if it == nil || it["kind"] != "token" || ttBool(it["hidden"]) { // GM 隐藏的棋子不掷先攻
+		if !room.canEnterInitiative(it) {
 			continue
 		}
 		owner, _ := it["owner"].(string)
@@ -485,9 +577,7 @@ func (room *TTRoom) applyCombat(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		// 结束战斗：先攻列表清空（棋子全部移出先攻，先攻加值 initMod 保留），下次开战重新加入、重新掷
 		var changed []map[string]interface{}
 		for _, it := range order {
-			for _, k := range []string{"init", "initRolled", "initTie", "initHidden", "initD20", "initB", "turnStart"} {
-				delete(it, k)
-			}
+			ttClearInitiative(it)
 			changed = append(changed, it)
 		}
 		if len(changed) > 0 {
@@ -550,6 +640,8 @@ func (room *TTRoom) resolveAttack(e *TTLogEntry, gm bool, req *ttOpRequest) {
 		e.Hit = "hit"
 		if req.AutoCrit { // 麻痹 / 昏迷的目标被 5 尺内命中 = 重击
 			e.Hit = "crit"
+		} else if !ttConcealed(it) {
+			e.TargetID, e.Scene = req.Target, room.activeScene().ID
 		}
 	default:
 		e.Hit = "miss"
@@ -793,7 +885,7 @@ func (room *TTRoom) companionsOf(sc *TTScene, it map[string]interface{}) []map[s
 			continue
 		}
 		sh := room.tokenSheet(o)
-		if sh == nil || sh["kind"] != "summon" || sh["master"] != mid || sh["initMode"] == "own" || room.isDeadToken(o) || ttBool(o["hidden"]) { // 倒下的 / 隐藏的随从：没有回合效果
+		if !ttFollowsMaster(sh) || sh["master"] != mid || room.isDeadToken(o) || ttBool(o["hidden"]) { // 倒下的 / 隐藏的随从：没有回合效果
 			continue
 		}
 		out = append(out, o)

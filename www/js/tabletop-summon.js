@@ -438,13 +438,13 @@ function uploadSummonIcon(id) {
 // ===== 跟随主控：在主控的回合行动 =====
 function followsMaster(t) {
     var sh = t && t.kind === 'token' && t.sheet && sheets[t.sheet];
-    return isSummonSheet(sh) && !!sh.master && sh.initMode !== 'own' && !inInit(t);
+    return isSummonSheet(sh) && !!sh.master && sh.initMode !== 'own';
 }
 
 // 这个棋子的随从（跟随主控、不在先攻里）
 function companionsOf(tok) {
     if (!tok || !tok.sheet) return [];
-    return sortedItems().filter(function(t) { return followsMaster(t) && sheets[t.sheet].master === tok.sheet && visibleToMe(t); });
+    return sortedItems().filter(function(t) { return !t.hidden && followsMaster(t) && sheets[t.sheet].master === tok.sheet && visibleToMe(t); });
 }
 
 // 现在是它主控的回合：移动计入本回合、可以自由行动

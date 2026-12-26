@@ -784,6 +784,10 @@ func (room *TTRoom) reduceHit(it map[string]interface{}, logID string, taken, le
 			}
 		}
 	}
+	// 减伤改判后临时生命并未耗尽，恢复本次伤害提前结束的灵蛇。
+	if st := preStatus["viper"]; st != nil && oldT == tempBefore && newT < tempBefore && !ttStatusIDs(it)["viper"] {
+		ttAddStatus(it, st)
+	}
 	restoreDS := func() {
 		if ds, ok := pre["ds"].(map[string]interface{}); ok {
 			cp := map[string]interface{}{}
@@ -1268,7 +1272,8 @@ func (room *TTRoom) reactAction(u ttUser, gm bool, logID, tokenID, mode, reactor
 			return http.StatusBadRequest, "没有可用的一环或更高环法术位"
 		}
 	}
-	if mode != "legendary" && mode != "indomitable" && mode != "disciplined" && !noReaction && room.setting("hintEcon", true) { // 记下反应已用（自己回合开始时恢复）
+	if mode != "legendary" && mode != "indomitable" && mode != "disciplined" && !noReaction &&
+		(room.setting("hintEcon", true) || room.setting("hintReactionNotice", true)) { // 提醒也需要知道反应是否已用
 		econ, _ := rx["econ"].(map[string]interface{})
 		if econ == nil {
 			econ = map[string]interface{}{}

@@ -184,6 +184,9 @@ func sheetToToken(sh, it map[string]interface{}, mode string) bool {
 			setNum("hpMax", max, false)
 			setNum("hp", cur, false)
 			setNum("hpTemp", temp, true)
+			if ttEndViperIfEmpty(it) {
+				changed = true
+			}
 		}
 	}
 	if mode != "pc" {
@@ -276,6 +279,9 @@ func copyTokenState(src, dst map[string]interface{}) bool {
 			dst[k] = sv
 			changed = true
 		}
+	}
+	if ttEndViperIfEmpty(dst) {
+		changed = true
 	}
 	// 资源按名字合并：同名的改成一样，对方没有的补上，从不删（棋子独有的计数器不会被另一个棋子冲掉）
 	if sres := ttResList(src); len(sres) > 0 {

@@ -61,6 +61,10 @@ type TTLogEntry struct {
 	Hidden bool          `json:"hidden,omitempty"`
 	Ref    string        `json:"ref,omitempty"`   // reaction entries: "<action log id>:<token id>" they answer
 	Scene  string        `json:"scene,omitempty"` // kind "action": the scene it was resolved on (reactions only work there)
+
+	CheckToken string `json:"checkToken,omitempty"` // 角色卡 D20 检定的掷骰者
+	TargetID   string `json:"targetId,omitempty"`   // 公开命中时按棋子 ID 提醒目标
+
 	// attack rolls aimed at a token: target name, result vs its AC (hit/miss/crit/fumble), cover
 	Target string `json:"target,omitempty"`
 	Hit    string `json:"hit,omitempty"`
@@ -156,6 +160,9 @@ type ttOpRequest struct {
 	Mode     string                   `json:"mode"`   // init: "" / adv / dis
 	Target   string                   `json:"target"` // roll: token id the attack is aimed at
 	Cover    int                      `json:"cover"`  // roll: cover bonus to the target's AC (2 / 5)
+
+	CheckToken string `json:"checkToken"`
+
 	// roll: a hit counts as a critical (paralysed / unconscious target within 5 ft)
 	AutoCrit bool `json:"autoCrit"`
 	// action: attack / spell / ability with targets (tabletop_action.go)
@@ -400,6 +407,16 @@ func (room *TTRoom) normalize() {
 				continue
 			}
 			it["id"] = id
+			if it["kind"] == "token" && !room.canEnterInitiative(it) && ttClearInitiative(it) {
+				room.dirty = true
+			}
+		}
+		if state, _ := sc.Props["combat"].(map[string]interface{}); state != nil {
+			turn, _ := state["turn"].(string)
+			if it := sc.Items[turn]; it != nil && !room.canEnterInitiative(it) {
+				sc.restoreVisibleTurn(state)
+				room.dirty = true
+			}
 		}
 		if n := sc.migrateLegacyPortals(); n > 0 { // 旧版传送门（棋子 + 标签）改成新的传送门物件
 			log.Printf("[TABLETOP] room %s scene %s: converted %d legacy portals", room.ID, sc.ID, n)
@@ -1050,6 +1067,12 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 					item[k] = v
 				}
 			}
+			if _, hpChanged := patch["hpTemp"]; hpChanged || patch["status"] != nil {
+				ttEndViperIfEmpty(item)
+			}
+			if item["kind"] == "token" && !room.canEnterInitiative(item) {
+				ttClearInitiative(item)
+			}
 			if room.freeTerrainToken(item) {
 				item["mapBind"] = false
 				_, xMoved := patch["x"]
@@ -1183,6 +1206,12 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		}
 		changed = append(changed, sc.moveFollowers(moved, inBatch)...)
 		room.broadcastItemUpdate(changed, req.Drag)
+		if state, _ := sc.Props["combat"].(map[string]interface{}); state != nil {
+			turn, _ := state["turn"].(string)
+			if inBatch[turn] && !room.canEnterInitiative(sc.Items[turn]) {
+				room.advanceRemovedTurn(u, sc)
+			}
+		}
 		for _, x := range dmgSaves {
 			room.damageSaveHint(x[0].(map[string]interface{}), x[1].(string))
 		}
@@ -1524,6 +1553,9 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		}
 		room.Sheets[id] = sh
 		room.broadcastSheet(sh)
+		if ttFollowsMaster(sh) {
+			room.clearFollowerInitiative(u, id)
+		}
 		room.syncToTokens(sh) // 卡上的 HP / AC / 法术位 / 资源推给棋子（tabletop_sync.go）
 		if created && sh["kind"] == "pc" {
 			if n := room.linkPCTokens(sh, gm); n > 0 && !gm {
@@ -1560,6 +1592,14 @@ func (room *TTRoom) apply(u ttUser, gm bool, req *ttOpRequest) (int, string) {
 		e.Label = ttCleanName(req.Label, 40, "")
 		e.Roll = res
 		e.Hidden = req.Hidden
+		if tok := sc.Items[req.CheckToken]; tok != nil && tok["kind"] == "token" && !ttConcealed(tok) && (gm || tok["owner"] == u.name) {
+			for _, term := range res.Terms {
+				if term.Sides == 20 {
+					e.CheckToken, e.Scene = req.CheckToken, sc.ID
+					break
+				}
+			}
+		}
 		if req.Target != "" {
 			room.resolveAttack(&e, gm, req)
 		}
@@ -2241,8 +2281,9 @@ func ttCleanName(s string, max int, def string) string {
 }
 
 var ttSettingKeys = map[string]bool{
-	"mapBinding":   true,
-	"playerTokens": true, "playerDraw": true, "playerMoveOthers": true, "playerDoors": true,
+	"hintReactionNotice": true,
+	"mapBinding":         true,
+	"playerTokens":       true, "playerDraw": true, "playerMoveOthers": true, "playerDoors": true,
 	"timeStop": true, "music": true,
 	// 待机画面：玩家只看到待机图片，看不到房间内容也不能操作（standbyFor / ttStandbyPass）
 	"standby": true,

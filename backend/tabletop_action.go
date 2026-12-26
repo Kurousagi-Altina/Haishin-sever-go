@@ -50,6 +50,7 @@ type TTActionReq struct {
 	Parts         []TTDamagePart         `json:"parts"`     // extra damage of other types (weapon + 2d6 火焰, 冰风暴's 钝击 + 寒冷)
 	Mastery       string                 `json:"mastery"`   // weapon mastery (2024): 侵扰 / 削弱 / 失衡 / 推离 / 擦掠 / 横扫 / 缓速 / 迅击
 	SlotLevel     int                    `json:"slotLevel"` // spell slot spent on it (法术反制 gives it back)
+	ViperBite     int                    `json:"viperBite"` // 撕咬用已召唤灵蛇的环阶，不另耗法术位
 	Melee         bool                   `json:"melee"`     // a melee attack (防御式决斗, 顺势斩)
 	OnceDice      string                 `json:"onceDice"`  // 多目标攻击只加一次的骰子（奥法火器 +1d8）：加在第一个命中的目标上
 	Savage        bool                   `json:"savage"`    // 凶蛮打手：第一个命中的目标，武器伤害掷两次取高
@@ -116,6 +117,7 @@ type TTActionResult struct {
 	Mastery     string        `json:"mastery,omitempty"`   // weapon mastery of the attack (the client offers its follow-up)
 	CasterID    string        `json:"casterId,omitempty"`  // acting token id (push direction, Vex)
 	Spell       bool          `json:"spell,omitempty"`     // a spell (法术反制 can answer it)
+	Ongoing     bool          `json:"ongoing,omitempty"`   // 持续法术的后续行动，不能反制
 	School      string        `json:"school,omitempty"`    // spell school (manual saves re-resolve with it)
 	SlotLevel   int           `json:"slotLevel,omitempty"` // slot level spent on the spell
 	Melee       bool          `json:"melee,omitempty"`     // a melee attack
@@ -432,11 +434,32 @@ func ttApplyHP(it map[string]interface{}, delta int) (int, bool) {
 		it["hpTemp"] = temp
 	} else {
 		delete(it, "hpTemp")
+		ttEndViperIfEmpty(it)
 	}
 	if delta < 0 {
 		return delta, true // damage taken counts in full (concentration etc.)
 	}
 	return int(hp - before), true
+}
+
+// 灵蛇依赖当前临时生命。先耗尽再获得新的临时生命不会恢复灵蛇。
+func ttEndViperIfEmpty(it map[string]interface{}) bool {
+	if temp, _ := ttNum(it["hpTemp"]); temp > 0 || ttStatusLevel(it, "viper") == 0 {
+		return false
+	}
+	ttRemoveStatus(it, "viper")
+	return true
+}
+
+func ttViperLevel(it map[string]interface{}) int {
+	if temp, _ := ttNum(it["hpTemp"]); temp > 0 {
+		for _, st := range ttStatusMaps(it) {
+			if lv, ok := ttNum(st["slotLevel"]); st["id"] == "viper" && ok && lv >= 3 && lv <= 9 {
+				return int(lv)
+			}
+		}
+	}
+	return 0
 }
 
 func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, string) {
@@ -445,8 +468,14 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 		return http.StatusBadRequest, "无效的行动"
 	}
 	sc := room.activeScene()
+	if a.ViperBite != 0 {
+		if a.Kind != "attack" || !a.Spell || len(a.Targets) != 1 || a.Caster == "" || ttViperLevel(sc.Items[a.Caster]) != a.ViperBite {
+			return http.StatusBadRequest, "毒牙撕咬需要有效的剧毒灵蛇和一个目标，请重新选择行动"
+		}
+		a.SlotLevel = 0
+	}
 	res := &TTActionResult{Name: ttCleanName(a.Name, 40, "行动"), Kind: a.Kind, DamageType: ttCleanName(a.DamageType, 8, ""), Save: a.Save, DC: a.DC, Half: a.Half, KeepDmg: a.KeepDmg, CondHP: a.CondHP,
-		Mastery: ttCleanName(a.Mastery, 8, ""), Spell: a.Spell, Melee: a.Kind == "attack" && a.Melee, School: ttCleanName(a.School, 4, ""), Zone: a.Zone}
+		Mastery: ttCleanName(a.Mastery, 8, ""), Spell: a.Spell, Ongoing: a.ViperBite != 0, Melee: a.Kind == "attack" && a.Melee, School: ttCleanName(a.School, 4, ""), Zone: a.Zone}
 	if a.Zone {
 		a.Concentration = false // 区域重新结算不重新开始专注
 	}
@@ -569,6 +598,20 @@ func (room *TTRoom) applyAction(u ttUser, gm bool, req *ttOpRequest) (int, strin
 				status["rounds"] = r
 			}
 			ttCopyStatusExtras(status, a.Status)
+			if id == "viper" {
+				if a.Caster == "" || len(a.Targets) != 1 || a.Targets[0].ID != a.Caster || a.Kind != "temp" || shared == nil || shared.Total < 1 {
+					return http.StatusBadRequest, "剧毒灵蛇只能对自己施放并获得临时生命"
+				}
+				lv := a.SlotLevel
+				if lv == 0 { // 不扣位施放时仍保留选定环阶
+					selected, _ := ttNum(a.Status["slotLevel"])
+					lv = int(selected)
+				}
+				if lv < 3 || lv > 9 {
+					return http.StatusBadRequest, "剧毒灵蛇需要 3 至 9 环"
+				}
+				status["slotLevel"] = float64(lv)
+			}
 			// 「直到施放者的下一回合结束 / 开始」：记下施放者和施加时的回合（战斗中才有意义）
 			if ex, ok := a.Status["exp"].(map[string]interface{}); ok && a.Caster != "" {
 				if c, _ := sc.Props["combat"].(map[string]interface{}); c != nil {

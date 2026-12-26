@@ -417,6 +417,11 @@ func (room *TTRoom) importScenePack(pack *ttScenePack) (string, error) {
 		room.Sheets[id] = sh
 		added = append(added, sh)
 	}
+	for _, it := range sc.Items {
+		if it["kind"] == "token" && !room.canEnterInitiative(it) {
+			ttClearInitiative(it)
+		}
+	}
 	for _, a := range pack.Assets {
 		if !ttAssetRe.MatchString(a.ID) {
 			continue

@@ -6,7 +6,7 @@
     <title>跑团桌面</title>
     <link rel="icon" href="./icon.png" type="image/png">
     <link rel="stylesheet" href="css/common.css">
-    <link rel="stylesheet" href="css/tabletop.css?v=2026122302">
+    <link rel="stylesheet" href="css/tabletop.css?v=2026122315">
 </head>
 <body class="tt-body">
 
@@ -290,6 +290,7 @@
                 <div class="tt-float" id="selPanel"></div>
 
                 <div class="roll-toasts" id="rollToasts"></div>
+                <div id="reactionHints" aria-live="polite" aria-label="反应提醒"></div>
 
                 <div class="zoom-ctrl" id="viewTools">
                     <button class="tt-btn small gm-only" id="standbyBtn" title="待机画面：玩家只能看到待机图片，看不到房间里的地图、棋子、记录、角色卡，也不能做任何操作；你自己照常准备">💤 待机</button>
@@ -520,6 +521,7 @@
             <div class="rd-who" id="rdWho"></div>
             <input class="tt-input rd-label" id="rdLabel" maxlength="40" placeholder="说明">
             <div class="rd-base">基础：<b id="rdBase"></b></div>
+            <div id="rdLuckyHint" class="tt-hint" hidden>🍀 可在掷骰前使用幸运点获得优势</div>
             <div class="rd-target-row" id="rdTargetRow" style="display:none;">
                 <div class="rd-target" id="rdTarget"></div>
                 <label title="由服务器用目标的 AC（含掩护加值）判定命中，结果写进记录"><input type="checkbox" id="rdVs" checked> 对目标结算命中</label>
@@ -680,20 +682,20 @@
     </div>
 
     <script src="js/utils.js"></script>
-    <script src="js/tabletop-sheets.js?v=2026122302"></script>
-    <script src="js/tabletop-combat.js?v=2026122314"></script>
-    <script src="js/tabletop-status.js?v=2026122314"></script>
-    <script src="js/tabletop-spell-effects.js?v=2026122302"></script>
-    <script src="js/tabletop-action.js?v=2026122314"></script>
-    <script src="js/tabletop-extra.js?v=2026122303"></script>
+    <script src="js/tabletop-sheets.js?v=2026122316"></script>
+    <script src="js/tabletop-combat.js?v=2026122315"></script>
+    <script src="js/tabletop-status.js?v=2026122316"></script>
+    <script src="js/tabletop-spell-effects.js?v=2026122316"></script>
+    <script src="js/tabletop-action.js?v=2026122316"></script>
+    <script src="js/tabletop-extra.js?v=2026122315"></script>
     <script src="js/tabletop-autowall.js?v=2026122314"></script>
     <script src="js/tabletop-prep.js?v=2026122314"></script>
     <script src="js/tabletop-maps.js?v=2026122314"></script>
-    <script src="js/tabletop-dm.js?v=2026122302"></script>
-    <script src="js/tabletop-fight.js?v=2026122302"></script>
-    <script src="js/tabletop-summon.js?v=2026122302"></script>
-    <script src="js/tabletop-class.js?v=2026122314"></script>
-    <script src="js/tabletop-class2.js?v=2026122314"></script>
+    <script src="js/tabletop-dm.js?v=2026122315"></script>
+    <script src="js/tabletop-fight.js?v=2026122316"></script>
+    <script src="js/tabletop-summon.js?v=2026122315"></script>
+    <script src="js/tabletop-class.js?v=2026122316"></script>
+    <script src="js/tabletop-class2.js?v=2026122316"></script>
     <script src="js/tabletop-wspell.js?v=2026122302"></script>
     <script src="js/tabletop-gear.js?v=2026122302"></script>
     <script src="js/tabletop-avatar.js?v=2026122302"></script>
@@ -705,6 +707,6 @@
     <script src="js/tabletop-light.js?v=2026122311"></script>
     <script src="js/tabletop-group.js?v=2026122311"></script>
     <script src="js/tabletop-coc.js?v=2026122302"></script>
-    <script src="js/tabletop.js?v=2026122314"></script>
+    <script src="js/tabletop.js?v=2026122316"></script>
 </body>
 </html>

@@ -621,7 +621,7 @@ function x2DialogSync(a, caster, sh) {
     // 凶蛮打手：每回合一次武器命中掷两次伤害取高
     if (!onceBtnUsed(caster,'savKey') && a.kind === 'attack' && !a.isSpell && hintOn('hintFeat') && sheetHasEntry(s, /凶蛮打手|savageattacker/i))
         box('savage', '凶蛮打手', '每回合一次：武器命中时伤害掷两次取高（服务器自动）', !onceBtnUsed(caster, 'savKey'));
-    if (a.isSpell) {
+    if (a.isSpell && !a.viperBite) {
         // 魔能爆：光束数按角色等级（1 / 5 / 11 / 17 级 1 / 2 / 3 / 4 道），每道单独攻击，可以打同一个目标
         if (/魔能爆|eldritch\s*blast/i.test(a.name || '') && a.kind === 'attack' && !a.beamsSet) {
             var lvl = parseInt(s.level, 10) || 1, beams = lvl >= 17 ? 4 : lvl >= 11 ? 3 : lvl >= 5 ? 2 : 1;
@@ -794,7 +794,7 @@ var AUTO_SWITCH = [
     [/回气|动作如潮|不屈|战术思维|战术转进|究明攻击|巨人之力|符文|^精通重击|^高效重击/, 'hcFighter'],
     [/功力|武艺|疾风连击|坚强防御|疾步如风|拨挡|震慑拳|圆融自在|元素同调|四象|运转周天/, 'hcMonk'],
     [/神圣火花|驱散亡灵|神圣打击|强力施法|神圣干预|战争祭司|导引打击|战神祝福/, 'hcCleric'],
-    [/荒野变形|荒野伙伴|荒野复苏|原力蛮击|星图|星耀形态|宇宙预兆/, 'hcDruid'],
+    [/荒野变形|荒野伙伴|荒野复苏|原力蛮击|星图|星耀形态|starryform|宇宙预兆/i, 'hcDruid'],
     [/奥术回想|招牌法术|预兆|专业预言|天眼通/, 'hcWizard'],
     [/自我修复|灵光一闪|魔能炮台|奥法火器|要塞阵地/, 'hcArtificer'],
     [/圣疗|至圣斩|圣武斩|神圣感知|征服|守望|信实坐骑|^弃绝众敌/, 'hcPaladin'],
@@ -979,8 +979,16 @@ function sheetReimportSync(old, sh) {
 var FEAT_ROUTES = [[/咒剑诅咒|hexblade'?s\s*curse/i, 'cx-wl-curse'], [/^圣疗$|lay\s*on\s*hands/i, 'cx-pl-loh'], [/^先天术法$|innate\s*sorcery/i, 'cx-so-innate'],
     [/^紫龙新兵$|振军战吼/i, 'cx-ft-rally'], [/^引导神力-征服$/, 'cx-pl-conq'], [/^引导神力-守望$/, 'cx-pl-will'], [/^弃绝众敌$|abjure\s*foes/i, 'cx-pl-foes'], [/^鲁莽攻击$|reckless\s*attack/i, function(c) { classSelAct('cf-reckless', [c.id]); return ''; }], [/^混乱之潮$/, 'cx-so-tides'], [/^邪魔活力$/, 'cx-wl-vigor'], [/^秘法回流$/, 'cx-wl-cunning'], [/^魔能炮台$|eldritch\s*cannon/i, 'cx-ar-cannon'],
     [/^荒野变形$|^wild\s*shape$/i, function(c) { return hasStatus(c, 'wildshape') ? 'cx-dr-wsend' : 'cx-dr-ws'; }], [/^荒野伙伴$|^wild\s*companion$/i, 'cx-dr-companion']]; // 荒野变形：直接对自己（扣次数、挂状态、临时生命），已变形时 = 结束
+function isStarryEntry(sh, name) {
+    return /星耀形态|starry\s*form/i.test(name) && clsOn('hcDruid') && druidLv(sh) >= 3 && isStars(sh);
+}
 function featRoute(sh, name, caster) {
     var n = String(name || '').replace(/\s|。$/g, '');
+    if (isStarryEntry(sh, n)) {
+        if (!caster || caster.sheet !== sh.id || !canEdit(caster)) notice('请先把此角色放到地图上并选择可操作的棋子', true);
+        else pickStarryForm(caster, sh);
+        return true;
+    }
     var r = FEAT_ROUTES.filter(function(x) { return x[0].test(n); })[0];
     if (!r || !caster || !canEdit(caster) || featKind(n, sh) !== 'auto') return false; // 自动化关着：按普通特性处理
     cxSelAct(typeof r[1] === 'function' ? r[1](caster, sh) : r[1], [caster.id]); // 走各职业的按钮流程（含奇械师的 cx-ar-*）

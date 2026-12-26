@@ -9,7 +9,7 @@
 var STD_CELLS = [0.5, 1, 2, 3, 4];
 var SIZE_OPTS = [['', '按图片'], ['0.5', '微型'], ['1', '小型 / 中型'], ['2', '大型'], ['3', '巨型'], ['4', '超巨型']];
 var target = { id: '' };      // 本机选中的攻击目标
-var coverCache = { key: '', info: null };
+var coverCache = { key: '', targets: new Map() };
 var lastTurn = null;
 
 // ===== 体型 / 占格 =====
@@ -354,11 +354,13 @@ function segHitsRect(ax, ay, bx, by, x0, y0, x1, y1) {
 // 攻击者取最有利的起点。连线穿过其他生物的判定圆 = 半身掩护。
 function coverInfo(att, tgt) {
     if(typeof sameTerrainLayer==='function' && !sameTerrainLayer(att,tgt)) return {level:-1,dist:creatureDist(att,tgt),by:'',walls:0};
-    var key = wallsVersion + '|' + att.id + '|' + tgt.id + '|' + num(scene.props.gridScale, 5) + measureRule() + '|' +
-        sortedItems().filter(function(t) { return t.kind === 'token'; }).map(function(t) {
-            return [t.id, Math.round(t.x), Math.round(t.y), t.w || 0, t.h || 0, t.hitR || '', t.fp || '', t.hp, t.hpMax, t.hidden ? 1 : 0].join(',');
+    var tokens = sortedItems().filter(function(t) { return t.kind === 'token'; });
+    var key = [scene.id, wallsVersion, att.id, terrainLayerId(att), gridSize(), num(scene.props.gridScale, 5), measureRule()].join('|') + '|' +
+        tokens.map(function(t) {
+            return [t.id, terrainLayerId(t), t.x, t.y, t.w, t.h, t.hitR, t.fp, t.hp, t.hpMax, t.hidden, outOfPlay(t), t.label].join(',');
         }).join(';');
-    if (coverCache.key === key) return coverCache.info;
+    if (coverCache.key !== key) coverCache = { key: key, targets: new Map() };
+    if (coverCache.targets.has(tgt.id)) return coverCache.targets.get(tgt.id);
     var a = tokenCenter(att), b = tokenCenter(tgt), ra = hitPx(att) * 0.9, rt = hitPx(tgt) * 0.9;
     var ring = function(c, r) { return [[c.x + r, c.y], [c.x - r, c.y], [c.x, c.y + r], [c.x, c.y - r]]; };
     var pad = Math.max(ra, rt) + gridSize();
@@ -383,7 +385,7 @@ function coverInfo(att, tgt) {
     var level = best === 0 ? 0 : best <= 2 ? 2 : best === 3 ? 5 : -1; // -1 = 完全掩护
     var by = '';
     if (level >= 0 && level < 2) {
-        sortedItems().some(function(t) {
+        tokens.some(function(t) {
             if (t.kind !== 'token' || t.id === att.id || t.id === tgt.id || !sameTerrainLayer(t,att) || (t.hidden && !me.gm) || !isCreature(t) || outOfPlay(t) || !visibleToMe(t)) return false; // 尸体不提供掩护
             var c = tokenCenter(t);
             if (distToSeg(c.x, c.y, a.x, a.y, b.x, b.y) < hitPx(t)) { by = t.label || '其他生物'; return true; }
@@ -392,7 +394,7 @@ function coverInfo(att, tgt) {
         if (by) level = 2;
     }
     var info = { level: level, dist: creatureDist(att, tgt), by: by, walls: best };
-    coverCache = { key: key, info: info };
+    coverCache.targets.set(tgt.id, info);
     return info;
 }
 
@@ -434,8 +436,14 @@ function visibleToMe(t) {
     return !fogCovers(c.x, c.y, terrainLayerId(t));
 }
 
-function coverText(level) {
-    return level === 2 ? '半身掩护（AC +2）' : level === 5 ? '四分之三掩护（AC +5）' : level < 0 ? '完全掩护（无法直接攻击）' : '无掩护';
+function coverText(level, dex) {
+    if (level < 0) return '完全掩护（无法直接攻击）';
+    if (!level) return '';
+    return (level === 2 ? '半身掩护' : '四分之三掩护') + '（' + (dex ? '敏捷豁免' : 'AC') + ' +' + level + '）';
+}
+
+function targetDistanceText(info) {
+    return fmtDist(info.dist) + (info.level ? ' · ' + coverText(info.level).replace(/（.*）/, '') : '');
 }
 
 // 攻击描述里的触及 / 射程：「触及5尺」「射程 80/320」「投掷（射程 20/60）」；近战武器默认触及 5 尺
@@ -473,7 +481,8 @@ function hostileAdjacent(att) {
 
 // 掷骰确认框里的目标说明；返回 { target, cover, html, dis, blocked }
 function attackContext(o) {
-    var tgt = targetToken(), att = o.caster && scene.items[o.caster.id] || attackerToken();
+    var source = o.caster || o.checkToken;
+    var tgt = targetToken(), att = source && scene.items[source.id] || attackerToken();
     if (!tgt) return null;
     var ctxInfo = { target: tgt, cover: 0, dis: false, blocked: false, lines: [] };
     var name = escapeHtml(tgt.label || '目标');
@@ -482,11 +491,11 @@ function attackContext(o) {
         return ctxInfo;
     }
     var ci = coverInfo(att, tgt);
-    if (!hintOn('autoCover') && ci.level > 0) ci.level = 0; // 房间关了「自动掩护」：只显示距离，不加掩护
+    if (!hintOn('autoCover') && ci.level >= 0) ci = {level: 0, dist: ci.dist}; // 不修改缓存
     ctxInfo.cover = ci.level > 0 ? ci.level : 0;
     ctxInfo.blocked = ci.level < 0;
     ctxInfo.lines.push('🎯 <b>' + name + '</b> · 距 ' + escapeHtml(att.label || '攻击者') + ' ' + escapeHtml(fmtDist(ci.dist)));
-    ctxInfo.lines.push(escapeHtml(coverText(ci.level)) + (ci.by ? '（' + escapeHtml(ci.by) + ' 挡在中间）' : ''));
+    if (ci.level) ctxInfo.lines.push(escapeHtml(coverText(ci.level)) + (ci.by ? '（' + escapeHtml(ci.by) + ' 挡在中间）' : ''));
     var v = rangeVerdict(o.range, ci.dist);
     if (v) {
         ctxInfo.lines.push('<span class="' + (v.ok ? (v.dis ? 'warn' : 'ok') : 'bad') + '">' + escapeHtml(v.text) + '</span>');
@@ -535,7 +544,7 @@ function drawTarget() {
         ctx.strokeStyle = ci.level < 0 ? 'rgba(158,158,158,0.9)' : 'rgba(255,82,82,0.85)';
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
         ctx.restore();
-        drawLabel(fmtDist(ci.dist) + (ci.level ? ' · ' + coverText(ci.level).replace(/（.*）/, '') : ''), (a.x + b.x) / 2, (a.y + b.y) / 2, ci.level < 0 ? '#bdbdbd' : '#ff8a80');
+        drawLabel(targetDistanceText(ci), (a.x + b.x) / 2, (a.y + b.y) / 2, ci.level < 0 ? '#bdbdbd' : '#ff8a80');
         return;
     }
     ctx.restore();
@@ -547,7 +556,17 @@ function combatState() {
     return c && c.turn ? c : null;
 }
 
-function inInit(it) { return it.kind === 'token' && it.init != null && it.init !== '' && isFinite(parseFloat(it.init)); }
+function canEnterInitiative(it) { return !!it && it.kind === 'token' && !it.hidden && !followsMaster(it); }
+function inInit(it) { return canEnterInitiative(it) && it.init != null && it.init !== '' && isFinite(parseFloat(it.init)); }
+
+// 隐藏和移出先攻一起写入，撤销时也能恢复原先攻。
+function clearInitiativeFields(patch, creating) {
+    ['init', 'initRolled', 'initTie', 'initHidden', 'initD20', 'initB', 'turnStart'].forEach(function(k) {
+        if (creating) delete patch[k];
+        else patch[k] = null;
+    });
+    return patch;
+}
 
 // 在先攻条中对玩家隐藏：GM 设置的，或 GM 控制的生物正处于「躲藏」（玩家端收不到这些先攻数据）
 function initHiddenFor(it) { return !!it.initHidden || (!it.owner && hasStatus(it, 'hidden')); }
@@ -595,18 +614,21 @@ function promptManualInit() {
         '。在「⚔ 战斗」页点 🎲 掷先攻（可选普通 / 优势 / 劣势）', false, 12000);
 }
 
+function initiativeJoinPatch(it) {
+    if (!canEnterInitiative(it) || !canEdit(it) || inInit(it)) return null;
+    var p = { id: it.id, init: 0, initTie: Math.random() };
+    if (me.gm && gmPref('ttInitHidden', false)) p.initHidden = true;
+    return p;
+}
+
 function joinInit(ids) {
-    var patches = ids.map(function(id) { return scene.items[id]; }).filter(function(it) {
-        return it && it.kind === 'token' && canEdit(it) && !inInit(it);
-    }).map(function(it) {
-        var p = { id: it.id, init: 0, initTie: Math.random() };
-        if (me.gm && gmPref('ttInitHidden', false)) p.initHidden = true;
-        return p;
-    });
+    var patches = ids.map(function(id) { return initiativeJoinPatch(scene.items[id]); }).filter(Boolean);
     if (!patches.length) {
         var picked = ids.filter(function(id) { var it = scene.items[id]; return it && it.kind === 'token'; });
         notice(!picked.length ? '先在地图上选中要加入先攻的棋子' : picked.some(function(id) { return !canEdit(scene.items[id]); }) ?
-            '只能把自己控制的棋子加入先攻' : '选中的棋子已经在先攻里了', true);
+            '只能把自己控制的棋子加入先攻' : picked.some(function(id) { return scene.items[id].hidden; }) ?
+            '隐藏的棋子不能加入先攻，请先显示' : picked.some(function(id) { return followsMaster(scene.items[id]); }) ?
+            '随从在主控回合行动，独立行动请先切换为独立先攻' : '选中的棋子已经在先攻里了', true);
         return;
     }
     patchItems(patches);
@@ -633,15 +655,20 @@ function moveInit(id, dir) {
 function leaveInit(id) {
     var it = scene.items[id];
     if (!it || !canEdit(it)) return;
-    patchItems([{ id: id, init: null, initRolled: null, initHidden: null }]);
+    patchItems([clearInitiativeFields({ id: id })]);
     renderCombat();
 }
 
 function rollInit(ids, mode) {
-    ids = ids.filter(function(id) { return scene.items[id] && canEdit(scene.items[id]); });
+    ids = ids.filter(function(id) { return canEnterInitiative(scene.items[id]) && canEdit(scene.items[id]); });
     if (!ids.length) return;
-    op({ op: 'init', action: 'roll', ids: ids, mode: mode || advMode || '', hidden: false });
+    var body = { op: 'init', action: 'roll', ids: ids, mode: mode || advMode || '', hidden: false };
+    var sceneId = scene.id;
+    var result = afterItemUpdates().then(function(ok) {
+        if (ok && scene.id === sceneId) return op(body);
+    });
     if (advMode) { advMode = ''; renderDiceButtons(); }
+    return result;
 }
 
 function combatAction(action) {
@@ -709,8 +736,8 @@ function renderCombat() {
                 '<button class="tt-btn small danger" data-cact="ambush"' + (order.length ? '' : ' disabled') + ' title="突袭开战：全员显示「伏击」">伏击</button>' +
                 '<button class="tt-btn small primary" data-cact="start"' + (order.length ? '' : ' disabled') + '>开始战斗</button>' : '') + '</div>';
     }
-    var unrolled = order.filter(function(t) { return !t.initRolled && canEdit(t) && autoInitOK(t); });
-    var waitInit = order.filter(function(t) { return !t.initRolled && t.manualInit && !(!me.gm && t.owner === me.name); });
+    var unrolled = order.filter(function(t) { return initPending(t) && canEdit(t) && autoInitOK(t); });
+    var waitInit = order.filter(function(t) { return initPending(t) && t.manualInit && !(!me.gm && t.owner === me.name); });
     h += '<div class="lobby-row" style="gap:6px;">' +
         '<button class="tt-btn small" data-cact="join" title="把地图上选中的棋子加入先攻">加入选中棋子</button>' +
         '<button class="tt-btn small" data-cact="custom" title="手动填写一个攻击 / 法术 / 治疗，在地图上选目标并自动结算">⚡ 自定义行动</button>' +
@@ -726,8 +753,8 @@ function renderCombat() {
             (edit ? '<input class="tt-input init-val" type="number" step="any" placeholder="0" data-init="' + escapeHtml(it.id) + '" value="' + initInputValue(it) + '" title="先攻值' + (initBreak(it) ? '：' + initText(it) : '') + '">' :
                 '<span class="init-val">' + num(it.init, 0) + '</span>') +
             '<div class="init-info" data-focus="' + escapeHtml(it.id) + '" title="定位到棋子"><div class="name">' + (active ? '▶ ' : '') + escapeHtml(it.label || '未命名') +
-            (it.hidden ? ' <span class="tt-hint">隐藏</span>' : initHiddenFor(it) ? ' <span class="tt-hint" title="玩家的先攻条里看不到它">先攻隐藏</span>' : '') +
-            (!it.initRolled ? ' <span class="tt-hint">' + (it.manualInit ? '自己掷' : '未掷') + '</span>' : '') +
+            (initHiddenFor(it) ? ' <span class="tt-hint" title="玩家的先攻条里看不到它">先攻隐藏</span>' : '') +
+            (initPending(it) ? ' <span class="tt-hint">' + (it.manualInit ? '自己掷' : '未掷') + '</span>' : '') +
             statusList(it).map(function(s) { return ' <span title="' + escapeHtml(statusLabel(s)) + '">' + escapeHtml(statusIcon(s)) + '</span>'; }).join('') + '</div>' +
             '<div class="sub">' + hpMini(it) + (it.ac != null && it.ac !== '' ? '<span class="ac-mini" title="护甲等级">🛡' + escapeHtml(String(it.ac)) + '</span>' : '') +
             '<span class="tt-hint">' + (initBreak(it) ? '先攻 ' + initText(it) : '先攻加值 ' + (signed(initBonus(it)) || '+0')) + '</span>' +
@@ -775,7 +802,7 @@ function onCombatPaneClick(e) {
         renderCombatHud();
         break;
     case 'rollall':
-        rollInit(initOrder().filter(function(t) { return !t.initRolled && canEdit(t) && autoInitOK(t); }).map(function(t) { return t.id; }));
+        rollInit(initOrder().filter(function(t) { return initPending(t) && canEdit(t) && autoInitOK(t); }).map(function(t) { return t.id; }));
         break;
     }
 }
@@ -797,7 +824,7 @@ function onCombatPaneChange(e) {
 // 属性面板、战斗栏和上下移动统一处理。清除旧骰面，保留同值排序用的加值。
 function setManualInit(id, v, tie) {
     var it = scene.items[id];
-    if (!it || !canEdit(it) || !isFinite(v)) return;
+    if (!canEnterInitiative(it) || !canEdit(it) || !isFinite(v)) return;
     var patch = { id: id, init: v, initRolled: true, initD20: null };
     if (tie != null) patch.initTie = tie;
     patchItems([patch]);
@@ -830,7 +857,7 @@ function renderCombatHud() {
             var down = (t.hpMax > 0 && num(t.hp, t.hpMax) <= 0) || hasStatus(t, 'dead');
             var cls = 'init-chip' + (c && t.id === c.turn ? ' active' : '') + (t.owner && t.owner === me.name ? ' mine' : '') +
                 (t.hidden || initHiddenFor(t) ? ' hid' : '') + (down ? ' down' : '');
-            var tip = escapeHtml((t.label || '未命名') + ' · 先攻 ' + (initText(t) || num(t.init, 0)) + (t.hidden ? ' · 地图上隐藏：不参与判定，轮到时跳过（显示出来后恢复）' : initHiddenFor(t) ? ' · 玩家看不到' : ''));
+            var tip = escapeHtml((t.label || '未命名') + ' · 先攻 ' + (initText(t) || num(t.init, 0)) + (initHiddenFor(t) ? ' · 玩家看不到' : ''));
             var col = escapeHtml(t.color || (t.owner ? '#1e88e5' : '#c62828'));
             var kb = initBreak(t), ib = kb ? '<span class="ib">' + kb.d + (signed(kb.b) || '+0') + '</span>' :
                 t.initRolled ? '<span class="ib">手动' + (portrait ? ' ' + num(t.init, 0) : '') + '</span>' : '';
@@ -867,7 +894,7 @@ function renderCombatHud() {
     if (tgt) {
         var att = attackerToken(), ci = att ? coverInfo(att, tgt) : null;
         parts.push('<div class="hud-line hud-target">🎯 ' + escapeHtml(tgt.label || '目标') +
-            (ci ? ' · ' + escapeHtml(fmtDist(ci.dist)) + ' · ' + escapeHtml(coverText(ci.level).replace(/（.*）/, '')) : '') +
+            (ci ? ' · ' + escapeHtml(targetDistanceText(ci)) : '') +
             ' <i data-cact="untarget" title="取消目标">✕</i></div>');
     }
     var zp = zonePrompts.filter(function(p) { var z = scene.items[p.z]; return z && scene.items[p.t]; });
@@ -930,6 +957,9 @@ function onCombatChanged() {
         var cur = c && scene.items[c.turn];
         if (lastTurn !== null && c) zoneTurnPrompts(String(lastTurn).split('#')[0], c.turn); else zonePrompts = [];
         if (lastTurn !== null && c) {
+            var ended = scene.items[String(lastTurn).split('#')[0]];
+            if (ended && ended.id !== c.turn) displayReactionHints(reactionFeatureChoices(ended, 'end'));
+            if (cur) displayReactionHints(reactionFeatureChoices(cur, 'start'));
             if (cur && cur.owner === me.name) notice('⚔ 轮到你了：' + (cur.label || ''), false, 4000);
             else {
                 // 下一位是自己的棋子：提前提醒
@@ -1048,7 +1078,9 @@ function combatPanelHtml(it, row) {
     h += quickCheckRowHtml(it, row); // 检定 / 豁免 / 技能快捷掷骰
     h += row('AC', '<input class="tt-input narrow" data-prop="ac" type="number" min="0" value="' + (it.ac != null ? escapeHtml(String(it.ac)) : '') + '" placeholder="—">' +
         '<span class="tt-hint">' + (it.owner ? '' : '玩家看不到') + '</span>');
-    if (inInit(it)) {
+    if (followsMaster(it)) {
+        h += row('先攻', '<span class="tt-hint">跟随主控，在主控回合行动</span>');
+    } else if (inInit(it)) {
         h += row('先攻', '<input class="tt-input narrow" data-prop="init" type="number" step="any" placeholder="0" value="' + initInputValue(it) + '">' +
             '<span class="tt-hint">加值</span><input class="tt-input narrow" data-prop="initMod" type="number" value="' + (it.initMod != null ? it.initMod : '') + '" placeholder="' + initBonus(it) + '">' +
             '<button class="tt-btn small" data-act="initroll" title="掷先攻">🎲</button>' +
@@ -1057,7 +1089,7 @@ function combatPanelHtml(it, row) {
             (initBreak(it) ? '<span class="tt-hint">' + escapeHtml(initText(it)) + '</span>' : ''));
         if (me.gm) h += row('', '<label title="玩家的先攻条和战斗栏里看不到这个单位（地图上仍可见）"><input type="checkbox" data-prop="initHidden"' + (it.initHidden ? ' checked' : '') + '> 在玩家的先攻条中隐藏</label>');
     } else {
-        h += row('先攻', '<button class="tt-btn small" data-act="initjoin">加入先攻</button>' +
+        h += row('先攻', (it.hidden ? '<span class="tt-hint">显示后可加入</span>' : '<button class="tt-btn small" data-act="initjoin">加入先攻</button>') +
             '<span class="tt-hint">加值</span><input class="tt-input narrow" data-prop="initMod" type="number" value="' + (it.initMod != null ? it.initMod : '') + '" placeholder="' + initBonus(it) + '">');
     }
     // 资源（法术位、职业资源…）

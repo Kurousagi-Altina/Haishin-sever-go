@@ -88,7 +88,7 @@ function onSheetPaneClick(e) {
             req.attack = true;
             req.range = b.dataset.range != null ? parseAttackRange(b.dataset.range) : null;
         }
-        if (!req.attack && sh) req.checkToken = casterFor(sh);
+        if (sh) req.checkToken = casterFor(sh);
         if (e.shiftKey) quickRoll(req);
         else openRollDialog(req);
         return;
@@ -140,6 +140,7 @@ function onSheetPaneClick(e) {
     case 'slot': changeSlot(sh, parseInt(b.dataset.idx, 10), parseInt(b.dataset.delta, 10)); break;
     case 'res': changeResource(sh, parseInt(b.dataset.idx, 10), parseInt(b.dataset.delta, 10)); break;
     case 'cast': e.preventDefault(); castFromSheet(sh, b.dataset); break;
+    case 'viper-bite': openViperBite(casterFor(sh), sh); break;
     case 'wedit': weaponEditDialog(sheets[sh.id] || sh, parseInt(b.dataset.idx, 10)); break;
     case 'wadd': weaponEditDialog(sheets[sh.id] || sh, -1); break;
     case 'multi': e.preventDefault(); openMultiattack(sh, +b.dataset.sec, +b.dataset.idx); break;
@@ -306,6 +307,14 @@ function openSheet(id, tokenId) {
     renderSheets();
 }
 
+// 只更新灵蛇按钮，避免棋子状态变化时重绘整张角色卡、打断输入。
+function syncViperButton() {
+    if (sheetView.mode !== 'sheet') return;
+    var sh = currentSheet(), btn = $('sheetPane').querySelector('[data-act="viper-bite"]');
+    if (!sh || !btn) return;
+    var tok = casterFor(sh);
+    btn.style.display = tok && tok.sheet === sh.id && canEdit(tok) && viperLevel(tok) ? '' : 'none';
+}
 function renderSheets() {
     var pane = $('sheetPane');
     if (!pane) return;
@@ -457,9 +466,12 @@ function sheetHtml(sh, preview) {
         });
         if (sh.spells && sh.spells.length) {
             h += '<div class="spell-chips">' + sh.spells.map(function(s, si) {
+                var viper = !preview && isViperSpell(s.name), caster = viper && casterFor(sh);
+                var bite = caster && caster.sheet === sh.id && canEdit(caster) && viperLevel(caster);
                 return '<span class="spell-pair"><button class="tt-btn small" data-act="spell" data-name="' + escapeHtml(s.name) + '" data-level="' + escapeHtml(String(s.level == null ? '' : s.level).trim()) + '" title="查看法术效果">' +
                     (s.level === '0' || s.level === 0 ? '戏法·' : s.level ? s.level + '环·' : '') + escapeHtml(s.name) + '</button>' +
-                    '<button class="tt-btn small cast-btn" data-act="cast" data-kind="spell" data-idx="' + si + '" title="施放：显示范围 / 选择目标并自动结算">⚡</button></span>';
+                    '<button class="tt-btn small cast-btn" data-act="cast" data-kind="spell" data-idx="' + si + '" title="施放：显示范围 / 选择目标并自动结算">⚡</button>' +
+                    (viper ? '<button class="tt-btn small" data-act="viper-bite"' + (bite ? '' : ' style="display:none"') + ' title="魔法动作，50 尺，不再扣法术位">毒牙撕咬</button>' : '') + '</span>';
             }).join('') + '</div>';
         }
         h += '</div>';
@@ -485,14 +497,16 @@ function sheetHtml(sh, preview) {
         h += '<div class="side-section"><h5>' + escapeHtml(sec.title) + '</h5>' + sec.entries.map(function(en, ei) {
             var label = (en.name || sec.title).replace(/。$/, '');
             var multiBtn = /多重攻击|multiattack/i.test(en.name || '') ? '<button class="tt-btn small cast-btn" data-act="multi" data-sec="' + si + '" data-idx="' + ei + '" title="列出这次多重攻击要做的攻击，逐个结算">⚡</button>' : '';
-            return '<div class="entry">' + (multiBtn || (!en.noCast && entryActionable(en.text) ? '<button class="tt-btn small cast-btn" data-act="cast" data-kind="entry" data-sec="' + si + '" data-idx="' + ei + '" title="选择目标、显示范围并自动结算">⚡</button>' : '')) +
+            var starry = !preview && isStarryEntry(sh, en.name);
+            return '<div class="entry">' + (multiBtn || (!en.noCast && (starry || entryActionable(en.text)) ? '<button class="tt-btn small cast-btn" data-act="cast" data-kind="entry" data-sec="' + si + '" data-idx="' + ei + '" title="' + (starry ? '选择星座' : '选择目标、显示范围并自动结算') + '">' + (starry ? '选星座' : '⚡') + '</button>' : '')) +
                 (en.name ? '<b>' + escapeHtml(en.name.replace(/。$/, '')) + '。</b>' : '') + rollify(en.text, label) + '</div>';
         }).join('') + '</div>';
     });
 
     if (sh.features && sh.features.length) {
         h += '<div class="side-section"><h5>特性与专长</h5>' + sh.features.map(function(f, fi) {
-            return '<details class="feature"><summary>' + escapeHtml(f.name) + (entryActionable(f.text) ? ' <button class="tt-btn small cast-btn" data-act="cast" data-kind="feat" data-idx="' + fi + '" title="选择目标并自动结算">⚡</button>' : '') +
+            var starry = !preview && isStarryEntry(sh, f.name);
+            return '<details class="feature"><summary>' + escapeHtml(f.name) + (starry || entryActionable(f.text) ? ' <button class="tt-btn small cast-btn" data-act="cast" data-kind="feat" data-idx="' + fi + '" title="' + (starry ? '选择星座' : '选择目标并自动结算') + '">' + (starry ? '选星座' : '⚡') + '</button>' : '') +
                 '</summary><div class="entry-text">' + rollify(f.text, f.name) + '</div></details>';
         }).join('') + '</div>';
     }
@@ -588,7 +602,7 @@ function placeSheetTokenNow(sh, asset, carry) {
     var extra = carry ? carryInto(it, carry) : [];
     if (carry) { if (me.gm && carry.token.hidden) it.hidden = true; } // 从别的地图带过来：原来公开就公开
     else if (me.gm && gmPref('ttPlaceHidden', true) && !it.owner && sh.kind !== 'summon') it.hidden = true; // GM 从资料拉出来的棋子默认先对玩家隐藏（已分配给玩家的角色除外）
-    var joining = me.gm && combatState() && sh.kind !== 'item' && !(sh.kind === 'summon' && sh.initMode !== 'own'); // 跟随主控的随从在主控回合行动，不自动掷先攻
+    var joining = me.gm && combatState() && sh.kind !== 'item' && canEnterInitiative(it);
     var prevTok = sortedItems().filter(function(t) { return t.sheet === sh.id && t.kind === 'token'; })[0];
     if (prevTok && prevTok.manualInit) it.manualInit = true; // 同一角色的其他棋子设了自己掷先攻
     if (prevTok && prevTok.manualSave) it.manualSave = true;

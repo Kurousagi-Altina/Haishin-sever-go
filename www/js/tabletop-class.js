@@ -109,6 +109,8 @@ function isShifter(sh) { return !!sh && (/化兽者|shifter/i.test(String(sh.rac
 // ===== 属性面板「职业」行：追加的按钮 =====
 function cxPanelBtns(it, sh) {
     var b = [], f = clsLv(sh, '战士'), pb = sheetProf(sh), F = clsOn('hcFighter');
+    var viper = viperLevel(it);
+    if (viper) b.push(cxBtn('cx-viper-bite', '🐍 毒牙撕咬（' + (viper - 2) + 'd6）', '剧毒灵蛇 · 魔法动作，50 尺远程法术攻击，不再扣法术位'));
     if (F && f >= 2 && sheetHasEntry(sh, RE_WIND))
         b.push(cxBtn('cx-tmind', '🧠 战术思维', '战术思维（战士 2 级）：属性检定失败时花一次回气，掷 1d10 加到检定结果上；加上后仍然失败就不消耗（把回气加回去）'));
     if (F && f >= 9)
@@ -142,6 +144,9 @@ function cxSelAct(act0, ids) {
     if (endM) { cxDropStatus(it, endM[1]); if (endM[1] === 'dflight' || endM[1] === 'thirdeye') notice('已结束'); act0 = ''; }
     if (monkSelAct(act0, it, sh) || casterSelAct(act0, it, sh) || x2SelAct(act0, it, sh)) act0 = ''; // 武僧 / 施法职业 / 圣武士·术士·魔契师（下面的 switch 不再处理）
     switch (act0) {
+    case 'cx-viper-bite':
+        openViperBite(it, sh);
+        break;
     case 'cx-tmind':
         if (!cxSpend(it, RE_WIND, '回气', byLevel(CF.windUses, f || 1))) break;
         sheetRoll(sh, '战术思维（加到失败的属性检定上）', '1d10');
@@ -252,7 +257,7 @@ function cxTargetBtns(e, t, r) {
             var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
             if (!clsOn('hcFighter') || !osh || !mineTok(o) || !isCreatureToken(o) || !canReact(o) || o.id === r.casterId || !isRuneKnight(osh)) return;
             var atk = r.casterId && scene.items[r.casterId];
-            if (!atk || !hostileTo(o, atk)) return; // 攻击者得在这张地图上，而且是敌人（队友的攻击不用改）
+            if (!atk || !sameTerrainLayer(o, tok) || !sameTerrainLayer(o, atk) || !hostileTo(o, atk)) return;
             var d = o.id === tok.id ? 0 : creatureDist(o, tok);
             if (o.id !== tok.id && clsLv(osh, '战士') >= 7 && d <= 60 && !cxRefUsed(hitRef(e,t) + ':rs') && cxHas(o, RE_RSHIELD, '符文之盾', sheetProf(osh)))
                 h += btn('rshield', '符文之盾（' + escapeHtml(chipName(o.label)) + '）', '符文之盾（反应）：让攻击者重掷 d20 并采用新结果；不再命中则这次伤害和状态作废', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':rs') + '"');
@@ -622,7 +627,7 @@ var RE_PRIMAL = /原力蛮击|primal\s*strike/i, RE_OMEN = /宇宙预兆|cosmic\
 var STARRY = { archer: ['射手', '🏹'], chalice: ['圣杯', '🏆'], dragon: ['巨龙', '🐉'] };
 function druidLv(sh) { return clsLv(sh, '德鲁伊'); }
 function wsMax(sh) { return byLevel(WS_USES, Math.max(2, druidLv(sh))); }
-function isStars(sh) { return hasSub(sh, RE_STARS); }
+function isStars(sh) { return hasSub(sh, RE_STARS) || sheetHasEntry(sh, RE_STARS); }
 function primalStrike(sh) { return druidLv(sh) >= 7 && sheetHasEntry(sh, RE_PRIMAL) ? (druidLv(sh) >= 15 ? '2d8' : '1d8') : ''; }
 function starryOf(it) { return statusList(it).filter(function(s) { return s.id === 'starry'; })[0] || null; }
 function starDie(sh) { return druidLv(sh) >= 10 ? '2d8' : '1d8'; }
@@ -631,13 +636,42 @@ function starryStatus(sh, form) {
     if (druidLv(sh) >= 14) st.resist = ['钝击', '穿刺', '挥砍']; // 灿若繁星
     return st;
 }
+// 棋子面板和角色卡共用选项。低级换座要重新激活，闪烁星座只改变当前星座。
+function starryChoices(it, sh) {
+    var dl = druidLv(sh), star = starryOf(it), free = star && dl >= 10;
+    if (!clsOn('hcDruid') || dl < 3 || !isStars(sh)) return [];
+    var left = cxLeft(it, RE_WS, '荒野变形', wsMax(sh));
+    var tips = {
+        archer: '射手座：' + (free ? '用附赠动作' : '变身时和之后每回合用附赠动作') + '对 60 尺内一个生物进行远程法术攻击，命中造成 ' + starDie(sh) + ' + 感知调整值 光耀伤害',
+        chalice: '圣杯座：用法术位施放治疗法术时，你或 30 尺内另一个生物额外恢复 ' + starDie(sh) + ' + 感知调整值 生命值（治疗结算后记录里有按钮）',
+        dragon: '巨龙座：智力 / 感知检定和维持专注的体质豁免，d20 掷出 9 或更低都视为 10（专注豁免自动生效）' + (dl >= 10 ? '；获得 20 尺飞行速度并可悬浮' : '')
+    };
+    var cost = free ? '闪烁星座：自己回合开始时免费换座，保留剩余时间' :
+        '附赠动作，消耗 1 次荒野变形（剩 ' + left + '）' + (star ? '，重新计时 10 分钟' : '，持续 10 分钟');
+    return Object.keys(STARRY).filter(function(k) { return !star || star.form !== k; }).map(function(k) {
+        return { value: (free ? 'cx-dr-swap-' : 'cx-dr-star-') + k,
+            label: STARRY[k][1] + (star ? ' 换为' : ' 星耀·') + STARRY[k][0] + (free ? '（免费）' : star ? '（耗1次变形）' : '（' + left + '）'),
+            cost: cost, title: tips[k] + (dl >= 14 ? '；灿若繁星：期间钝击 / 穿刺 / 挥砍抗性' : '') };
+    });
+}
+function pickStarryForm(it, sh) {
+    var choices = starryChoices(it, sh), star = starryOf(it);
+    if (!choices.length) return;
+    ttAsk({ title: '星耀形态 · 选择星座', choices: choices,
+        text: (star ? '当前为' + star.name + '。' : '') + choices[0].cost + '。'
+    }).then(function(act) {
+        var tok = scene.items[it.id];
+        if (act && tok && tok.sheet === sh.id && canEdit(tok)) cxSelAct(act, [tok.id]);
+    });
+}
 
 // ===== 法师（2024）+ 预言师 =====
-var RE_DIVINER = /预言师|预言学派|diviner|school\s*of\s*divination|预兆|portent/i, RE_AREC = /奥术回想|arcane\s*recovery/i, RE_EYE = /天眼通|third\s*eye/i, RE_SIG = /招牌法术|signature\s*spells/i;
+var RE_DIVINER = /预言师|预言学派|diviner|school\s*of\s*divination/i, RE_AREC = /奥术回想|arcane\s*recovery/i, RE_EYE = /天眼通|third\s*eye/i, RE_SIG = /招牌法术|signature\s*spells/i;
+var RE_PORTENT = /^(?!.*宇宙\s*预兆).*(?:预兆|portent)/i;
 function wizLv(sh) { return clsLv(sh, '法师'); }
-function isDiviner(sh) { return hasSub(sh, RE_DIVINER); }
+function isDiviner(sh) { return hasSub(sh, RE_DIVINER) || hasSub(sh, RE_PORTENT); }
 // 有预兆：法师 3 级以上的预言师（职业等级读不出来时，卡上有「预兆」条目也算）。掷 / 记 / 用预兆是手动工具，不看职业自动化开关
-function hasPortent(sh) { var wl = wizLv(sh); return !!sh && (wl >= 3 || (!wl && sheetHasEntry(sh, /预兆|portent/i))) && (isDiviner(sh) || sheetHasEntry(sh, /预兆|portent/i)); }
+function hasPortent(sh) { var wl = wizLv(sh); return wl >= 3 ? isDiviner(sh) || sheetHasEntry(sh, RE_PORTENT) : !wl && sheetHasEntry(sh, RE_PORTENT); }
 function portentCount(sh) { return wizLv(sh) >= 14 ? 3 : 2; }
 function portentBtns(it, sh) {
     var pv = (it.portent || []).map(function(v) { return num(v, 0); }), b = [];
@@ -699,16 +733,9 @@ function casterPanelBtns(it, sh) {
         }
         if (dl >= 3 && isStars(sh)) {
             b.push(cxBtn('cx-dr-starbolt', '🌟 星图·光导箭（' + cxLeft(it, RE_STARBOLT, '免费光导箭', Math.max(1, wis)) + '）', '星图：免费施放光导箭（不扣法术位），次数 = 感知调整值，长休恢复'));
-            if (!star) Object.keys(STARRY).forEach(function(k) {
-                b.push(cxBtn('cx-dr-star-' + k, STARRY[k][1] + ' 星耀·' + STARRY[k][0] + wsl, {
-                    archer: '射手座：变身时和之后每回合的附赠动作，对 60 尺内一个生物进行远程法术攻击，命中造成 ' + starDie(sh) + ' + 感知调整值 光耀伤害',
-                    chalice: '圣杯座：用法术位施放治疗法术时，你或 30 尺内另一个生物额外恢复 ' + starDie(sh) + ' + 感知调整值 生命值（治疗结算后记录里有按钮）',
-                    dragon: '巨龙座：智力 / 感知检定和维持专注的体质豁免，d20 掷出 9 或更低都视为 10（专注豁免自动生效）' + (dl >= 10 ? '；获得 20 尺飞行速度并可悬浮' : '')
-                }[k] + '。星耀形态（附赠动作，花一次荒野变形，10 分钟）' + (dl >= 14 ? '；灿若繁星：期间钝击 / 穿刺 / 挥砍抗性' : '')));
-            });
-            else {
+            starryChoices(it, sh).forEach(function(c) { b.push(cxBtn(c.value, c.label, c.cost + '。' + c.title)); });
+            if (star) {
                 if (star.form === 'archer') b.push(cxBtn('cx-dr-arrow', '🏹 射手光箭', '附赠动作：对 60 尺内一个生物远程法术攻击，命中 ' + starDie(sh) + ' + 感知调整值 光耀伤害'));
-                if (dl >= 10) Object.keys(STARRY).forEach(function(k) { if (k !== star.form) b.push(cxBtn('cx-dr-swap-' + k, '→' + STARRY[k][0], '闪烁星座：每回合开始时可以换成别的星座')); });
                 b.push(cxBtn('cx-dr-starend', '结束星耀形态', '结束星耀形态'));
             }
             if (dl >= 6) {
@@ -759,17 +786,27 @@ function casterSelAct(act0, it, sh) {
         return true;
     }
     var pb = sheetProf(sh), wis = abilMod(sh, 'wis'), cl = clericLv(sh), dl = druidLv(sh), wl = wizLv(sh);
-    var star = function(form) {
-        if (!cxSpend(it, RE_WS, '荒野变形', wsMax(sh))) return;
+    var m;
+    if ((m = act0.match(/^cx-wz-use-(\d+)$/))) { portentUse(it, +m[1]); return true; }
+    if ((m = act0.match(/^cx-dr-(star|swap)-(\w+)$/))) {
+        if (!starryChoices(it, sh).some(function(c) { return c.value === act0; })) {
+            notice('星耀形态已变化，请重新选择星座', true);
+            return true;
+        }
+        var form = m[2];
+        if (m[1] === 'swap') {
+            addStatusTo(it, Object.assign({}, starryOf(it), { form: form, name: '星耀形态·' + STARRY[form][0], icon: STARRY[form][1] }));
+            notice('闪烁星座：换成' + STARRY[form][0] + '座');
+            return true;
+        }
+        if (!cxSpend(it, RE_WS, '荒野变形', wsMax(sh))) return true;
+        spendTake(); // 变形已生效，取消可选的射手光箭不退变形次数
         addStatusTo(it, starryStatus(sh, form));
         econAfterAction({ cost: 'b' }, it);
         if (form === 'archer') starArrow(it, sh, 'n');
         else notice('星耀形态·' + STARRY[form][0] + '：10 分钟' + (form === 'dragon' ? '；专注豁免的 d20 至少按 10 算（自动）' : '；用法术位施放治疗法术后，记录里有「圣杯」按钮'), false, 5000);
-    };
-    var m;
-    if ((m = act0.match(/^cx-wz-use-(\d+)$/))) { portentUse(it, +m[1]); return true; }
-    if ((m = act0.match(/^cx-dr-star-(\w+)$/))) { star(m[1]); return true; }
-    if ((m = act0.match(/^cx-dr-swap-(\w+)$/))) { addStatusTo(it, starryStatus(sh, m[1])); notice('闪烁星座：换成' + STARRY[m[1]][0] + '座'); return true; }
+        return true;
+    }
     switch (act0) {
     case 'cx-cl-spark':
     case 'cx-cl-sparkheal':
@@ -855,7 +892,7 @@ function casterSelAct(act0, it, sh) {
     case 'cx-dr-weal':
     case 'cx-dr-woe':
         if (!cxSpend(it, RE_OMEN, '宇宙预兆', Math.max(1, wis))) break;
-        sheetRoll(sh, act0 === 'cx-dr-weal' ? '宇宙预兆·吉兆（加到 D20 检定上）' : '宇宙预兆·凶兆（从 D20 检定里减去）', '1d6');
+        sheetRoll(sh, act0 === 'cx-dr-weal' ? '星兆骰·吉兆（加到 D20 检定上）' : '星兆骰·凶兆（从 D20 检定里减去）', '1d6');
         econAfterAction({ cost: 'r' }, it);
         break;
     case 'cx-wz-recover':
@@ -934,7 +971,7 @@ function casterTargetBtns(e, t, r) {
         if (!war && !conq) return;
         if (conq && !war) { h += btn('ccguide', '神助打击 +10', '征服之誓·神助打击（1 次引导神力）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':gs') + '"'); return; }
         var self = o.id === c.id;
-        if (!self && (!canReact(o) || hostileTo(o, c) || tokenSide(o) !== tokenSide(c) || creatureDist(o, c) > 30)) return;
+        if (!self && (!canReact(o) || !sameTerrainLayer(o,c) || hostileTo(o, c) || tokenSide(o) !== tokenSide(c) || creatureDist(o, c) > 30)) return;
         h += btn('ccguide', '导引打击 +10' + (self ? '' : '（' + escapeHtml(chipName(o.label)) + '）'), '导引打击（1 次引导神力' + (self ? '' : '，用反应') + '）：这次攻击检定 +10，命中则由服务器结算伤害', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':gs') + '"');
     });
     // 预兆：服务器掷的豁免 / 攻击，预言师可以用一个预兆替换 d20（每回合一次）
@@ -949,7 +986,7 @@ function casterTargetBtns(e, t, r) {
     // 灵光一闪：豁免失败，奇械师自己或 30 尺内看得见的生物
     if (clsOn('hcArtificer') && r.kind === 'save' && t.saved === 'no' && tok && !cxRefUsed(hitRef(e,t) + ':fg')) sortedItems().forEach(function(o) {
         var osh = o.kind === 'token' && o.sheet && sheets[o.sheet];
-        if (!osh || !mineTok(o) || artLv(osh) < 7 || !canReact(o) || (o.id !== tok.id && creatureDist(o, tok) > 30)) return;
+        if (!osh || !mineTok(o) || artLv(osh) < 7 || !canReact(o) || !sameTerrainLayer(o,tok) || (o.id !== tok.id && creatureDist(o, tok) > 30)) return;
         if (!cxHas(o, RE_FLASH, '灵光一闪', Math.max(1, abilMod(osh, 'int')))) return;
         h += btn('ccflash', '灵光一闪 ' + signed(Math.max(1, abilMod(osh, 'int'))) + '（' + escapeHtml(chipName(o.label)) + '）', '灵光一闪（反应）：豁免加上智力调整值，达到 DC 则改为成功并重新结算', ' data-by="' + escapeHtml(o.id) + '" data-react-ref="' + escapeHtml(hitRef(e,t) + ':fg') + '"');
     });
@@ -1011,7 +1048,7 @@ function casterDialogSync(a, caster, sh) {
     var s = sh || (caster && caster.sheet && sheets[caster.sheet]);
     var fw = $('acFirearmWrap');
     if (fw) { fw.style.display = 'none'; $('acFirearm').checked = false; }
-    if (!caster || !s || !hintOn('hintClass') || !a.isSpell || !a.damage) return false;
+    if (!caster || !s || !hintOn('hintClass') || !a.isSpell || a.viperBite || !a.damage) return false;
     if (a.spellLevel === 0 && !a.potentAdded && ((clsOn('hcCleric') && clericLv(s) >= 7) || (clsOn('hcDruid') && druidLv(s) >= 7)) && sheetHasEntry(s, RE_POTENT)) {
         a.damage = addToDamage(a.damage, signed(abilMod(s, 'wis')) || '+0');
         a.potentAdded = true;

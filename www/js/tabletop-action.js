@@ -536,7 +536,7 @@ function castFromSheet(sh, ds, opts) {
     opts = opts || {};
     sh = viewSheet(sh); // 随从：【…】按主控换算
     var caster = opts.caster || casterFor(sh);
-    var tag = function(a, key) { a.src = { sheet: sh.id, ds: { kind: ds.kind, idx: ds.idx, sec: ds.sec } }; a.srcKey = key; if (!opts.fresh) keepRestore(a, sh); return a; };
+    var tag = function(a, key) { a.src = { sheet: sh.id, ds: { kind: ds.kind, idx: ds.idx, sec: ds.sec } }; a.srcKey = key; if (!opts.fresh) keepRestore(a); return a; };
     var done = function(a) { if (opts.recalc) keepAfterRecalc(a, sh); };
     if (ds.kind === 'atk') {
         var at = sh.attacks[+ds.idx], aa = actionFromAttack(sh, at); aa.atkIdx = +ds.idx;
@@ -565,13 +565,18 @@ function castFromSheet(sh, ds, opts) {
                 if (wa.selfOnly && act && act.a === wa && act.caster) act.presetTargets = [act.caster.id];
                 done(wa);
             })) return;
+            if (!rule && isViperSpell(sp.name)) rule = { name: sp.name };
             if (!rule) { castSpellFromText(sh, sp, caster, function(a) { tag(a, 'spell|' + sp.name); }, done); return; }
             var a = spellActionFromRule(rule, sh, sp);
+            if (a.status === 'viper' && (!caster || caster.sheet !== sh.id || !canEdit(caster))) {
+                notice('请先把施法者放到地图上并选择自己的棋子', true); return;
+            }
             tag(a, 'spell|' + sp.name);
             pickSpellSlot(a, sh);
             spellPost(a, sh, sp, caster); // 装备法术扣充能 / 免费次数（tabletop-wspell.js）
             openActionDialog(a, caster, sh);
             done(a);
+            if (a.ruleName === '希伦的剧毒灵蛇') return; // 后半段描述的是撕咬，不能再套到召唤上
             // 结构化数据里没有的细节（每回合限一次、回合结束重复豁免、回合开始伤害）从说明文字补上
             var extra = function(text) {
                 if (!text || !act || act.a !== a || a.lateDice || a.rays || a.ruleName==="哈达之欲") return;
@@ -653,6 +658,7 @@ var RULE_AREA = { sphere: 'circle', cylinder: 'circle', emanation: 'circle', cub
 
 // 结构化的法术数据 → 行动框（伤害 / 治疗 / 豁免 / 范围 / 射程 / 专注 / 升环 / 戏法强化 / 消耗都按数据填）
 function spellActionFromRule(r, sh, sp) {
+    if (isViperSpell(r.name)) r = viperCastRule(r);
     var a = { name: r.name, range: 0, area: { shape: '', size: 0, width: 5, self: false }, targets: r.targets || 1, fromRules: r.source || true };
     var dmg = (r.damage || []).filter(function(d) { return d && /^\d*d\d+([+\-]\d+)?$|^\d+$/.test(String(d.dice || '').replace(/\s/g, '')); });
     if (r.attack) { a.kind = 'attack'; a.spellAttack = true; }
@@ -776,7 +782,8 @@ function openActionDialog(a, caster, sh) {
         f('acSlot').value = a.slotLevel || a.spellLevel;
         f('acUseSlot').checked = !!a.useSlot;
         f('acUseSlot').parentNode.style.display = sh && sh.slots && sh.slots.length && canEditSheet(sh) ? '' : 'none';
-        f('acUpHint').textContent = a.upcast ? (a.upcast.dice ? '每高一环 +' + a.upcast.dice : '每高一环多 1 个目标') : '';
+        f('acUpHint').textContent = a.ruleName === '希伦的剧毒灵蛇' ? '每高一环，临时生命 +5，撕咬 +1d6' :
+            a.upcast ? (a.upcast.dice ? '每高一环 +' + a.upcast.dice : '每高一环多 1 个目标') : '';
         f('acSlotRow').style.display = '';
     } else f('acSlotRow').style.display = 'none';
     showSpellDetails(a);
@@ -831,10 +838,15 @@ var KEEP_OPEN_FLAGS = ['potentAdded', 'agonAdded']; // 打开行动框时就加�
 var KEEP_APPLY_FLAGS = ['rageAdded', 'gwmAdded', 'gwfAdded', 'firearmAdded', 'twinAdded', 'distAdded', 'adeptAdded', 'innateDC']; // 先天术法的 DC +1 也不能存进卡 // 选目标时才加进去的临时加值
 
 function keepSheet(a) { var sh = a && a.src && sheets[a.src.sheet]; return sh && a.srcKey ? sh : null; }
-function keepGet(a) { var sh = keepSheet(a); return sh && sh.actSaves && sh.actSaves[a.srcKey] || null; }
+function keepGet(a) {
+    var sh = keepSheet(a), k = sh && sh.actSaves && sh.actSaves[a.srcKey];
+    // 保留原存档，但不要再把旧版保存的撕咬挂到召唤上。
+    if (k && a.ruleName === '希伦的剧毒灵蛇' && (k.kind !== 'temp' || k.status !== 'viper')) return null;
+    return k || null;
+}
 
-function keepRestore(a, sh) {
-    var real = sh && sheets[sh.id], k = real && real.actSaves && real.actSaves[a.srcKey];
+function keepRestore(a) {
+    var k = keepGet(a);
     if (!k) return;
     var melee = a.reach > 0 && !(a.range > 0) && !(a.rangeLong > 0) && !k.rangeLong;
     var freshDmg = a.damage || '';
@@ -1262,6 +1274,10 @@ function actionPointerDown(w, e) {
 
 function actionPointerMove(w) {
     var m = actionMode;
+    if (!m.act.area.shape && (m.act.kind === 'attack' || m.act.save === 'dex')) {
+        var hovered = actionHitAt(w);
+        m.hoverTarget = hovered && !outOfPlay(hovered) && inActionRange(hovered) ? hovered.id : '';
+    }
     if (m.act.area.shape && !m.locked) { m.aim = { x: w.x, y: w.y }; recomputeAreaTargets(); renderActionBar(); }
     requestRender();
 }
@@ -1363,6 +1379,38 @@ function adjustArea(which, dir) {
     requestRender();
 }
 
+// 选目标和结算共用同一套掩护判定。只读缓存的几何结果，专长等修正仅作用于本次行动。
+function actionTargetInfo(m, t) {
+    var a = m.act, caster = m.caster && scene.items[m.caster.id];
+    var dex = a.kind === 'save' && a.save === 'dex' && (a.area.self || !a.area.shape);
+    if (!caster || t.id === caster.id || m.zoneId || (a.kind !== 'attack' && !dex)) return null;
+    var ci = coverInfo(caster, t);
+    var result = {dist: ci.dist, level: hintOn('autoCover') ? ci.level : 0, dex: dex, notes: []};
+    if (a.oa) { // 借机攻击按离开触及前的位置计算
+        result.dist = Math.min(ci.dist, a.reach || 5);
+        result.level = 0;
+    }
+    if (dex) {
+        if (result.level < 0) result.level = 0;
+        return result;
+    }
+    if (result.level < 0) return result;
+    result.fx = featAttackAdjust(a, caster, t, result.dist);
+    var fcv = fortifiedCover(caster, t);
+    if (fcv && !result.level) { result.level = 2; result.notes.push(fcv); }
+    if (result.level && result.fx.noCover) {
+        result.level = 0;
+        result.notes.push(result.fx.noCover + '：无视掩护');
+    }
+    return result;
+}
+
+function drawActionCover(m, t, bb) {
+    var info = actionTargetInfo(m, t);
+    if (!info || !info.level) return;
+    drawLabel(coverText(info.level, info.dex), (bb.x0 + bb.x1) / 2, bb.y1 + 6 / view.s, info.level < 0 ? '#ff8a80' : '#ffd180', true);
+}
+
 function drawActionOverlay() {
     var m = actionMode;
     if (!m) return;
@@ -1415,6 +1463,8 @@ function drawActionOverlay() {
     ctx.restore();
     // 所有可选生物显示判定圆，已选中的再加一圈
     actionCandidates().forEach(function(t) { drawHitCircle(t, m.targets[t.id] ? (good ? '#66bb6a' : '#ff5252') : '#b0bec5', !m.targets[t.id]); });
+    var hovered = scene.items[m.hoverTarget];
+    if (hovered && !m.targets[hovered.id] && visibleToMe(hovered)) drawActionCover(m, hovered, itemBBox(hovered));
     ctx.save();
     Object.keys(m.targets).forEach(function(id) {
         var t = scene.items[id];
@@ -1425,6 +1475,7 @@ function drawActionOverlay() {
         ctx.lineWidth = 3 / view.s;
         ctx.strokeStyle = good ? '#66bb6a' : '#ff5252';
         ctx.stroke();
+        drawActionCover(m, t, bb);
         if ((+m.targets[id] || 1) > 1) { // 同一个目标选了几次
             var fs = Math.max(12 / view.s, (bb.x1 - bb.x0) * 0.3);
             ctx.font = 'bold ' + fs + 'px sans-serif';
@@ -1439,6 +1490,17 @@ function drawActionOverlay() {
     });
     ctx.restore();
     if (m.caster) drawHitCircle(m.caster, '#64b5f6', false);
+}
+
+function actionTargetNames(m) {
+    return Object.keys(m.targets).map(function(id) {
+        var t = scene.items[id], count = +m.targets[id] || 1;
+        if (!t) return '';
+        var name = escapeHtml(t.label || '目标') + (count > 1 ? '×' + count : '');
+        var info = actionTargetInfo(m, t);
+        if (info && info.level) name += ' <span class="' + (info.level < 0 ? 'bad' : 'warn') + '">' + coverText(info.level, info.dex) + '</span>';
+        return name;
+    }).filter(Boolean).join('、') || '—';
 }
 
 function renderActionBar() {
@@ -1471,7 +1533,6 @@ function renderActionBar() {
                 '</b> 名 <button class="tt-btn small" data-ab="tg+">＋</button></span>' : '');
     }
     if (m0.zoneMoved) hint = '「' + a.name + '」已移动：要对现在区域内的生物结算吗？（可点击生物增减）';
-    var names = Object.keys(actionMode.targets).map(function(id) { var c = +actionMode.targets[id] || 1; return scene.items[id] && scene.items[id].label + (c > 1 ? '×' + c : ''); }).filter(Boolean);
     var zDone = '';
     if (m0.zoneId && scene.items[m0.zoneId]) {
         var zz0 = scene.items[m0.zoneId], hz = zoneHitsNow(zz0);
@@ -1480,8 +1541,9 @@ function renderActionBar() {
         else if (zoneOnce(zz0)) zDone = '<div class="ab-line tt-hint">每个生物每回合只结算一次</div>';
     }
     bar.innerHTML = zoneStagePicker(a) + '<div class="ab-line"><b>⚡ ' + escapeHtml(a.name) + '</b><span class="tt-hint">' + escapeHtml(hint) + '</span></div>' +
+        (a.kind === 'attack' && !m0.zoneId && luckyPointsAvailable(m0.caster) ? '<div class="ab-line tt-hint">🍀 可在攻击掷骰前使用幸运点获得优势</div>' : '') +
         (sizeTxt ? '<div class="ab-line">' + sizeTxt + '</div>' : '') + zDone +
-        '<div class="ab-line"><span>目标 ' + n + (a.pick && ar.shape && !m0.zoneId ? ' / ' + (a.targets || 1) : '') + '：' + escapeHtml(names.join('、') || '—') + '</span>' +
+        '<div class="ab-line"><span>目标 ' + n + (a.pick && ar.shape && !m0.zoneId ? ' / ' + (a.targets || 1) : '') + '：<span id="abTargets">' + actionTargetNames(m0) + '</span></span>' +
         '<button class="tt-btn small primary" data-ab="go"' + (a.noCast && a.zone && !m0.zoneId ? ' title="这个法术施放时不造成伤害：只把区域放到地图上（施法、扣法术位、专注），之后进入 / 移动 / 回合开始结束时再按提示结算">放置区域（Enter）' : '>' + (m0.zoneMoved ? '⚡ 结算（Enter）' : '结算（Enter）')) + '</button>' +
         (a.zone && !a.noCast && ar.shape && !m0.zoneId && (m0.locked || isPathShape(ar)) ? '<button class="tt-btn small" data-ab="place" title="只把区域放到地图上（施法、扣法术位、专注），现在不结算伤害">只放置，不结算</button>' : '') +
         (m0.zoneId ? '' : '<button class="tt-btn small" data-ab="edit">修改</button>') +
@@ -1499,6 +1561,9 @@ function confirmActionTargeting() {
     var a = m.act, ids = [];
     Object.keys(m.targets).forEach(function(id) { if (scene.items[id]) for (var k = 0; k < (multiHit(a) ? +m.targets[id] || 1 : 1); k++) ids.push(id); }); // 同一个目标选了几次就结算几次
     if(a.stages && a.ruleName==='复仇风暴' && a.stage===1 && ids.length>6) return notice('闪电最多选择六个不同目标',true);
+    if (a.ruleName === '希伦的剧毒灵蛇' && (!m.caster || ids.length !== 1 || ids[0] !== m.caster.id)) return notice('剧毒灵蛇只能对自己施放', true);
+    if (a.viperBite && viperLevel(m.caster) !== a.viperBite) return notice('灵蛇已消失或环阶已改变，请重新选择行动', true);
+    if (a.viperBite && ids.length > 1) return notice('毒牙撕咬只能选择一个目标', true);
     if (!ids.length && !a.conc) { notice('还没有选择目标', true); return; }
     var melee = a.kind === 'attack' && !(a.range > 0 && !a.reach); // 近战攻击（防御式决斗、顺势斩）
     if (a.kind === 'save' && a.heighten && !m.hPick) { // 升阶法术：只有一个目标豁免劣势（规则），多个目标时让施法者选
@@ -1517,16 +1582,11 @@ function confirmActionTargeting() {
     var targets = ids.map(function(id, idx) {
         var t = scene.items[id], o = { id: id, cover: 0, mode: '', autoCrit: false };
         if (!m.caster || t.id === m.caster.id || m.zoneId) return o;
-        var ci = coverInfo(m.caster, t);
-        if (!hintOn('autoCover')) ci = { level: 0, dist: ci.dist }; // 自动掩护关掉了
-        if (a.oa) ci = { level: 0, dist: Math.min(ci.dist, a.reach || 5) }; // 借机攻击发生在它离开触及之前：按离开前算（不看走到哪儿了）
+        var ci = actionTargetInfo(m, t);
         if (a.kind === 'attack') {
             if (ci.level < 0) return null; // 完全掩护：无法被直接攻击
-            var fx = featAttackAdjust(a, m.caster, t, ci.dist), fn = []; // 神射手 / 强弩专家 / 擒抱者（tabletop-fight.js）
-            o.cover = ci.level > 0 ? ci.level : 0;
-            var fcv = fortifiedCover(m.caster, t); // 要塞阵地（tabletop-class.js）
-            if (fcv && o.cover < 2) { o.cover = 2; fn.push(fcv); }
-            if (o.cover && fx.noCover) { o.cover = 0; fn.push(fx.noCover + '：无视掩护'); }
+            var fx = ci.fx, fn = ci.notes;
+            o.cover = ci.level;
             var sm = hintOn('autoCond') ? statusAttackMods(m.caster, t, ci.dist) : { adv: [], dis: [], autoCrit: false, adj: 0, extra: '' }, adv = sm.adv.length > 0, dis = sm.dis.length > 0;
             if (fx.adv) { adv = true; fn.push(fx.adv); }
             if (a.recklessAdv) { adv = true; fn.push('鲁莽攻击：力量攻击优势'); } // 野蛮人（tabletop-fight.js classDialogApply）
@@ -1541,8 +1601,8 @@ function confirmActionTargeting() {
             o.adj = sm.adj || 0;        // 力竭
             o.mode = adv && dis ? '' : adv ? 'adv' : dis ? 'dis' : '';
             o.autoCrit = sm.autoCrit;
-        } else if (a.kind === 'save' && a.save === 'dex' && (a.area.self || !a.area.shape)) {
-            o.cover = ci.level > 0 ? ci.level : 0;
+        } else if (ci && ci.dex) {
+            o.cover = ci.level;
         }
         x2TargetMods(a, m.caster, t, o, idx === 0); // 咒剑诅咒 / 脆弱诅咒 / 先天术法 / 升阶法术（tabletop-class2.js）
         return o;
@@ -1900,7 +1960,7 @@ function reactOptions(tok, t) {
     // 拨挡攻击：钝穿挥才能拨；13 级「拨挡能量」任何伤害类型都行（和服务器一致）
     if ((t.phys || classLevel(sh, '武僧') >= 13) && t.amount < 0 && clsOn('hcMonk') && sheetHasEntry(sh, /拨挡|deflect/i)) out.push(['deflect', '拨挡攻击', '用反应减少这次攻击的全部伤害（含魔法部分）：1d10 + 敏捷调整值 + 武僧等级']);
     if (t.amount < 0 && clsOn('hcOther') && sheetHasEntry(sh, /直觉闪避|uncannydodge/i)) out.push(['uncanny', '直觉闪避', '用反应让这次攻击的伤害减半']);
-    if (reactionSlot(tok) && t.hit === 'hit' && !hasStatus(tok, 'shieldspell') && ((sh.spells || []).some(function(s) { return /盾牌术|护盾术|^shield$/i.test(s.name || ''); }) || sheetHasEntry(sh, /盾牌术|护盾术/)))
+    if (t.hit === 'hit' && shieldAvailable(tok))
         out.push(['shield', '护盾术', '用反应施放护盾术：AC +5，攻击不再命中则这次伤害和状态作废（消耗 1 个一环或更高的法术位）']);
     return out;
 }
@@ -1913,9 +1973,16 @@ function hitRef(e,t) {
     var i=hitIndex(e,t);
     return e.id + ":" + t.id + (i ? ":hit"+i : "");
 }
-function reactionSlot(tok) {
+function shieldAvailable(tok) {
+    var sh = tok && sheets[tok.sheet];
+    if (!sh || !hintOn('hintReact') || !canReact(tok) || !reactionSlot(tok) || hasStatus(tok, 'shieldspell')) return false;
+    var shield = /盾牌术|护盾术|^shield(?:[（(]|$)/i;
+    return (sh.spells || []).some(function(s) { return shield.test(String(s.name || '').trim()); }) || sheetHasEntry(sh, shield);
+}
+
+function reactionSlot(tok, minimum) {
     var sh=tok && sheets[tok.sheet];
-    return sh && (sh.slots||[]).some(function(s){return +s.level>=1 && +s.level<=9 && +s.cur>=1;});
+    return sh && (sh.slots||[]).some(function(s){return +s.level>=(minimum || 1) && +s.level<=9 && +s.cur>=1;});
 }
 function reactButtons(e, t) {
     if (!t.id) return '';
@@ -1986,10 +2053,10 @@ function initAction() {
 // 暗骰（行动框勾了「暗骰」）和没有施放者的不发。接收方 6 秒没有更新就自动消失。
 // 显示：施放者不在自己视野里（迷雾、动态视野、隐藏的怪）整组都不画；看不见的目标、看不见的范围中心也不画（GM 全都看得见）。
 var aimSent = null, aimTimer = null, aimLast = 0;
-function aimPayload() {
+function aimPayload(local) {
     var m = actionMode;
-    if (!m || !m.caster || m.act.hidden || !scene.items[m.caster.id]) return null;
-    var p = { t: 'aim', c: m.caster.id, ids: Object.keys(m.targets).filter(function(id) { return scene.items[id] && id !== m.caster.id; }).slice(0, 20), n: String(m.act.name || '').slice(0, 20) };
+    if (!m || !m.caster || (!local && m.act.hidden) || !scene.items[m.caster.id]) return null;
+    var p = { t: 'aim', kind: m.act.kind, c: m.caster.id, ids: Object.keys(m.targets).filter(function(id) { return scene.items[id] && id !== m.caster.id; }).slice(0, 20), n: String(m.act.name || '').slice(0, 20) };
     var shp = m.act.area && m.act.area.shape && (m.locked || m.aim) ? actionShape() : null;
     if (shp && shp.type === 'circle') { p.x = r1(shp.x); p.y = r1(shp.y); }
     else if (m.aim && m.act.area && m.act.area.shape && !m.act.area.self) { p.x = r1(m.aim.x); p.y = r1(m.aim.y); }
@@ -2024,9 +2091,13 @@ function pointSeen(x, y) {
 
 function drawAimArrow(from, to, rFrom, rTo, color, now) {
     var dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
-    if (d < rFrom + rTo + 4 / view.s) return;
+    if (!d) return;
+    // 近战相邻时边缘间距不足，箭头向两枚棋子内各延伸一点。
+    var head = Math.min(d * 0.4, Math.max(10 / view.s, gridSize() * 0.18));
+    var inset = Math.max(0, (rFrom + rTo + head * 2 - d) / 2);
+    rFrom = Math.max(0, rFrom - inset);
+    rTo = Math.max(0, rTo - inset);
     var ux = dx / d, uy = dy / d, sx = from.x + ux * rFrom, sy = from.y + uy * rFrom, ex = to.x - ux * rTo, ey = to.y - uy * rTo;
-    var head = Math.max(10 / view.s, gridSize() * 0.18);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -2083,7 +2154,7 @@ function drawAims(now) {
         if (now - a.at > 6000) { delete remote.aims[name]; continue; }
         drawAimSet(a, a.color, '🎯 ' + name + (a.n ? '：' + a.n : ''), now);
     }
-    var mine = aimPayload();
+    var mine = aimPayload(true);
     if (mine) drawAimSet(mine, me.color || '#ffca28', '', now);
 }
 

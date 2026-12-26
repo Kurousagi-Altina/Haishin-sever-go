@@ -40,7 +40,13 @@ function guessCost(a, text) {
 // 行动结算后：给施放者记上消耗；一回合只能用法术位施放一个法术（2024）
 function econAfterAction(a, caster) {
     caster = econOwner(caster); // 先攻外的随从记在主控身上
-    if (!hintOn('hintEcon') || !caster || !canEdit(caster) || !combatState() || !inInit(caster)) return;
+    if (!caster || !canEdit(caster) || !combatState() || !inInit(caster)) return;
+    if (!hintOn('hintEcon')) {
+        if (a.cost === 'r' && hintOn('hintReactionNotice')) {
+            patchItems([{id:caster.id, econ:Object.assign({}, caster.econ, {r:true})}]);
+        }
+        return;
+    }
     var cost = a.cost || 'a';
     var e = JSON.parse(JSON.stringify(caster.econ || {}));
     var csh = caster.sheet && sheets[caster.sheet], per = a.kind === 'attack' && cost === 'a' && !a.isSpell && !a.weaponSpell && !hasStatus(caster, 'slowspell') ? attacksPerAction(csh) : 1; // 缓慢术：攻击动作只能攻击一次
@@ -93,12 +99,10 @@ function econWarnSync() {
     el.style.display = w.length ? '' : 'none';
 }
 
-// 记录到达时：自己的角色可以借机攻击、要做专注豁免 → 弹提示（只给控制它的玩家，GM 看记录）
+// 专注豁免与反应分别提示，避免同一击的两个提示互相覆盖。
 function fightNotice(entry) {
     if (!entry || me.gm) return;
     var own = function(id) { var t = scene.items[id]; return t && t.owner && t.owner === me.name ? t : null; };
-    var p = String(entry.ref || '').split(':');
-    if (p[0] === 'oa' && own(p[1])) { var mv = scene.items[p[2]]; notice('⚔ ' + (own(p[1]).label || '') + ' 可以借机攻击' + (mv ? '「' + (mv.label || '') + '」' : '') + '（在记录里点「借机攻击」，用掉反应）', false, 9000); }
     var r = entry.act;
     (r && r.targets || []).forEach(function(t) {
         var m = String(t.note || '').match(/(?:需专注豁免|专注豁免改为) DC (\d+)/), tok = m && own(t.id);
@@ -126,11 +130,272 @@ function isDeadToken(t) { return !!t && (hasStatus(t, 'dead') || (!isPC(t) && t.
 function outOfPlay(t) { return isDeadToken(t) || !!(t && t.hidden); }
 
 function canReact(t) {
+    if (!t) return false;
     if (hasStatus(t, 'dead') || (t.hpMax > 0 && num(t.hp, t.hpMax) <= 0)) return false;
     if (t.hidden) return false; // GM 隐藏的棋子不参与判定
     if (hasStatus(t, 'slowspell')) return false; // 缓慢术：不能执行反应
     if (['incapacitated', 'paralyzed', 'stunned', 'unconscious', 'petrified', 'turned', 'banished'].some(function(id) { return hasStatus(t, id); })) return false; // 受驱散 / 放逐：失能
-    return !(t.econ && t.econ.r);
+    var owner = econOwner(t);
+    return !(t.econ && t.econ.r) && !(owner && owner.econ && owner.econ.r);
+}
+
+// 只读取本次新记录里已经通过资格检查的反应按钮。普通后续动作、预兆、
+// 传奇抗性等也有记录按钮，不能仅凭 react-btn 样式判断。
+function reactionChoices(entry, row) {
+    var choices = new Map();
+    function add(id, name, reason) {
+        var tok = scene.items[id];
+        if (!tok || !mineTok(tok) || !terrainLayerVisible(tok) || !canReact(tok)) return;
+        if (!choices.has(id)) choices.set(id, {id:id, names:new Set(), reasons:new Set()});
+        var group = choices.get(id);
+        group.names.add(name);
+        if (reason) group.reasons.add(reason);
+    }
+    if (!hintOn('hintReactionNotice') || timeStopped() || (entry.scene && entry.scene !== scene.id)) return choices;
+    var act = entry.act;
+    var ref = String(entry.ref || '').split(':');
+    if (ref[0] === 'oa' && hintOn('hintOA')) {
+        var mover = scene.items[ref[2]];
+        if (!mover || !terrainLayerVisible(mover) || !visibleToMe(mover) || !row.querySelector('[data-oa]')) return choices;
+        var entering = ref[3] === 'in';
+        var reason = (mover.label || '敌人') + (entering ? '进入触及范围' : '离开触及范围');
+        add(ref[1], entering ? '长柄武器大师' : hasStatus(mover,'disengaged') ? '哨兵·借机攻击' : '借机攻击', reason);
+        if (!entering && row.querySelector('[data-oaspell]')) add(ref[1], '战地施法者', reason);
+        return choices;
+    }
+    if (!act || act.kind === 'react' || entry.ref || act.zone) return choices;
+    var caster = scene.items[act.casterId];
+    var names = {
+        shield:'护盾术', deflect:'拨挡攻击', uncanny:'直觉闪避', absorb:'吸收元素',
+        parry:'防御式决斗', interpose:'盾牌大师·介入盾牌', intercept:'拦截',
+        rshield:'符文之盾', cloud:'云雾符文', ccguide:'导引打击', ccflash:'灵光一闪'
+    };
+    row.querySelectorAll('button[data-react],button[data-cx],button[data-cs],button[data-hr],button[data-ft="guard"]').forEach(function(button) {
+        var d = button.dataset, id = d.by || d.tok, target = scene.items[d.tok];
+        if (button.disabled) return;
+        if (d.cs) {
+            if (caster && visibleToMe(caster)) add(d.cs, '法术反制', (caster.label || '敌人') + '施放了' + act.name);
+            return;
+        }
+        if (d.ft === 'guard') {
+            if (caster && visibleToMe(caster)) add(id, '哨兵·守护者', (caster.label || '敌人') + '命中了其他生物');
+            return;
+        }
+        var key = d.react || d.cx;
+        if (d.hr) id = d.hr;
+        if (!d.hr && !names[key]) return;
+        if (key === 'ccguide') {
+            if (caster && caster.id !== id && visibleToMe(caster)) add(id, names[key], (caster.label || '队友') + '攻击失手');
+            return;
+        }
+        if (!target || !terrainLayerVisible(target) || !visibleToMe(target)) return;
+        if ((key === 'uncanny' || key === 'parry' || key === 'intercept' || key === 'rshield' || key === 'cloud' || d.hr) &&
+            (!caster || !visibleToMe(caster) || hasStatus(caster, 'invisible') || hasStatus(caster, 'hidden'))) return;
+        var subject = target.id === id ? '你' : (target.label || '队友');
+        var event = key === 'ccflash' ? '豁免失败' : key === 'interpose' ? '敏捷豁免成功，仍受到伤害' :
+            key === 'absorb' ? '受到元素伤害' : d.hr ? '受到伤害' : '被攻击命中';
+        add(id, d.hr ? '炼狱叱喝' : names[key], subject + event);
+    });
+    // 魔法飞弹没有攻击检定，每枚飞弹各有一条伤害。按目标合并提示。
+    if (act.spell && act.kind === 'auto' && /魔法飞弹|magic\s*missile/i.test(act.name || '')) {
+        (act.targets || []).forEach(function(t) {
+            if (shieldAvailable(scene.items[t.id])) add(t.id, '护盾术', '你被魔法飞弹指定，可免受飞弹伤害（请与 GM 确认）');
+        });
+    }
+    return choices;
+}
+
+function bendLuckAvailable(tok, sh) {
+    if (!clsOn('hcSorcerer') || !sh) return false;
+    var explicit = sheetHasEntry(sh, /扭曲幸运|bend\s*luck/i);
+    if (!explicit && !(sorLv(sh) >= 6 && isWildMagic(sh))) return false;
+    var points = (tok.res || []).find(function(r) { return RE_SP.test(r.name || ''); });
+    return points ? num(points.cur, 0) >= 1 : explicit || spMax(sh) > 0;
+}
+
+function luckyPointsAvailable(tok) {
+    var sh = tok && sheets[tok.sheet];
+    if (!sh || !mineTok(tok) || !terrainLayerVisible(tok) || !hintOn('hintReactionNotice') || !hintOn('hintFeat') ||
+        timeStopped() || outOfPlay(tok) || !sheetFeat(sh, 'lucky') || hasStatus(tok, 'lucky')) return false;
+    return cxHas(tok, featNameRe('幸运点'), '幸运点', sheetProf(sh));
+}
+
+// 幸运点不消耗反应。攻击瞄准消息会定时重发，同一组目标只提示一次。
+function luckyTargetNotice(aim, previous) {
+    if (aim.kind !== 'attack') return;
+    var attacker = scene.items[aim.c];
+    if (!attacker || !visibleToMe(attacker) || outOfPlay(attacker)) return;
+    var names = aim.ids.filter(function(id) {
+        var t = scene.items[id];
+        return t && t.owner === me.name && sameTerrainLayer(t, attacker) && luckyPointsAvailable(t) &&
+            !(previous && previous.c === aim.c && previous.kind === 'attack' && previous.ids.includes(id));
+    }).map(function(id) { return scene.items[id].label || '角色'; });
+    if (names.length) notice('🍀 ' + names.join('、') + ' 被选为攻击目标，可花幸运点让攻击者劣势', false, 6500);
+}
+
+// 没有记录按钮的特性只提供文字提醒，玩家在角色属性中自行决定是否使用。
+function reactionFeatureChoices(actor, event, act, hit) {
+    var choices = new Map();
+    if (!hintOn('hintReactionNotice') || timeStopped() || !actor || outOfPlay(actor) ||
+        !visibleToMe(actor) || hasStatus(actor, 'invisible') || hasStatus(actor, 'hidden')) return choices;
+    sortedItems().forEach(function(tok) {
+        if (tok.kind !== 'token' || !mineTok(tok) || !canReact(tok) || !sameTerrainLayer(tok, actor)) return;
+        var sh = sheets[tok.sheet];
+        if (!sh) return;
+        var distance = creatureDist(tok, actor), names = new Set();
+        var self = tok.id === actor.id;
+        var feature = function(re) { return sheetHasEntry(sh, re); };
+        var available = function(re) {
+            var res = (tok.res || []).find(function(r) { return re.test(r.name || ''); });
+            return !res || num(res.cur, 0) > 0;
+        };
+        if (event === 'end' || event === 'start') {
+            if (self || !hintOn('hintTurn')) return;
+            if (event === 'start') {
+                if (clsOn('hcOther') && distance <= 30 && hasStatus(tok,'raging') && feature(/灵树枝杈|branches\s*of\s*the\s*tree/i)) names.add('灵树枝杈');
+            } else {
+                if (distance <= 30 && clsOn('hcFighter') && isRuneKnight(sh) && knownRune(sh, 'stone') &&
+                cxHas(tok, runeRes(tok, 'stone').re, '岩石符文', runeUses(sh))) names.add('岩石符文');
+                if (distance <= 5 && hostileTo(tok, actor)) {
+                    if (hintOn('hintRace') && statusList(tok).some(function(s) { return s.id === 'shifted' && s.swift; })) names.add('化兽·迅捷');
+                    if (clsOn('hcOther') && feature(/鼓舞之移|inspiring\s*movement/i) && available(/诗人激励|bardic\s*inspiration/i)) names.add('鼓舞之移');
+                }
+            }
+        } else if (event === 'attack' || event === 'save' || event === 'check') {
+            if (distance <= 60 && clsOn('hcFighter') && hasStatus(tok, 'stormrune')) names.add('风暴符文');
+            if (distance <= 30 && clsOn('hcDruid') && druidLv(sh) >= 6 && isStars(sh) &&
+                cxHas(tok, RE_OMEN, '宇宙预兆', Math.max(1, abilMod(sh, 'wis')))) names.add('宇宙预兆');
+            if (!self && bendLuckAvailable(tok, sh)) names.add('扭曲幸运（1 术法点，±1d4）');
+            if (event === 'attack' && !self && distance <= 30 && clsOn('hcCleric') &&
+                feature(/守御之光|warding\s*flare/i) && available(/守御之光|warding\s*flare/i)) names.add('守御之光');
+            var rolls = event === 'attack' ? act.targets.map(function(t) { return t.attack; }) : [hit.save];
+            if (distance <= 60 && clsOn('hcSorcerer') && feature(/归复平衡|restore\s*balance/i) && available(/归复平衡|restore\s*balance/i) &&
+                rolls.some(function(roll) { return roll && /(?:adv|dis)\(|2d20k[hl]/i.test(roll.expr || ''); })) names.add('归复平衡');
+            if (event !== 'check' && !self && clsOn('hcOther') && distance <= 60 && feature(/语出惊人|cutting\s*words/i) &&
+                available(/诗人激励|bardic\s*inspiration/i) && (event === 'attack' ? act.targets.some(function(t) { return t.hit === 'hit' || t.hit === 'crit'; }) : hit.saved === 'yes')) names.add('语出惊人');
+            if (event === 'save' && hit.saved === 'no' && distance <= 30 && clsOn('hcOther') && feature(/反迷惑|countercharm/i) &&
+                /魅惑|恐慌|charmed|frightened/i.test(hit.status || '')) names.add('反迷惑');
+        } else if (event === 'hit') {
+            if (self && clsOn('hcOther') && feature(/如影随行|shadowy\s*dodge/i)) names.add('如影随行');
+            if (self && clsOn('hcWizard') && feature(/幻影化形|illusory\s*self/i) && available(/幻影化形|illusory\s*self/i)) names.add('幻影化形');
+            if (self && clsOn('hcWarlock') && feature(/斗转星移|beguiling\s*defenses/i) && available(/斗转星移|beguiling\s*defenses/i)) names.add('斗转星移');
+            if (distance <= 10 && clsOn('hcPaladin') && feature(/辉煌防御|glorious\s*defense/i) && available(/辉煌防御|glorious\s*defense/i)) names.add('辉煌防御');
+            if (self && act.melee && hit.amount < 0 && clsOn('hcFighter') && feature(/^格挡$|^parry$/i) && available(/卓越骰|superiority\s*dice/i)) names.add('格挡');
+        } else if (event === 'damage') {
+            if (self && clsOn('hcWarlock') && feature(/雾遁|misty\s*escape/i) && available(/雾遁|misty\s*escape/i)) names.add('雾遁');
+            if (self && clsOn('hcOther') && feature(/高阶防守战术|superior\s*hunters?\s*defense/i)) names.add('高阶防守战术');
+            if (distance <= 30 && clsOn('hcFighter') && feature(/庇护力场|protective\s*field/i) && available(/灵能骰|psionic\s*energy/i)) names.add('庇护力场');
+            if (!self && distance <= 30 && clsOn('hcWizard') && feature(/投射守御|projected\s*ward/i) && available(/奥术守御|arcane\s*ward/i)) names.add('投射守御');
+            var source = scene.items[act.casterId];
+            if (self && source && source.id !== tok.id && sameTerrainLayer(tok, source) && creatureDist(tok, source) <= 5 &&
+                clsOn('hcOther') && feature(/报偿|retaliation/i)) names.add('报偿');
+        } else if (event === 'miss') {
+            var attacker = scene.items[act.casterId];
+            if (self && act.melee && attacker && sameTerrainLayer(tok, attacker) && creatureDist(tok, attacker) <= meleeReach(tok) &&
+                clsOn('hcFighter') && feature(/^反击$|riposte/i) && available(/卓越骰|superiority\s*dice/i)) names.add('反击');
+        } else if (event === 'spell') {
+            if (self && clsOn('hcOther') && feature(/法术窃贼|spell\s*thief/i) && available(/法术窃贼|spell\s*thief/i)) names.add('法术窃贼');
+        }
+        if (names.size) choices.set(tok.id, {id:tok.id, names:names, reasons:new Set([(actor.label || '生物') + eventLabel(event)])});
+    });
+    return choices;
+}
+
+function eventLabel(event) {
+    return {end:'结束回合', start:'开始回合', attack:'进行攻击检定', save:'进行豁免', check:'进行 D20 检定', hit:'被攻击命中', damage:'受到伤害', miss:'被近战攻击但未命中', spell:'成为法术目标'}[event];
+}
+
+function showReactionHints(entry, row) {
+    if (entry.roll && !entry.ref && entry.scene === scene.id) {
+        var actor = scene.items[entry.checkToken];
+        var rolls = reactionFeatureChoices(actor, 'check', null, {save:entry.roll});
+        var target = scene.items[entry.targetId];
+        if (entry.hit === 'hit' && target && mineTok(target) && terrainLayerVisible(target) &&
+            hintOn('hintReactionNotice') && !timeStopped() && shieldAvailable(target)) {
+            var group = rolls.get(target.id) || {id:target.id, names:new Set(), reasons:new Set()};
+            group.names.add('护盾术');
+            group.reasons.add('你被攻击命中，可用护盾术提高 AC（请与 GM 确认）');
+            rolls.set(target.id, group);
+        }
+        displayReactionHints(rolls, row);
+        return;
+    }
+    var choices = reactionChoices(entry, row);
+    var act = entry.act;
+    if (act && !entry.ref && !act.zone && (!entry.scene || entry.scene === scene.id) && hintOn('hintReactionNotice')) {
+        function merge(id, event, hit) {
+            reactionFeatureChoices(scene.items[id], event, act, hit).forEach(function(group, key) {
+                if (!choices.has(key)) choices.set(key, group);
+                else {
+                    var current = choices.get(key);
+                    group.names.forEach(function(name) { current.names.add(name); });
+                    group.reasons.forEach(function(reason) { current.reasons.add(reason); });
+                }
+            });
+        }
+        var targets = act.targets || [];
+        if (act.kind === 'attack' && targets.some(function(t) { return t.attack; })) merge(act.casterId, 'attack');
+        targets.forEach(function(t) {
+            if (t.save && act.kind === 'save') merge(t.id, 'save', t);
+            if (t.hit === 'hit' || t.hit === 'crit') merge(t.id, 'hit', t);
+            if (t.amount < 0) merge(t.id, 'damage', t);
+            if (act.melee && (t.hit === 'miss' || t.hit === 'fumble')) merge(t.id, 'miss', t);
+            if (act.spell && !act.ongoing && act.casterId && act.casterId !== t.id) merge(t.id, 'spell', t);
+        });
+    }
+    displayReactionHints(choices, row);
+}
+
+function displayReactionHints(choices, row) {
+    if (!choices.size) return;
+    var container = $('reactionHints');
+    var card = document.createElement('div');
+    card.className = 'reaction-hint';
+    choices.forEach(function(group) {
+        var tok = scene.items[group.id];
+        var line = document.createElement('div');
+        line.dataset.reactor = group.id;
+        var title = document.createElement('b');
+        title.textContent = (tok.label || '角色') + ' · ' + Array.from(group.names).join(' / ');
+        line.appendChild(title);
+        var detail = document.createElement('div');
+        detail.textContent = Array.from(group.reasons).join('，');
+        line.appendChild(detail);
+        card.appendChild(line);
+    });
+    var dismiss = document.createElement('button');
+    dismiss.className = 'tt-btn small';
+    dismiss.textContent = '×';
+    dismiss.setAttribute('aria-label', '关闭反应提醒');
+    dismiss.onclick = function() { card.remove(); };
+    card.appendChild(dismiss);
+    if (row) {
+        var jump = document.createElement('button');
+        jump.className = 'tt-btn small';
+        jump.textContent = '查看记录';
+        jump.onclick = function() {
+            if (compactScreen.matches) showDrawer('log');
+            else if ($('logWin').classList.contains('min')) $('logWin').querySelector('[data-fw="min"]').click();
+            if (row.isConnected) row.scrollIntoView({block:'nearest'});
+            card.remove();
+        };
+        card.appendChild(jump);
+    }
+    container.prepend(card);
+    while (container.childElementCount > 3) container.lastElementChild.remove();
+    setTimeout(function() { card.remove(); }, 9000);
+}
+
+function refreshReactionHints() {
+    var container = $('reactionHints');
+    if (!container || !container.childElementCount) return;
+    container.querySelectorAll('[data-reactor]').forEach(function(line) {
+        var tok = scene.items[line.dataset.reactor];
+        if (!hintOn('hintReactionNotice') || timeStopped() || !tok || !mineTok(tok) || !terrainLayerVisible(tok) || !canReact(tok)) line.remove();
+    });
+    container.querySelectorAll('.reaction-hint').forEach(function(card) {
+        if (!card.querySelector('[data-reactor]')) card.remove();
+    });
 }
 
 // 近战触及：棋子属性里填的 > 角色卡 / 怪物卡上近战攻击写的触及 > 5 尺
@@ -165,7 +430,7 @@ function oaCheckMove(id, orig, trail) {
     if (Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 1 && pts.length < 3) return;
     var side = tokenSide(t), invisible = hasStatus(t, 'invisible') || hasStatus(t, 'hidden');
     sortedItems().forEach(function(en) {
-        if (en.kind !== 'token' || en.id === t.id || !isCreatureToken(en) || !canReact(en) || invisible) return;
+        if (en.kind !== 'token' || en.id === t.id || !sameTerrainLayer(en,t) || !isCreatureToken(en) || !canReact(en) || invisible) return;
         var es = tokenSide(en);
         if (!hostileTo(en, t)) return; // 同阵营（不同友方队伍也算同阵营）、中立不借机
         var sent = dis && tokenFeat(en, 'sentinel'), canOA = !flyby && (!dis || sent), pam = tokenFeat(en, 'pam') && polearmHeld(en);
@@ -227,8 +492,9 @@ function fightLogBtns(e) {
     if (!e.ref) return '';
     var p = e.ref.split(':');
     var mine = function(id) { var t = scene.items[id]; return t && (me.gm || (t.owner && t.owner === me.name)); };
-    if (p[0] === 'oa' && mine(p[1])) return ' <button class="tt-btn small primary" data-oa="' + escapeHtml(p[1] + ':' + p[2]) + '">⚔ 借机攻击</button>' +
-        warCasterBtn(p[1], p[2]) + '<button class="tt-btn small" data-trigfocus="' + escapeHtml(p[2]) + '">定位</button>';
+    if (p[0] === 'oa' && mineTok(scene.items[p[1]]) && canReact(scene.items[p[1]]) && terrainLayerVisible(scene.items[p[1]]))
+        return ' <button class="tt-btn small primary" data-oa="' + escapeHtml(p[1] + ':' + p[2]) + '">⚔ ' + (p[3] === 'in' ? '长柄反应攻击' : '借机攻击') + '</button>' +
+        (p[3] === 'in' ? '' : warCasterBtn(p[1], p[2])) + '<button class="tt-btn small" data-trigfocus="' + escapeHtml(p[2]) + '">定位</button>';
     if ((p[0] === 'ssave' || p[0] === 'ssavea') && mine(p[1])) return ' <button class="tt-btn small primary" data-ssave="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '"' +
         (p[0] === 'ssavea' ? ' data-sadv="1" title="受到伤害触发的豁免：具有优势（塔莎狂笑术）">🎲 豁免（优势）' : '>🎲 豁免') + '</button>';
     if (p[0] === 'mv' && mine(p[1])) return ' <button class="tt-btn small primary" data-mv="' + escapeHtml(p[1]) + '" data-st="' + escapeHtml(p.slice(2).join(':')) + '" title="主动移动了 5 尺以上才点（被推开等不算）">💥 结算伤害</button>';
@@ -438,7 +704,8 @@ var AUTO_GROUPS = [
     { title: '战斗提示', items: [
         ['hintOA', '借机攻击', '拖动棋子离开敌人触及范围时提示（哨兵、长柄武器大师、战地施法者也在这里）'],
         ['hintMastery', '武器精通', '攻击命中 / 失手后按武器精通给出后续按钮（侵扰、削弱、失衡、推离、擦掠、横扫、缓速）'],
-        ['hintReact', '反应法术', '施法后的法术反制按钮，受伤后的炼狱叱喝 / 吸收元素按钮']] },
+        ['hintReact', '反应法术', '施法后的法术反制按钮，受伤后的炼狱叱喝 / 吸收元素按钮'],
+        ['hintReactionNotice', '反应弹窗提醒', '符合条件时提醒对应角色的控制者。关闭后保留记录中的反应按钮。']] },
     { title: '职业特性', master: ['hintClass', '职业特性（总开关）', '关掉后下面所有职业的按钮和自动处理都停止'], items: [
         ['hcFighter', '战士 / 符文骑士', '回气、动作如潮、战术思维、战术转进、不屈、究明攻击；巨人之力、各种符文、符文之盾'],
         ['hcMonk', '武僧 / 四象武者', '功力、武艺、疾风连击、坚强防御、疾步如风、运转周天、拨挡反弹、震慑拳、圆融自在；元素同调、元素爆破拳'],
@@ -721,7 +988,10 @@ function classLevel(sh, cn) {
 }
 
 // 棋子资源：按名字找（比如「回气」，名字里包含就算），没有就按等级表新建——和 cxRes（tabletop-class.js，按正则找）是同一套
-function featNameRe(name) { return new RegExp(String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); }
+function featNameRe(name) {
+    if (name === '幸运点') return /幸运点|luck\s*points?/i;
+    return new RegExp(String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+}
 function featRes(tok, name, max) { return cxRes(tok, featNameRe(name), name, max); }
 function spendFeat(tok, name, max) { return cxSpend(tok, featNameRe(name), name, max); }
 function featLeft(tok, name, max) { return cxLeft(tok, featNameRe(name), name, max); }
@@ -986,14 +1256,15 @@ function spendSlotAtLeast(t, minLv) {
 
 // 施法记录后面：附近能用「法术反制」的单位（自己控制的；GM 看得到所有）
 function counterBtns(e, r) {
-    if (!r.spell || r.zone || !e.id || !hintOn('hintReact')) return ''; // 区域重新结算不是施法
+    if (!r.spell || r.zone || r.ongoing || !e.id || !hintOn('hintReact')) return ''; // 持续效果的后续行动不触发反制
     if (logEntries.some(function(x) { return x.ref === 'cs:' + e.id; })) return '';
     var at = logEntries.findIndex(function(x) { return x.id === e.id; }); // 反制是施法当下的反应：之后已经有别的行动结算就不再给按钮（服务器也会拒绝）
     if (at >= 0 && logEntries.slice(at + 1).some(function(x) { return x.kind === 'action' && !x.ref; })) return '';
     var caster = r.casterId && scene.items[r.casterId];
     var list = sortedItems().filter(function(t) {
         return t.kind === 'token' && t.id !== r.casterId && (me.gm || (t.owner && t.owner === me.name)) && isCreatureToken(t) &&
-            canReact(t) && mineTok(t) && tokenHasSpell(t, '法术反制') && !!caster && hostileTo(t, caster) && creatureDist(t, caster) <= 60; // 施法者得在这张地图上（看得见才能反制）
+            canReact(t) && mineTok(t) && tokenHasSpell(t, '法术反制') && reactionSlot(t, 3) && !!caster &&
+            sameTerrainLayer(t, caster) && visibleToMe(caster) && hostileTo(t, caster) && creatureDist(t, caster) <= 60;
     });
     if (!list.length) return '';
     return '<div class="act-target">⛔ ' + list.map(function(t) {
@@ -1009,7 +1280,8 @@ function reactSpellBtns(e, t, r, tok) {
     if (elem.length && reactionSlot(tok) && canReact(tok) && tokenHasSpell(tok, '吸收元素') && !logEntries.some(function(x) { return x.ref === ref; }))
         h += '<button class="tt-btn small react-btn" data-react="absorb" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) + '" data-react-ref="' + escapeHtml(ref) +
             '" title="用反应施放吸收元素（一环）：这次的' + escapeHtml(elem.join('、')) + '伤害减半，直到你下回合开始有抗性">吸收元素</button>';
-    if (t.amount < 0 && caster && caster.id !== tok.id && creatureDist(tok, caster) <= 60 && tokenHasSpell(tok, '炼狱叱喝') && !masteryDone[ref + ':hr'])
+    if (t.amount < 0 && caster && caster.id !== tok.id && sameTerrainLayer(tok,caster) && visibleToMe(caster) &&
+        creatureDist(tok, caster) <= 60 && reactionSlot(tok) && tokenHasSpell(tok, '炼狱叱喝') && !masteryDone[ref + ':hr'])
         h += '<button class="tt-btn small react-btn" data-hr="' + escapeHtml(t.id) + '" data-log="' + escapeHtml(e.id) + '" title="用反应施放炼狱叱喝：伤害来源敏捷豁免，失败受火焰伤害">炼狱叱喝</button>';
     return h;
 }
@@ -1071,7 +1343,7 @@ var FEAT = {
     xbow: /强弩专家|弩炮专家|crossbowexpert/i,
     grappler: /擒抱者|擒抱手|grappler/i,
     warcaster: /战地施法者|战争施法者|warcaster/i,
-    lucky: /^(专长[：:·]?)?幸运(专长)?$|^lucky$/i,
+    lucky: /^(?:(?:起源)?专长[：:·]?)?(?:幸运|lucky)(?:专长|[（(](?:幸运|lucky|起源专长|专长)[）)])?$/i,
     duelist: /防御式决斗|防御决斗|defensiveduelist/i,
     intercept: /拦截|interception/i,
     shieldmaster: /盾牌大师|介入盾牌|shieldmaster/i,
@@ -1143,7 +1415,7 @@ function featActBtns(e, r) {
         h += '<button class="tt-btn small react-btn" data-ft="pam" data-log="' + escapeHtml(e.id) + '" title="长柄武器大师：攻击动作用长柄武器攻击后，附赠动作用另一端再攻击一次，伤害 1d4 钝击">长柄打击（附赠）</button>';
     if (hitIds.length) sortedItems().forEach(function(t) {
         if (t.kind !== 'token' || t.id === c.id || !mineTok(t) || !isCreatureToken(t) || !canReact(t) || hitIds.every(function(id) { return id === t.id; })) return;
-        if (!hostileTo(t, c) || creatureDist(t, c) > 5 || !tokenFeat(t, 'sentinel') || masteryDone[e.id + ':guard:' + t.id]) return;
+        if (!sameTerrainLayer(t,c) || !hostileTo(t, c) || creatureDist(t, c) > 5 || !tokenFeat(t, 'sentinel') || masteryDone[e.id + ':guard:' + t.id]) return;
         h += '<button class="tt-btn small react-btn" data-ft="guard" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) + '" title="哨兵·守护者：5 尺内的生物攻击命中了你以外的目标，你可以用反应对它借机攻击">哨兵：借机（' + escapeHtml(chipName(t.label)) + '）</button>';
     });
     return h ? '<div class="act-target">🛡 ' + h + '</div>' : '';
@@ -1184,7 +1456,7 @@ function interceptBtns(e, t, r) {
     if (!tok || logEntries.some(function(x) { return x.ref === ref; })) return '';
     return sortedItems().filter(function(o) {
         return o.kind === 'token' && o.id !== t.id && o.id !== r.casterId && mineTok(o) && isCreatureToken(o) && tokenSide(o) === tokenSide(tok) &&
-            canReact(o) && creatureDist(o, tok) <= 5 && tokenFeat(o, 'intercept');
+            canReact(o) && sameTerrainLayer(o,tok) && creatureDist(o, tok) <= 5 && tokenFeat(o, 'intercept');
     }).map(function(o) {
         return '<button class="tt-btn small react-btn" data-react="intercept" data-by="' + escapeHtml(o.id) + '" data-log="' + escapeHtml(e.id) + '" data-tok="' + escapeHtml(t.id) +
             '" data-react-ref="' + escapeHtml(ref) + '" title="拦截（战斗风格）：持盾或武器，5 尺内的另一个生物被命中时用反应，减伤 1d10 + 熟练加值">拦截（' + escapeHtml(chipName(o.label)) + '）</button>';

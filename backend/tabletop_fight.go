@@ -772,6 +772,9 @@ func (room *TTRoom) applyFight(u ttUser, gm bool, req *ttOpRequest) (int, string
 		if e.Act.Zone {
 			return http.StatusBadRequest, "这是持续区域的重新结算，不是施法，不能反制"
 		}
+		if e.Act.Ongoing {
+			return http.StatusBadRequest, "持续法术的后续行动不能反制"
+		}
 		after := false // 法术反制是施法当下的反应：之后已经有别的行动结算了就不能再反制（回滚会抹掉后面的伤害）
 		for i := range room.Log {
 			if room.Log[i].ID == req.Text {

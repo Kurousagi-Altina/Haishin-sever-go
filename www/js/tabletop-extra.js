@@ -246,16 +246,16 @@ function startCombatWith(kind) {
     sendFx({ t: 'banner', text: text, color: kind === 'ambush' ? '#ef5350' : '#ffd54f' });
     if (kind === 'ambush') op({ op: 'chat', text: '⚠ 伏击！被突袭的生物以劣势进行先攻检定（2024 规则）' });
     var order = initOrder();
-    var unrolled = order.filter(function(t) { return !t.initRolled && canEdit(t) && autoInitOK(t); }).map(function(t) { return t.id; });
-    var waiting = order.filter(function(t) { return !t.initRolled && t.manualInit; }); // 设为自己掷先攻的：不替他们掷
-    if (unrolled.length) rollInit(unrolled);
+    var unrolled = order.filter(function(t) { return initPending(t) && canEdit(t) && autoInitOK(t); }).map(function(t) { return t.id; });
+    var waiting = order.filter(function(t) { return initPending(t) && t.manualInit; }); // 设为自己掷先攻的：不替他们掷
+    var rolled = unrolled.length ? rollInit(unrolled) : afterItemUpdates();
     if (waiting.length) {
         sendFx({ t: 'initask' }); // 让这些角色的玩家弹提示
         notice('⏳ 等待 ' + waiting.map(function(t) { return t.label || '未命名'; }).join('、') + ' 自己掷先攻；都掷完后点「开始战斗」', false, 10000);
         renderCombat();
         return;
     }
-    setTimeout(function() { op({ op: 'combat', action: 'start' }); }, unrolled.length ? 700 : 0);
+    rolled.then(function(ok) { if (ok && !combatState()) op({ op: 'combat', action: 'start' }); });
 }
 
 function roomSetting(key, def) {
@@ -768,7 +768,7 @@ function openItemsMenu(ids, sx, sy) {
             '<button data-tm="block">' + (anyFree ? '🔒 全部锁定' : '🔓 全部解锁') + '</button>';
     }
     var toks = edit.filter(function(it) { return it.kind === 'token' && isCreatureToken(it); });
-    if (toks.some(function(it) { return !inInit(it); })) h += '<button data-tm="binit">⚔ 全部加入先攻并掷骰</button>';
+    if (toks.some(function(it) { return canEnterInitiative(it) && !inInit(it); })) h += '<button data-tm="binit">⚔ 可见棋子加入先攻并掷骰</button>';
     if (toks.some(function(it) { return inInit(it); })) h += '<button data-tm="bleave">🚪 全部移出先攻</button>';
     if (me.gm && toks.length) h += '<div class="tm-row"><select class="tt-select" data-tm-side><option value="">设阵营 / 分队…</option>' +
         SIDE_OPTS.map(function(o) { return '<option value="' + (o[0] || 'auto') + '">' + o[1] + '</option>'; }).join('') + '</select></div>';
@@ -802,7 +802,7 @@ function openTokenMenu(it, sx, sy) {
     if (edit) h += '<div class="tm-row"><select class="tt-select" data-tm-status><option value="">＋ 添加状态…</option>' +
         STATUS_DEFS.map(function(d) { return '<option value="' + d.id + '">' + d.icon + ' ' + d.name + '</option>'; }).join('') + '</select></div>';
     h += '<button data-tm="target">' + (target.id === it.id ? '✖ 取消目标' : '🎯 设为目标') + '</button>';
-    if (edit && isCreatureToken(it)) h += '<button data-tm="init">' + (inInit(it) ? '🎲 重掷先攻' : '⚔ 加入先攻并掷骰') + '</button>';
+    if (edit && canEnterInitiative(it) && isCreatureToken(it)) h += '<button data-tm="init">' + (inInit(it) ? '🎲 重掷先攻' : '⚔ 加入先攻并掷骰') + '</button>';
     if (edit && inInit(it)) h += '<button data-tm="leave">🚪 移出先攻</button>';
     if (edit) h += '<button data-tm="act">⚡ 以它行动…</button>';
     if (it.sheet && sheets[it.sheet]) h += '<button data-tm="sheet">📜 查看角色卡</button>';
@@ -842,7 +842,7 @@ function onTokenMenu(e) {
         if (!bb) return;
         var ids = tokMenuEl.dataset.ids.split(',').filter(function(id) { return scene.items[id]; }), bk = bb.dataset.tm;
         if (bk === 'binit') rollInit(ids0.filter(function(id) { return isCreatureToken(scene.items[id]) && !inInit(scene.items[id]); }));
-        if (bk === 'bleave') { patchItems(ids0.filter(function(id) { return inInit(scene.items[id]); }).map(function(id) { return { id: id, init: null, initRolled: null, initHidden: null }; })); renderCombat(); }
+        if (bk === 'bleave') { patchItems(ids0.filter(function(id) { return inInit(scene.items[id]); }).map(function(id) { return clearInitiativeFields({ id: id }); })); renderCombat(); }
         if (bk === 'bdel' && !menuBatchDelete(bb, ids)) return;
         if (bk === 'bhide') {
             var hideAll = ids.some(function(id) { return !scene.items[id].hidden; });

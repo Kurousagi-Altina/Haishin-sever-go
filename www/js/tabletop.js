@@ -111,12 +111,19 @@ function flushItems() {
     items.forEach(function(p) { infl[p.id] = p; });
     itemQueue.inflight = infl;
     itemQueue.busy = true;
-    op({ op: 'items', items: items, drag: drag }).then(function(ok) {
+    itemQueue.inflightRequest = op({ op: 'items', items: items, drag: drag }).then(function(ok) {
         itemQueue.busy = false;
         itemQueue.inflight = {};
         if (!ok) connect(); // 被拒绝：重新连接以拿到服务器上的真实状态
         flushItems();
+        return ok;
     });
+}
+
+// 先攻操作要等加入、隐藏等物件更新完成，避免迟到的 init:0 覆盖掷骰结果。
+function afterItemUpdates() {
+    if (!itemQueue.busy) return Promise.resolve(true);
+    return itemQueue.inflightRequest.then(function(ok) { return ok && afterItemUpdates(); });
 }
 
 var fxQueue = { list: [], busy: false };
@@ -417,6 +424,7 @@ function renderSheetsRemote() {
 function handleMsg(m) {
     switch (m.type) {
     case 'state':
+        $('reactionHints').replaceChildren();
         remoteMoves.clear();
         followerPreview = null;
         me = m.me;
@@ -471,6 +479,7 @@ function handleMsg(m) {
         break;
     case 'room':
         setRoomMeta(m.room);
+        refreshReactionHints();
         break;
     case 'props':
         var previousMap = scene.props && scene.props.mapAsset;
@@ -500,6 +509,8 @@ function handleMsg(m) {
             if (it.kind === 'wall') wallsVersion++;
             scene.items[it.id] = it;
         });
+        syncViperButton();
+        refreshReactionHints();
         renderSelPanel();
         if (tool === 'light') lightSyncUI(); // 💡 光源列表跟着刷新
         notesDirty();
@@ -513,6 +524,8 @@ function handleMsg(m) {
             delete scene.items[id];
             delete selected[id];
         });
+        syncViperButton();
+        refreshReactionHints();
         renderSelPanel();
         notesDirty();
         scheduleCombatUi();
@@ -521,7 +534,8 @@ function handleMsg(m) {
     case 'sheets':
         m.sheets.forEach(function(sh) { sheets[sh.id] = sh; });
         renderSheetsRemote();
-        renderCombatHud(); // 随从的行动方式 / 主控改了：先攻条上的随从头像跟着变
+        renderSelPanel();
+        scheduleCombatUi(); // 随从的行动方式 / 主控改了：先攻条和战斗列表跟着变
         break;
     case 'sheetdel':
         m.ids.forEach(function(id) { delete sheets[id]; });
@@ -534,7 +548,7 @@ function handleMsg(m) {
         appendLog(m.entry, true);
         onTrigLog(m.entry);
         pendingSaveNotice(m.entry); // 手动豁免：提醒自己的角色要掷
-        fightNotice(m.entry);       // 借机攻击 / 专注豁免：提醒控制它的玩家
+        fightNotice(m.entry);       // 专注豁免
         x2OnLog(m.entry);           // 凶蛮打手真的用上了：记本回合已用（tabletop-class2.js）
         groupOnLog(m.entry);        // 群体投掷：结果挂到面板和地图上
         break;
@@ -634,8 +648,10 @@ function handleFx(m) {
     } else if (fx.t === 'ruler-end') {
         delete remote.rulers[m.from];
     } else if (fx.t === 'aim') { // 施法 / 攻击选目标：虚线箭头
+        var previous = remote.aims[m.from];
         remote.aims[m.from] = { c: String(fx.c || ''), ids: Array.isArray(fx.ids) ? fx.ids.slice(0, 20).map(String) : [], x: +fx.x, y: +fx.y,
-            n: String(fx.n || '').slice(0, 20), color: m.color, at: now };
+            kind: fx.kind, n: String(fx.n || '').slice(0, 20), color: m.color, at: now };
+        luckyTargetNotice(remote.aims[m.from], previous);
     } else if (fx.t === 'aim-end') {
         delete remote.aims[m.from];
     }
@@ -686,6 +702,7 @@ function scheduleCombatUi() {
         cleanupZones();
         renderCombat();
         renderCombatHud();
+        if (actionMode && $('abTargets')) $('abTargets').innerHTML = actionTargetNames(actionMode);
         renderBossBars();
         renderStatusBar();
     }, 300);
@@ -1044,7 +1061,7 @@ function selectOnly(ids) {
     selected = {};
     ids.forEach(function(id) { if (terrainLayerVisible(scene.items[id])) selected[id] = true; });
     renderSelPanel();
-    if (me.gm) scheduleCombatUi(); // GM 的状态栏显示选中的棋子
+    if (me.gm || target.id) scheduleCombatUi(); // 选中棋子改变时，目标距离与掩护也可能改变
     requestRender();
 }
 
@@ -1138,6 +1155,13 @@ function pasteItems() {
 }
 
 function patchItems(patches) {
+    patches.forEach(function(p) {
+        var it = scene.items[p.id];
+        if (it && it.kind === 'token' && p.hidden) clearInitiativeFields(p);
+        if (it && 'hpTemp' in p && !(p.hpTemp > 0) && hasStatus(it, 'viper')) {
+            p.status = ('status' in p ? p.status || [] : statusList(it)).filter(function(s) { return s.id !== 'viper'; });
+        }
+    });
     pushUndo(snapshotPatches(patches));
     wallsVersion++;
     patches.forEach(function(p) {
@@ -1145,6 +1169,8 @@ function patchItems(patches) {
         if (!it) return;
         for (var k in p) { if (p[k] === null) delete it[k]; else it[k] = p[k]; }
     });
+    if (patches.some(function(p) { return 'hpTemp' in p || 'status' in p; })) syncViperButton();
+    if (patches.some(function(p) { return 'econ' in p || 'status' in p || 'layer' in p || 'hp' in p; })) refreshReactionHints();
     queueItems(patches);
     requestRender();
 }
@@ -1155,6 +1181,7 @@ function createItems(items) {
     wallsVersion++;
     items.forEach(function(it) {
         if (!me.gm) it.owner = me.name;
+        if (it.kind === 'token' && it.hidden) clearInitiativeFields(it, true);
         scene.items[it.id] = it;
         var rm = recentMade[it.kind];
         if (rm) { rm.push(it.id); if (rm.length > 200) rm.shift(); }
@@ -3262,7 +3289,10 @@ function onKeyDown(e) {
         var hov = hitTest(cursorWorld, ['token']);
         if (hov && !visibleToMe(hov)) hov = null; // 迷雾 / 视野外的看不见，不能选
         setTarget(hov ? hov.id : '');
-        if (hov && target.id) notice('🎯 目标：' + (hov.label || '未命名') + '（再按一次 T 取消）');
+        if (hov && target.id) {
+            var attacker = attackerToken(), info = attacker && coverInfo(attacker, hov);
+            notice('🎯 目标：' + (hov.label || '未命名') + (info && info.level ? ' · ' + coverText(info.level) : '') + '（再按一次 T 取消）');
+        }
         return;
     }
     if (k === 'n') { // 下一位（GM）/ 结束自己的回合
@@ -3386,7 +3416,8 @@ function renderSelPanel() {
         panel.innerHTML = '<h4>已选择 ' + ids.length + ' 个物件 <button class="tt-btn small" data-act="close">✕</button></h4>' +
             (toks.length ? '<div class="prop-row"><input class="tt-input narrow" data-amount type="number" min="0" placeholder="数值">' +
                 '<button class="tt-btn small danger" data-act="gdmg">全体伤害</button><button class="tt-btn small" data-act="gheal">全体治疗</button></div>' +
-                '<div class="prop-btns"><button class="tt-btn small" data-act="ginit">加入先攻</button><button class="tt-btn small" data-act="grest" title="恢复满血、清除临时生命、恢复资源与法术位、力竭 −1">长休</button></div>' : '') +
+                '<div class="prop-btns">' + (toks.some(function(id) { return canEnterInitiative(scene.items[id]); }) ? '<button class="tt-btn small" data-act="ginit">加入先攻</button>' : '') +
+                '<button class="tt-btn small" data-act="grest" title="恢复满血、清除临时生命、恢复资源与法术位、力竭 −1">长休</button></div>' : '') +
             '<div class="prop-btns">' +
             (me.gm ? '<button class="tt-btn small" data-act="hideAll">隐藏</button><button class="tt-btn small" data-act="showAll">显示</button>' +
                 '<button class="tt-btn small" data-act="lockAll">锁定</button><button class="tt-btn small" data-act="unlockAll">解锁</button>' : '') +
@@ -4156,8 +4187,9 @@ function loadDiceDefault() {
     $('diceHidden').checked = !!key && gmPref(key, false);
 }
 
-function roll(expr, label, hidden, vs) {
+function roll(expr, label, hidden, vs, checkToken) {
     var body = { op: 'roll', expr: expr, label: label || '', hidden: !!hidden };
+    if (checkToken) body.checkToken = checkToken;
     if (vs && vs.target) { body.target = vs.target; body.cover = vs.cover || 0; if (vs.autoCrit) body.autoCrit = true; }
     return op(body);
 }
@@ -4323,7 +4355,7 @@ function quickRoll(o) {
         if (ac.extra) rd.extra = ac.extra;
     }
     roll(rollDialogExpr(), (rd.who ? rd.who + '·' : '') + rd.label, $('diceHidden').checked,
-        ac && !ac.blocked ? { target: ac.target.id, cover: ac.cover, autoCrit: ac.autoCrit } : null);
+        ac && !ac.blocked ? { target: ac.target.id, cover: ac.cover, autoCrit: ac.autoCrit } : null, rd.checkToken);
     rd = null;
 }
 
@@ -4339,6 +4371,8 @@ function normalizeRollReq(o) {
         r.expr = String(o.expr).replace(/\s/g, '');
         r.base = r.expr;
     }
+    var token = o.checkToken || o.caster;
+    if (r.d20 && token) r.checkToken = token.id;
     return r;
 }
 
@@ -4350,6 +4384,7 @@ function openRollDialog(o) {
     $('rdWho').style.display = rd.who ? '' : 'none';
     $('rdLabel').value = rd.label;
     $('rdBase').textContent = rd.d20 ? 'd20 ' + (normBonus(rd.bonus) || '+0') : rd.expr;
+    $('rdLuckyHint').hidden = !rd.d20 || !luckyPointsAvailable(scene.items[rd.checkToken]);
     $('rdModeRow').style.display = rd.d20 ? '' : 'none';
     $('rdDiceRow').style.display = rd.d20 ? '' : 'none';
     $('rdCritRow').style.display = !rd.d20 && /d\d/i.test(rd.expr) ? '' : 'none';
@@ -4420,7 +4455,7 @@ function confirmRollDialog() {
     var label = $('rdLabel').value.trim();
     var vs = rd.ctx && $('rdVs').checked ? { target: rd.ctx.target.id, cover: rd.ctx.cover, autoCrit: rd.ctx.autoCrit } : null;
     var tidesCaster = rd.tidesCaster;
-    roll(rollDialogExpr(), (rd.who ? rd.who + '·' : '') + label, $('rdHidden').checked, vs).then(function(ok) {
+    roll(rollDialogExpr(), (rd.who ? rd.who + '·' : '') + label, $('rdHidden').checked, vs, rd.checkToken).then(function(ok) {
         var caster = tidesCaster && scene.items[tidesCaster];
         if (!ok || !caster || !pendingTides(caster)) return;
         var remaining = statusList(caster).filter(function(s) { return s.id !== 'lucky' || !RE_TIDES.test(s.name || ''); });
@@ -4542,6 +4577,7 @@ function appendLog(e, live) {
     var el = $('logList');
     var atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     el.insertAdjacentHTML('beforeend', logHtml(e));
+    if (live && (e.act || e.checkToken || e.targetId || String(e.ref || '').startsWith('oa:'))) showReactionHints(e, el.lastElementChild);
     if (atBottom || e.who === me.name) el.scrollTop = el.scrollHeight;
     if (live && (e.kind === 'roll' || e.kind === 'coc')) showRollToast(e);
     if (live && e.kind === 'action' && e.act) {
