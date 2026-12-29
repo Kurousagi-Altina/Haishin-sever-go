@@ -21,6 +21,7 @@ type Config struct {
 	VideoDir           string `json:"video_dir"`
 	CloudUploadMinRole string `json:"cloud_upload_min_role"` // "admin", "user", or "door"
 	TabletopDir        string `json:"tabletop_dir"`
+	MahjongDir         string `json:"mahjong_dir"`    // 独立麻将积分站：终局照片等数据
 	RulesDir           string `json:"rules_dir"`      // 旧的规则库位置（data/5e）：dnd/rules 不存在时启动会把它搬过去
 	DndDir             string `json:"dnd_dir"`        // DnD 资源文件夹：rules/ 规则库、5etools/ 怪物数据与头像、bqs/ 不全书页面（dnd_store.go）
 	NotifySendKey      string `json:"notify_sendkey"` // Server酱 Turbo 的 SendKey，留空则关闭注册通知
@@ -52,6 +53,7 @@ func LoadConfig() *Config {
 		VideoDir:           "../userdata/videos",
 		CloudUploadMinRole: "user",
 		TabletopDir:        "../userdata/tabletop",
+		MahjongDir:         "../userdata/mahjong",
 		RulesDir:           "../data/5e",
 		DndDir:             "../dnd",
 	}
@@ -113,6 +115,9 @@ func LoadConfig() *Config {
 	}
 	if v := os.Getenv("TABLETOP_DIR"); v != "" {
 		cfg.TabletopDir = v
+	}
+	if v := os.Getenv("MAHJONG_DIR"); v != "" {
+		cfg.MahjongDir = v
 	}
 	if v := os.Getenv("RULES_DIR"); v != "" {
 		cfg.RulesDir = v

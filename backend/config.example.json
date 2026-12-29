@@ -12,6 +12,7 @@
   "cloud_upload_min_role": "user",
   "notify_sendkey": "",
   "tabletop_dir":   "../userdata/tabletop",
+  "mahjong_dir":    "../userdata/mahjong",
   "rules_dir":      "../data/5e",
   "dnd_dir":        "../dnd"
 }

@@ -41,12 +41,18 @@ func main() {
 	}
 	tabletop.LoadRules(dndInit(cfg.DndDir, cfg.RulesDir, cfg.TabletopDir)) // DnD 资源文件夹（dnd_store.go），规则库在 dnd/rules
 
+	mahjong, err := NewMahjong(cfg, db)
+	if err != nil {
+		log.Fatalf("Failed to init mahjong directory %s: %v", cfg.MahjongDir, err)
+	}
+
 	mux := http.NewServeMux()
 
 	// Public routes
 	mux.HandleFunc("/api/verify", handler.HandleVerify)
 	mux.HandleFunc("/api/register", handler.HandleRegister)
 	mux.HandleFunc("/api/login", handler.HandleLogin)
+	mahjong.RegisterRoutes(mux)
 
 	// Protected routes (any valid token)
 	protected := http.NewServeMux()

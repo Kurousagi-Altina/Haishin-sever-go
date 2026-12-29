@@ -60,6 +60,10 @@ First run auto-creates `config.json` with defaults. `TokenExpiry` is a string ("
 
 Minimal — only `GetMediaList()` calling `/index/api/getMediaList?secret=...`. Stream playback is direct from ZLM to browser (FLV), not proxied.
 
+### Mahjong (mahjong*.go + www/mahjong/)
+
+Independent riichi community score site at `/mahjong/`; see `docs/mahjong.md`. Public directory/table reads, open independent registration, separate `mahjong_*` tables and `TokenManager` (never share tokens with the main site), verified main-account binding required to create communities, public/searchable directory visibility, and optional main-admin super privileges. Any logged-in user can submit games or add guests; creators/admins configure future rules and post-review games, while submitters can edit/delete their own entries. Guest claims take effect immediately and snapshot prior identities/history so an admin can revoke them without losing post-claim account games. East/hanchan games use configurable per-game rule snapshots (default MLeague); ties rank by East→South→West→North seat rather than splitting bonuses. Create/edit/soft-delete revisions are audited. Stdlib-only Treyo seven-segment OCR always requires manual seat/player confirmation and fails closed. Photos live under `MahjongDir`; local reference photos under `testdata/mahjong/` are ignored and must not be deployed. Run `go test ./...` after score/auth/OCR changes.
+
 ### Tabletop (tabletop.go + tabletop_dice.go)
 
 - Rooms live in memory, saved every 2s (dirty flag) to `TabletopDir/rooms/<id>.json`; images in `TabletopDir/assets/` named by sha256 (`ttAssetRe`).
@@ -171,6 +175,7 @@ Pushes a Server酱 Turbo message to the admin whenever someone registers.
 | VOD | `www/vod.html` | native `<video>` | Direct MP4 via `/videos/` route, no hls.js |
 | Cloud | `www/cloud.html` | native `<video>`/`<img>` | Preview modal for images/videos, `?preview=1` on download endpoint |
 | Dice | `www/dice.html` | — | D&D dice roller, 2s poll on `/api/dice/rolls?since=`, per-room shared log |
+| Mahjong | `www/mahjong/` | native canvas preprocessing | Public offline riichi standings, independent accounts, MLeague scoring, scoreboard-photo OCR |
 | Admin | `www/admin.html` | — | Separate login, tabbed dashboard, paginated logs |
 | Tabletop | `www/tabletop.html` + `js/tabletop.js` + `js/tabletop-light.js` + `js/tabletop-group.js` + `js/tabletop-sheets.js` + `js/tabletop-combat.js` + `js/tabletop-status.js` + `js/tabletop-action.js` + `js/tabletop-extra.js` + `js/tabletop-autowall.js` + `js/tabletop-prep.js` + `js/tabletop-dm.js` + `js/tabletop-fight.js` + `js/tabletop-summon.js` + `js/tabletop-class.js` + `js/tabletop-portal.js` + `js/tabletop-coc.js` + `css/tabletop.css` | `<canvas>` | Virtual tabletop (maps, tokens, fog, walls/vision, sheets, dice, initiative/targeting), live via SSE. Bump the `?v=` query on the CSS/JS links when changing them |
 
