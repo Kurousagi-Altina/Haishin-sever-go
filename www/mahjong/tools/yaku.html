@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#06110e">
+  <title>役种与规则 · 雀谱工具</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="../style.css?v=5">
+  <link rel="stylesheet" href="tools.css?v=1">
+</head>
+<body>
+  <div class="header-shell">
+    <header class="site-header">
+      <a class="brand" href="/mahjong/" aria-label="雀谱首页">
+        <span class="brand-mark" aria-hidden="true"><span class="brand-face">雀</span><span class="brand-back">雀</span></span>
+        <span class="brand-text"><strong>雀谱</strong><small>RIICHI LEDGER</small></span>
+      </a>
+      <nav class="header-actions" aria-label="工具导航">
+        <a class="text-link" href="/mahjong/">返回雀谱</a>
+        <a class="text-link" href="./">全部工具</a>
+      </nav>
+    </header>
+  </div>
+
+  <main class="tool-main">
+    <div class="tool-hero">
+      <p class="section-kicker">YAKU &amp; RULES</p>
+      <h1>役种与规则说明</h1>
+      <p>立直麻将常用役种、役满与计分规则速查。默认按 MLeague 规则整理：食断有效，累计役满按 13 番以上计算。</p>
+      <nav class="tool-nav" aria-label="工具">
+        <a href="score.html">算点器</a>
+        <a class="active" href="yaku.html">役种与规则</a>
+        <a href="efficiency.html">牌效率练习</a>
+        <a href="./">工具首页</a>
+      </nav>
+    </div>
+
+    <section class="tool-panel" aria-labelledby="yakuListTitle">
+      <h2 id="yakuListTitle">役种一览</h2>
+      <div class="yaku-filters">
+        <div id="yakuGroups" class="tool-row" style="gap:6px"></div>
+        <input id="yakuSearch" class="tool-text-input yaku-search" type="search" placeholder="搜索役种、说明或标签" aria-label="搜索役种">
+      </div>
+      <div id="yakuGrid" class="yaku-grid"></div>
+      <div id="yakuEmpty" class="eff-empty hidden">没有匹配的役种。</div>
+    </section>
+
+    <section class="tool-panel" style="margin-top:18px" aria-labelledby="rulesTitle">
+      <h2 id="rulesTitle">规则速查</h2>
+      <ul class="rule-list">
+        <li><strong>和牌条件</strong>：必须至少有一个役；宝牌、里宝牌、赤宝牌只加番，不算役。没有役即使有宝牌也不能和牌。</li>
+        <li><strong>基本点数</strong>：4 人立直麻将通常 25,000 点起始、30,000 点返点，马点 +30 / +10 / −10 / −30（本站社群可自定义，以社群规则为准）。</li>
+        <li><strong>符数</strong>：副底 20 符；门前荣和 +10 符；自摸 +2 符（平和自摸为 20 符）；刻子/杠子按明暗与中张/幺九加符；役牌雀头 +2 符（连风雀头 +4 符）；嵌张、边张、单骑各 +2 符；最后进位到 10 符。七对子固定 25 符。</li>
+        <li><strong>点数上限</strong>：5 番满贯；6–7 番跳满；8–10 番倍满；11–12 番三倍满；13 番以上累计役满。庄家荣和 ×6，闲家荣和 ×4；自摸按庄家 ×2、闲家 ×1 支付。</li>
+        <li><strong>本场与供托</strong>：本场每局荣和 +300 点、自摸每家 +100 点；立直供托 1,000 点归和牌者。</li>
+        <li><strong>振听</strong>：舍牌振听（自己舍过的牌不能荣和）、同巡振听、立直振听；振听时只能自摸。</li>
+        <li><strong>食断</strong>：副露的断幺九是否计 1 番因规则而异；MLeague 等多数竞技规则采用食断，本站算点器默认计入。</li>
+        <li><strong>双倍役满</strong>：部分规则对国士无双十三面、四暗刻单骑、纯正九莲宝灯、大四喜计双倍役满；本站算点器按单倍役满计算，实际对局请以社群规则为准。</li>
+        <li><strong>连对</strong>：指 1 位或 2 位（连对率 =（1 位 + 2 位）/ 对局数）；对局记录中 1 位以金色、2 位以银色标出。</li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="common.js?v=1"></script>
+  <script src="yaku.js?v=1"></script>
+</body>
+</html>

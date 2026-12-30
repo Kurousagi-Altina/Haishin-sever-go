@@ -990,6 +990,92 @@ func (s *MahjongService) deleteGame(user *MahjongUser, gameID int64) error {
 	return tx.Commit()
 }
 
+// deleteGuest removes a guest identity from a community. A guest that already
+// appears in active games can only be removed together with those games: the
+// games are soft-deleted (and recorded in their revision history) so no other
+// player keeps a result against a vanished identity. The returned count is the
+// number of active games that involve the guest, or were deleted when
+// clearGames is true.
+func (s *MahjongService) deleteGuest(actor *MahjongUser, tableID, playerID int64, clearGames bool) (int, error) {
+	tx, err := s.db.conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var ownerID int64
+	if err := tx.QueryRow("SELECT owner_id FROM mahjong_tables WHERE id=?", tableID).Scan(&ownerID); err != nil {
+		return 0, errors.New("社群不存在")
+	}
+	admin := actor.SuperAdmin || actor.ID == ownerID
+	if !admin {
+		var count int
+		_ = tx.QueryRow("SELECT COUNT(*) FROM mahjong_admins WHERE table_id=? AND user_id=?", tableID, actor.ID).Scan(&count)
+		admin = count > 0
+	}
+	if !admin {
+		return 0, errors.New("只有社群管理员可以清除游客")
+	}
+	var guest int
+	if err := tx.QueryRow("SELECT guest FROM mahjong_players WHERE id=? AND table_id=?", playerID, tableID).Scan(&guest); err != nil {
+		return 0, errors.New("游客身份不存在")
+	}
+	if guest == 0 {
+		return 0, errors.New("只能清除游客身份，注册账号不能删除")
+	}
+	rows, err := tx.Query(`SELECT g.id, g.revision, r.payload FROM mahjong_games g
+		JOIN mahjong_game_scores s ON s.game_id=g.id
+		LEFT JOIN mahjong_game_revisions r ON r.game_id=g.id
+			AND r.revision=(SELECT MAX(revision) FROM mahjong_game_revisions WHERE game_id=g.id)
+		WHERE s.player_id=? AND g.deleted_at IS NULL ORDER BY g.id`, playerID)
+	if err != nil {
+		return 0, err
+	}
+	type guestGame struct {
+		id       int64
+		revision int
+		payload  sql.NullString
+	}
+	var games []guestGame
+	for rows.Next() {
+		var g guestGame
+		if err := rows.Scan(&g.id, &g.revision, &g.payload); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		games = append(games, g)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if len(games) > 0 && !clearGames {
+		return len(games), fmt.Errorf("该游客还有 %d 局对局记录，清除游客需同时清除这些对局", len(games))
+	}
+	for _, g := range games {
+		payload := g.payload.String
+		if !g.payload.Valid {
+			payload = "{}"
+		}
+		if _, err := tx.Exec(`UPDATE mahjong_games SET deleted_at=datetime('now', 'localtime'), updated_by=?,
+			updated_at=datetime('now', 'localtime'), revision=revision+1 WHERE id=?`, actor.ID, g.id); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`INSERT INTO mahjong_game_revisions(game_id, revision, action, actor_id, payload)
+			VALUES(?, ?, 'delete', ?, ?)`, g.id, g.revision+1, actor.ID, payload); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM mahjong_claims WHERE player_id=?", playerID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec("DELETE FROM mahjong_players WHERE id=? AND table_id=?", playerID, tableID); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(games), nil
+}
+
 func (s *MahjongService) reviewGame(user *MahjongUser, gameID int64, reviewed bool) error {
 	var tableID int64
 	if err := s.db.conn.QueryRow("SELECT table_id FROM mahjong_games WHERE id=? AND deleted_at IS NULL", gameID).Scan(&tableID); err != nil {
