@@ -137,6 +137,8 @@
       ctx.arcTo(x, y + height, x, y, radius); ctx.arcTo(x, y, x + width, y, radius); ctx.closePath();
     }
     function draw(now) {
+      var light = document.documentElement.getAttribute('data-theme') === 'light';
+      var col = light ? { fill: 'rgba(40,60,50,.05)', lineGold: 'rgba(154,106,26,.4)', lineJade: 'rgba(15,122,90,.35)', glyphGold: 'rgba(154,106,26,.8)', glyphJade: 'rgba(15,122,90,.8)', dotGold: 'rgba(170,120,35,.6)', dotJade: 'rgba(15,122,90,.6)' } : { fill: 'rgba(255,255,255,.04)', lineGold: 'rgba(243,210,143,.55)', lineJade: 'rgba(69,224,163,.5)', glyphGold: 'rgba(243,210,143,.95)', glyphJade: 'rgba(150,240,208,.95)', dotGold: 'rgba(243,210,143,.9)', dotJade: 'rgba(69,224,163,.9)' };
       pointer.x += (pointer.tx - pointer.x) * .05; pointer.y += (pointer.ty - pointer.y) * .05;
       var ox = (.5 - pointer.x) * 46, oy = (.5 - pointer.y) * 46;
       ctx.clearRect(0, 0, w, h);
@@ -148,10 +150,10 @@
         var x = t.x + ox * t.depth, y = t.y + oy * t.depth, tw = t.s, th = t.s * 1.32;
         ctx.save(); ctx.translate(x, y); ctx.rotate(t.r); ctx.globalAlpha = t.a;
         ctx.beginPath(); roundRect(-tw / 2, -th / 2, tw, th, t.s * .2);
-        ctx.fillStyle = 'rgba(255,255,255,.04)'; ctx.fill();
-        ctx.lineWidth = 1; ctx.strokeStyle = t.gold ? 'rgba(243,210,143,.55)' : 'rgba(69,224,163,.5)'; ctx.stroke();
+        ctx.fillStyle = col.fill; ctx.fill();
+        ctx.lineWidth = 1; ctx.strokeStyle = t.gold ? col.lineGold : col.lineJade; ctx.stroke();
         if (t.glyph) {
-          ctx.globalAlpha = Math.min(1, t.a * 1.5); ctx.fillStyle = t.gold ? 'rgba(243,210,143,.95)' : 'rgba(150,240,208,.95)';
+          ctx.globalAlpha = Math.min(1, t.a * 1.5); ctx.fillStyle = t.gold ? col.glyphGold : col.glyphJade;
           ctx.font = '900 ' + Math.round(t.s * .6) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(t.glyph, 0, 1);
         }
@@ -161,7 +163,7 @@
         if (!reduce) d.y += d.vy;
         if (d.y < -4) { d.y = h + 4; d.x = rand(0, w); }
         ctx.globalAlpha = reduce ? d.a * .6 : d.a * (.45 + .55 * Math.sin(now * d.tw + d.ph));
-        ctx.fillStyle = d.gold ? 'rgba(243,210,143,.9)' : 'rgba(69,224,163,.9)';
+        ctx.fillStyle = d.gold ? col.dotGold : col.dotJade;
         ctx.beginPath(); ctx.arc(d.x + ox * d.depth * .6, d.y + oy * d.depth * .6, d.r, 0, 6.2832); ctx.fill();
       });
       ctx.globalAlpha = 1;

@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#06110e">
+  <script>try{if(localStorage.getItem('mjTheme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
   <meta name="description" content="线下立直麻将社群积分：自定义马点、头名赏、击飞、切上与东风/东南规则，支持电子计分屏识别。">
   <title>雀谱 · 社群麻将积分</title>
   <link rel="icon" href="/icon.png">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <canvas id="fxCanvas" aria-hidden="true"></canvas>
@@ -28,6 +29,7 @@
         <button id="loginBtn" class="btn btn-ghost" type="button">登录</button>
         <button id="registerBtn" class="btn btn-light" type="button">注册</button>
         <button id="logoutBtn" class="btn btn-ghost hidden" type="button">退出</button>
+        <button class="btn btn-ghost theme-toggle" type="button" data-theme-toggle aria-label="切换到日间模式"><span class="theme-ico">☀</span><span class="theme-label">日间</span></button>
       </nav>
     </header>
   </div>
@@ -351,8 +353,9 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/js/utils.js"></script>
+  <script src="theme.js?v=1"></script>
   <script src="tiles.js?v=2"></script>
-  <script src="fx.js?v=5"></script>
+  <script src="fx.js?v=6"></script>
   <script src="app.js?v=8"></script>
 </body>
 </html>
