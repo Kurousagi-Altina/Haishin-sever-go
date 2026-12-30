@@ -107,10 +107,21 @@
   if (typeof document === 'undefined') return;
 
   // ---------- 页面交互 ----------
-  var state = { tiles: [], practice: true, reveal: false, drawn: -1, feedback: null, picks: 0, best: 0 };
+  var state = { tiles: [], practice: true, flush: false, flushSuit: 1, reveal: false, drawn: -1, feedback: null, picks: 0, best: 0 };
+  var SUIT_NAMES = ['万子', '筒子', '索子'];
   function $(id) { return document.getElementById(id); }
-  function loadPref() { try { if (localStorage.getItem('mjEffPractice') === '0') state.practice = false; } catch (e) {} }
-  function savePref() { try { localStorage.setItem('mjEffPractice', state.practice ? '1' : '0'); } catch (e) {} }
+  function loadPref() {
+    try {
+      if (localStorage.getItem('mjEffPractice') === '0') state.practice = false;
+      if (localStorage.getItem('mjEffFlush') === '1') state.flush = true;
+    } catch (e) {}
+  }
+  function savePref() {
+    try { localStorage.setItem('mjEffPractice', state.practice ? '1' : '0'); localStorage.setItem('mjEffFlush', state.flush ? '1' : '0'); } catch (e) {}
+  }
+  // 理牌：万 → 筒 → 索 → 字；同牌时赤五排在普通五之后。
+  function sortKey(id) { return T.normalOf(id) + (T.isRed(id) ? 0.5 : 0); }
+  function sortHand() { state.tiles.sort(function (a, b) { return sortKey(a) - sortKey(b); }); }
   function countsOfTiles(tiles) {
     var counts = new Array(34).fill(0);
     tiles.forEach(function (t) { counts[T.normalOf(t)]++; });
@@ -138,6 +149,7 @@
     var n = state.tiles.length, hint = n + ' / 13–14 张';
     if (n < 13) hint += '（还差 ' + (13 - n) + ' 张）';
     if (drill) hint += ' · 练习中：点击一张牌打出，随后自动摸牌';
+    if (state.flush) hint += ' · 清一色：' + SUIT_NAMES[state.flushSuit];
     $('effCount').textContent = hint;
     $('effText').value = state.tiles.length ? T.handToText(state.tiles) : '';
   }
@@ -192,9 +204,16 @@
       return;
     }
     var direct = shanten(counts);
+    var stats = '<div class="eff-summary"><span class="eff-pill">已练 <b>' + state.picks + '</b> 次</span><span class="eff-pill">最佳 <b>' + state.best + '</b> 次</span>' +
+      (state.flush ? '<span class="eff-pill">清一色 <b>' + SUIT_NAMES[state.flushSuit] + '</b></span>' : '') +
+      '<button type="button" class="tool-btn small ghost" data-reset>清零</button></div>';
     if (drill && !state.reveal) {
-      el.innerHTML = '<div class="eff-hand-bar"><span class="eff-shanten"><b>?</b><span>请选择打牌</span></span>' +
-        '<div class="eff-summary"><span class="eff-pill">已练 <b>' + state.picks + '</b> 次</span><span class="eff-pill">最佳 <b>' + state.best + '</b> 次</span></div></div>' +
+      if (direct < 0) {
+        el.innerHTML = '<div class="eff-hand-bar"><span class="eff-shanten"><b>和</b><span>这手牌已经和牌</span></span>' + stats + '</div>' +
+          '<div class="tool-row" style="margin-top:10px"><button type="button" class="tool-btn primary" data-redeal>重新发 14 张</button></div>';
+        return;
+      }
+      el.innerHTML = '<div class="eff-hand-bar"><span class="eff-shanten"><b>?</b><span>请选择打牌</span></span>' + stats + '</div>' +
         '<p class="tool-hint" style="margin-top:10px">点击手牌中的一张打出：系统会判断是否最佳，并立刻从牌山随机摸一张补回 14 张。拿不准可以先看答案。</p>' +
         '<div class="tool-row" style="margin-top:10px"><button type="button" class="tool-btn" data-reveal>显示答案</button></div>';
       return;
@@ -218,7 +237,14 @@
       (drill ? '<p class="tool-hint" style="margin-top:8px">点击任意一行即打出该牌并自动摸牌。</p>' : '') +
       '<div style="overflow-x:auto;margin-top:10px"><table class="eff-table"><thead><tr><th>#</th><th>打牌</th><th>向听数</th><th>有效牌（剩余枚数）</th><th>合计</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
-  function sync() { renderTiles(); renderFeedback(); renderPicker(); analyzeAndRender(); }
+  function renderButtons() {
+    [['effPractice', state.practice, '练习模式：' + (state.practice ? '开' : '关')],
+      ['effFlush', state.flush, '清一色模式：' + (state.flush ? '开（' + SUIT_NAMES[state.flushSuit] + '）' : '关')]].forEach(function (b) {
+      var el = $(b[0]);
+      el.classList.toggle('active', b[1]); el.setAttribute('aria-pressed', b[1] ? 'true' : 'false'); el.textContent = b[2];
+    });
+  }
+  function sync() { renderButtons(); renderTiles(); renderFeedback(); renderPicker(); analyzeAndRender(); }
 
   // 打出 index 处的手牌并从牌山摸一张；牌山 = 四枚全牌减去当前手牌（含刚打出的那张）。
   function discardAndDraw(index) {
@@ -227,8 +253,9 @@
     var tile = T.normalOf(state.tiles[index]), best = list[0];
     var mine = list.filter(function (d) { return d.discard === tile; })[0];
     state.tiles.splice(index, 1);
-    var pool = [];
-    for (var t = 0; t < 34; t++) for (var k = counts[t] - (t === tile ? 1 : 0); k < 4; k++) pool.push(t);
+    sortHand();
+    var pool = [], from = state.flush ? state.flushSuit * 9 : 0, to = state.flush ? from + 9 : 34;
+    for (var t = from; t < to; t++) for (var k = counts[t] - (t === tile ? 1 : 0); k < 4; k++) pool.push(t);
     if (!pool.length) return false;
     var drawn = pool[Math.floor(Math.random() * pool.length)];
     state.picks++;
@@ -248,18 +275,37 @@
   function newHand(tiles, fresh) {
     state.tiles = tiles; state.drawn = -1; state.reveal = false; state.feedback = null;
     if (fresh) { state.picks = 0; state.best = 0; }
+    if (tiles.length === 14) {   // 前 13 张理好牌，最后一张视为刚摸到的牌放在最右
+      var last = state.tiles.pop();
+      sortHand(); state.tiles.push(last); state.drawn = 13;
+    }
+  }
+  function dealOnce(n) {
+    var wall = [], from = 0, to = 34;
+    if (state.flush) { state.flushSuit = Math.floor(Math.random() * 3); from = state.flushSuit * 9; to = from + 9; }
+    for (var t = from; t < to; t++) for (var k = 0; k < 4; k++) wall.push(t);
+    for (var i = wall.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = wall[i]; wall[i] = wall[j]; wall[j] = tmp; }
+    return wall.slice(0, n);
+  }
+  // 随机发牌：初始 13 张最多一向听（不能一开始就听牌）；第 14 张摸到后可以听牌，但不能直接和牌。
+  function acceptable(tiles) {
+    if (tiles.length === 13) return shanten(countsOfTiles(tiles)) >= 1;
+    return shanten(countsOfTiles(tiles.slice(0, 13))) >= 1 && shanten(countsOfTiles(tiles)) >= 0;
   }
   function randomHand(n, fresh) {
-    var wall = [];
-    for (var t = 0; t < 34; t++) for (var k = 0; k < 4; k++) wall.push(t);
-    for (var i = wall.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = wall[i]; wall[i] = wall[j]; wall[j] = tmp; }
-    newHand(wall.slice(0, n), fresh);
+    var tiles = dealOnce(n);
+    for (var tries = 0; tries < 500 && !acceptable(tiles); tries++) tiles = dealOnce(n);
+    newHand(tiles, fresh);
     sync();
   }
   function init() {
     loadPref();
-    $('effPractice').checked = state.practice;
-    $('effPractice').addEventListener('change', function () { state.practice = this.checked; state.reveal = false; state.drawn = -1; savePref(); sync(); });
+    $('effPractice').addEventListener('click', function () { state.practice = !state.practice; state.reveal = false; state.drawn = -1; savePref(); sync(); });
+    $('effFlush').addEventListener('click', function () {
+      state.flush = !state.flush; savePref();
+      if (state.flush) { randomHand(14, false); return; }   // 开启清一色：直接发一手同花色
+      sync();
+    });
     $('effPicker').addEventListener('click', function (e) {
       var btn = e.target.closest('[data-tile]'); if (!btn || btn.disabled) return;
       if (state.tiles.length >= 14) {
@@ -276,6 +322,8 @@
     });
     $('effResult').addEventListener('click', function (e) {
       if (e.target.closest('[data-reveal]')) { state.reveal = true; analyzeAndRender(); return; }
+      if (e.target.closest('[data-redeal]')) { randomHand(14, false); return; }
+      if (e.target.closest('[data-reset]')) { state.picks = 0; state.best = 0; state.feedback = null; sync(); return; }
       var row = e.target.closest('[data-discard]');
       if (row && isDrill() && state.reveal) discardByTile(Number(row.dataset.discard));
     });
@@ -287,8 +335,8 @@
     $('effText').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('effApply').click(); } });
     $('effClear').addEventListener('click', function () { newHand([], false); sync(); });
     $('effRandom13').addEventListener('click', function () { randomHand(13, false); });
-    $('effRandom14').addEventListener('click', function () { randomHand(14, true); });
-    if (state.practice) randomHand(14, true);
+    $('effRandom14').addEventListener('click', function () { randomHand(14, false); });
+    if (state.practice) randomHand(14, false);
     else { $('effText').value = '123m456p789s12p45s'; $('effApply').click(); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
