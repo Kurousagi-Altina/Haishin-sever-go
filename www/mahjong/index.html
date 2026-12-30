@@ -7,7 +7,7 @@
   <meta name="description" content="线下立直麻将社群积分：自定义马点、头名赏、击飞、切上与东风/东南规则，支持电子计分屏识别。">
   <title>雀谱 · 社群麻将积分</title>
   <link rel="icon" href="/icon.png">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header class="site-header">
@@ -117,12 +117,14 @@
   </form></dialog>
 
   <dialog id="gameDialog" class="modal game-modal"><button class="modal-close" data-close="gameDialog" aria-label="关闭">×</button><p class="section-kicker">GAME ENTRY · IMMEDIATE</p><h2 id="gameDialogTitle">提交对局</h2><form id="gameForm" class="game-form"><input id="gameId" type="hidden"><div class="game-meta-grid"><label>对局类型<select id="gameType"></select></label><label>对局时间<input id="playedAt" type="datetime-local" required></label></div><div id="gameRuleHint" class="form-hint"></div>
-    <section class="photo-section"><div class="photo-heading"><div><h3>终局计分屏 <span class="optional">选填</span></h3><p>识别只提供点数候选，不判断起家或玩家。</p></div><label class="btn btn-outline btn-small upload-btn">拍照 / 选图<input id="photoInput" type="file" accept="image/*" capture="environment" hidden></label></div><div id="photoPreviewWrap" class="photo-preview-wrap hidden"><img id="photoPreview" alt="待确认的终局计分屏"><button id="removePhotoBtn" class="photo-remove" type="button" aria-label="移除照片">×</button></div><div id="ocrStatus" class="ocr-status">支持雀友电子计分屏；识别失败也可手动填写并保留照片。</div><div id="ocrResults" class="ocr-results hidden"></div></section>
+    <section class="photo-section"><div class="photo-heading"><div><h3>终局计分屏 <span class="optional">选填</span></h3><p>识别只提供点数候选，不判断起家或玩家。</p></div><div class="photo-upload-actions"><label class="btn btn-outline btn-small upload-btn">拍照<input id="cameraInput" type="file" accept="image/*" capture="environment" hidden></label><label class="btn btn-outline btn-small upload-btn">相册 / 文件<input id="photoInput" type="file" accept="image/*" hidden></label></div></div><div id="photoPreviewWrap" class="photo-preview-wrap hidden"><img id="photoPreview" alt="待确认的终局计分屏"><button id="removePhotoBtn" class="photo-remove" type="button" aria-label="移除照片">×</button></div><div id="ocrStatus" class="ocr-status" role="status" aria-live="polite">支持雀友电子计分屏；识别失败也可手动填写并保留照片。</div><div id="ocrResults" class="ocr-results hidden"></div></section>
     <datalist id="playerNameOptions"></datalist><div class="seat-head"><span>座位</span><span>牌友（全站昵称搜索 / 新游客）</span><span>终局点数</span></div><div id="seatRows" class="seat-rows"></div><p class="form-hint">选择搜索结果可关联注册账号；输入未出现的新昵称则创建游客。若昵称已注册，必须选择搜索结果，不能冒充游客。</p>
     <div class="score-check"><span>四家合计</span><strong id="scoreTotal">0</strong><span id="scoreCheckHint"></span></div><div id="ptPreview" class="pt-preview"></div><label class="note-label">备注<textarea id="gameNote" maxlength="1000" rows="2" placeholder="选填，例如 店铺赛第一轮"></textarea></label><p id="gameError" class="form-error" role="alert"></p><button id="saveGameBtn" class="btn btn-primary btn-full" type="submit">确认并立即计入排行榜</button>
   </form></dialog>
 
+  <dialog id="ocrSeatDialog" class="modal ocr-seat-modal" aria-labelledby="ocrSeatTitle"><button class="modal-close" data-close="ocrSeatDialog" aria-label="关闭">×</button><p class="section-kicker">OCR · SEAT CONFIRMATION</p><h2 id="ocrSeatTitle">确认照片中的座位</h2><p class="form-hint">先选择照片下方（离你最近）的玩家是哪一家，系统会按东→南→西→北逆时针座次自动映射其余位置（下方为东时：右南、上西、左北）；每家仍可单独调整。</p><div class="ocr-seat-preview"><img id="ocrSeatPreview" alt="需要确认座位的计分屏照片"></div><label class="ocr-bottom-seat" for="ocrBottomSeat">照片下方玩家<select id="ocrBottomSeat"><option value="0">东家</option><option value="1">南家</option><option value="2">西家</option><option value="3">北家</option></select></label><div id="ocrSeatCandidates" class="ocr-seat-list"></div><p id="ocrSeatError" class="form-error" role="alert"></p><div class="ocr-seat-actions"><button class="btn btn-outline" data-close="ocrSeatDialog" type="button">暂不填入</button><button id="confirmOcrSeatsBtn" class="btn btn-primary" type="button">填入四个座位</button></div></dialog>
+
   <dialog id="historyDialog" class="modal history-modal"><button class="modal-close" data-close="historyDialog" aria-label="关闭">×</button><p class="section-kicker">REVISION HISTORY</p><h2>对局修订记录</h2><div id="historyList" class="history-list"></div></dialog>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="/js/utils.js"></script><script src="app.js?v=2"></script>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="/js/utils.js"></script><script src="app.js?v=3"></script>
 </body>
 </html>

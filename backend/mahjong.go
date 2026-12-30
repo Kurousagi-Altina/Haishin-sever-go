@@ -591,6 +591,14 @@ func (s *MahjongService) handleUploadPhoto(w http.ResponseWriter, r *http.Reques
 		mahjongError(w, http.StatusBadRequest, "照片解码失败")
 		return
 	}
+	expectedSum := 100000
+	if raw := strings.TrimSpace(r.FormValue("expected_sum")); raw != "" {
+		expectedSum, err = strconv.Atoi(raw)
+		if err != nil || expectedSum < 4000 || expectedSum > 800000 || expectedSum%400 != 0 {
+			mahjongError(w, http.StatusBadRequest, "本局点数合计校验值不正确")
+			return
+		}
+	}
 	id, err := mahjongRandomID(16)
 	if err != nil {
 		mahjongError(w, http.StatusInternalServerError, "保存照片失败")
@@ -615,16 +623,40 @@ func (s *MahjongService) handleUploadPhoto(w http.ResponseWriter, r *http.Reques
 		mahjongError(w, http.StatusInternalServerError, "保存照片失败")
 		return
 	}
-	scores, ocrErr := RecognizeMahjongScores(img)
+	scores, ocrErr := RecognizeMahjongScoresWithSum(img, expectedSum)
 	resp := map[string]interface{}{
 		"success": true, "photo": id, "photo_url": "/api/mahjong/photo?id=" + id,
 		"scores": scores,
 	}
 	if ocrErr != nil {
-		resp["recognition_error"] = ocrErr.Error()
+		log.Printf("[MAHJONG] OCR photo=%s user=%d expected_sum=%d: %v", id, user.ID, expectedSum, ocrErr)
+		resp["recognition_error"] = mahjongOCRErrorMessage(ocrErr)
 		resp["scores"] = []MahjongOCRScore{}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func mahjongOCRErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := err.Error()
+	switch {
+	case strings.Contains(text, "cannot locate the LCD"):
+		return "没有找到完整的雀友计分屏。请让冷色屏幕完整入镜、靠近拍摄并减少反光"
+	case strings.Contains(text, "image too small"):
+		return "照片分辨率太低，请靠近计分屏重新拍摄"
+	case strings.Contains(text, "boundary"), strings.Contains(text, "skew"), strings.Contains(text, "quadrilateral"), strings.Contains(text, "corners"):
+		return "计分屏边缘不完整或拍摄角度过大。请保持横屏、正对屏幕并拍全四边"
+	case strings.Contains(text, "contrast"):
+		return "数码管与背景的对比度不足。请避开反光和阴影后重新拍摄"
+	case strings.Contains(text, "scores sum"):
+		return "识别结果未通过四家点数合计校验。请重新拍摄，或改用手动录分"
+	case strings.Contains(text, "low confidence"), strings.Contains(text, "implausible"), strings.Contains(text, "invalid seven-segment"):
+		return "部分数字不够清晰。请靠近并正对计分屏重拍，确认识别数字完整无遮挡"
+	default:
+		return "当前照片不符合识别条件。请使用雀友 TREYO 横屏计分屏，屏幕完整、清晰且无明显反光"
+	}
 }
 
 func (s *MahjongService) handlePhoto(w http.ResponseWriter, r *http.Request) {

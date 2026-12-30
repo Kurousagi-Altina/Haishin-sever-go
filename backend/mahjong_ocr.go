@@ -103,6 +103,15 @@ var mjOCRLayouts = [4]mjOCRLayout{
 // Treyo electronic mahjong scoreboard. The returned slice always contains
 // left, top, right, bottom on success and the values must add up to 100000.
 func RecognizeMahjongScores(img image.Image) ([]MahjongOCRScore, error) {
+	return RecognizeMahjongScoresWithSum(img, mjOCRExpectedSum)
+}
+
+// RecognizeMahjongScoresWithSum also accepts a custom community's expected
+// four-player total. The positional OCR rules remain identical to the default.
+func RecognizeMahjongScoresWithSum(img image.Image, expectedSum int) ([]MahjongOCRScore, error) {
+	if expectedSum < 4000 || expectedSum > 800000 || expectedSum%400 != 0 {
+		return nil, fmt.Errorf("mahjong OCR: invalid expected score sum %d", expectedSum)
+	}
 	if img == nil {
 		return nil, errors.New("mahjong OCR: nil image")
 	}
@@ -133,12 +142,12 @@ func RecognizeMahjongScores(img image.Image) ([]MahjongOCRScore, error) {
 		sum += value
 	}
 
-	if sum != mjOCRExpectedSum {
+	if sum != expectedSum {
 		parts := make([]string, 0, len(scores))
 		for _, s := range scores {
 			parts = append(parts, fmt.Sprintf("%s=%d", s.Position, s.Value))
 		}
-		return nil, fmt.Errorf("mahjong OCR: scores sum to %d, want %d (%s)", sum, mjOCRExpectedSum, strings.Join(parts, ", "))
+		return nil, fmt.Errorf("mahjong OCR: scores sum to %d, want %d (%s)", sum, expectedSum, strings.Join(parts, ", "))
 	}
 	return scores, nil
 }

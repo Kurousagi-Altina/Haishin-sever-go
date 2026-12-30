@@ -215,11 +215,14 @@ footer { max-width: 1320px; margin: 0 auto; padding: 25px 36px 35px; display: fl
 .photo-heading p { margin: 2px 0 0; color: var(--ink-soft); font-size: 11px; }
 .optional { color: var(--ink-soft); font-size: 10px; font-weight: 400; }
 .upload-btn { flex-shrink: 0; cursor: pointer; }
+.photo-upload-actions { display: flex; flex-shrink: 0; gap: 7px; }
+.photo-upload-actions .upload-btn { white-space: nowrap; }
 .photo-preview-wrap { position: relative; margin-top: 13px; max-height: 280px; overflow: hidden; border-radius: 9px; background: var(--ink); }
 .photo-preview-wrap img { display: block; width: 100%; max-height: 280px; object-fit: contain; }
 .photo-remove { position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border: 0; border-radius: 50%; color: white; background: rgba(0,0,0,.65); cursor: pointer; font-size: 20px; }
-.ocr-status { margin-top: 10px; color: var(--ink-soft); font-size: 11px; }
-.ocr-status.error { color: var(--red); }
+.ocr-status { margin-top: 10px; color: var(--ink-soft); font-size: 12px; line-height: 1.55; }
+.ocr-status.error { padding: 10px 12px; border: 1px solid #d8aaa0; border-radius: 8px; color: var(--red); background: #fff0ec; font-weight: 600; }
+.ocr-status.success { padding: 8px 12px; border-radius: 8px; color: var(--green-dark); background: var(--green-pale); }
 .ocr-results { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .ocr-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; font-size: 12px; font-weight: 700; }
 .ocr-candidates { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
@@ -227,6 +230,18 @@ footer { max-width: 1320px; margin: 0 auto; padding: 25px 36px 35px; display: fl
 .ocr-candidate strong { font-family: ui-monospace, monospace; }
 .ocr-candidate small { display: block; color: var(--ink-soft); font-size: 9px; }
 .ocr-candidate select { padding: 5px 7px; font-size: 11px; }
+.ocr-assigned-seat { padding: 5px 7px; color: var(--green); font-size: 12px; font-weight: 700; text-align: right; }
+.ocr-seat-modal { width: min(620px, calc(100vw - 24px)); }
+.ocr-seat-preview { margin: 14px 0; max-height: 190px; overflow: hidden; border-radius: 9px; background: var(--ink); }
+.ocr-seat-preview img { display: block; width: 100%; max-height: 190px; object-fit: contain; }
+.ocr-bottom-seat { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 12px; margin-bottom: 14px; color: var(--ink); font-size: 13px; font-weight: 700; }
+.ocr-seat-list { display: grid; gap: 8px; }
+.ocr-seat-row { display: grid; grid-template-columns: 1fr 105px 150px; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.ocr-seat-row > span { color: var(--ink-soft); font-size: 12px; }
+.ocr-seat-row > strong { font-family: ui-monospace, monospace; font-size: 16px; }
+.ocr-seat-row label { display: grid; gap: 3px; color: var(--ink-soft); font-size: 10px; }
+.ocr-seat-row select { width: 100%; }
+.ocr-seat-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 14px; }
 .seat-head, .seat-row { display: grid; grid-template-columns: 54px 1fr 160px; gap: 12px; align-items: center; }
 .seat-head { margin-bottom: -12px; color: var(--ink-soft); font-size: 10px; }
 .seat-rows { display: grid; gap: 10px; }
@@ -326,8 +341,12 @@ footer { max-width: 1320px; margin: 0 auto; padding: 25px 36px 35px; display: fl
   .rule-grid { grid-template-columns: repeat(2, 1fr); }
   .check-row { gap: 10px; }
   .standings-controls { align-items: flex-end; flex-direction: column; gap: 3px; }
-  .photo-heading { align-items: flex-start; }
+  .photo-heading { align-items: flex-start; flex-direction: column; }
   .photo-heading p { max-width: 200px; }
+  .photo-upload-actions { width: 100%; }
+  .photo-upload-actions .upload-btn { flex: 1; text-align: center; }
+  .ocr-seat-row { grid-template-columns: 1fr 90px 120px; gap: 7px; padding: 8px; }
+  .ocr-seat-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .ocr-candidates { grid-template-columns: 1fr; }
   .seat-head, .seat-row { grid-template-columns: 38px 1fr 105px; gap: 7px; }
   .seat-name { width: 34px; height: 34px; font-size: 16px; }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"image"
 	"image/jpeg"
 	"os"
@@ -61,6 +63,37 @@ func TestMahjongOCRRecognizeSample(t *testing.T) {
 	t.Logf("recognized: left=%d top=%d right=%d bottom=%d (confidence left=%.3f top=%.3f right=%.3f bottom=%.3f)",
 		scores[0].Value, scores[1].Value, scores[2].Value, scores[3].Value,
 		scores[0].Confidence, scores[1].Confidence, scores[2].Confidence, scores[3].Confidence)
+}
+
+func TestMahjongOCRRecognizeBrowserSizedSample(t *testing.T) {
+	f, err := os.Open("../testdata/mahjong/scoreboard.jpeg")
+	if err != nil {
+		t.Skip("sample scoreboard photo not present")
+	}
+	img, err := jpeg.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	normalized := mjOCRDownscale(img, 2600)
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, normalized, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	resized, err := jpeg.Decode(&encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scores, err := RecognizeMahjongScores(resized)
+	if err != nil {
+		t.Fatalf("recognize after browser-style resize: %v", err)
+	}
+	want := []int{35800, 24100, 29600, 10500}
+	for i, score := range scores {
+		if score.Value != want[i] {
+			t.Errorf("score %d = %d, want %d", i, score.Value, want[i])
+		}
+	}
 }
 
 func mjOCRTestPattern(d int) [7]float64 {
@@ -134,6 +167,15 @@ func TestMahjongOCROtsuThreshold(t *testing.T) {
 }
 
 func TestMahjongOCRErrors(t *testing.T) {
+	if _, err := RecognizeMahjongScoresWithSum(nil, 100001); err == nil {
+		t.Error("invalid expected sum: want error")
+	}
+	if got := mahjongOCRErrorMessage(errors.New("mahjong OCR: cannot locate the LCD scoreboard region")); !strings.Contains(got, "完整入镜") {
+		t.Errorf("LCD error is not actionable Chinese guidance: %q", got)
+	}
+	if got := mahjongOCRErrorMessage(errors.New("mahjong OCR: scores sum to 99900, want 100000")); !strings.Contains(got, "合计校验") {
+		t.Errorf("sum error is not explained: %q", got)
+	}
 	if _, err := RecognizeMahjongScores(nil); err == nil {
 		t.Error("nil image: want error")
 	}

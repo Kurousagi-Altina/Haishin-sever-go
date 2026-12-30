@@ -7,7 +7,8 @@
     token: loadToken(), user: null, personalStats: null, table: null,
     authMode: 'login', photo: '', ocrScores: [], gameTypeFilter: '',
     photoUploading: false, toastTimer: null, candidates: {}, candidateTimer: null,
-    candidateSequence: 0, currentRule: null, createAfterBind: false
+    candidateSequence: 0, currentRule: null, createAfterBind: false,
+    ocrBottomSeat: 0, ocrAssignments: {}
   };
 
   function loadToken() { try { return localStorage.getItem('mahjongToken') || ''; } catch (e) { return ''; } }
@@ -179,12 +180,12 @@
   }
   function openGame(game) {
     if (!state.user) { openAuth('login'); return; } if (!state.table || !state.table.can_submit) { toast('登录后即可向此社群提交对局', true); return; }
-    state.photo = game ? game.photo || '' : ''; state.ocrScores = []; state.currentRule = game ? game.rule : state.table.rule; resetCandidates();
+    state.photo = game ? game.photo || '' : ''; state.ocrScores = []; state.ocrAssignments = {}; state.ocrBottomSeat = 0; state.currentRule = game ? game.rule : state.table.rule; resetCandidates(); closeDialog('ocrSeatDialog');
     $('gameId').value = game ? game.id : ''; $('gameDialogTitle').textContent = game ? '修改对局 #' + game.id : '提交对局';
     var selectedType = game ? game.game_type : (state.gameTypeFilter || state.currentRule.default_game_type);
     renderGameTypeOptions(state.currentRule, selectedType); $('playedAt').value = game ? String(game.played_at).slice(0, 16) : localDateTimeValue(); $('gameNote').value = game ? game.note || '' : '';
     $('gameRuleHint').textContent = '本局规则快照：' + ruleSummary(state.currentRule) + '。同分按东→南→西→北。';
-    $('gameError').textContent = ''; $('ocrResults').classList.add('hidden'); $('ocrStatus').className = 'ocr-status'; $('ocrStatus').textContent = '支持雀友电子计分屏；识别失败也可手动填写并保留照片。'; $('photoInput').value = ''; updatePhotoPreview();
+    $('gameError').textContent = ''; $('ocrResults').classList.add('hidden'); $('ocrStatus').className = 'ocr-status'; $('ocrStatus').textContent = '支持雀友电子计分屏；识别失败也可手动填写并保留照片。'; $('photoInput').value = ''; $('cameraInput').value = ''; updatePhotoPreview();
     for (var i = 0; i < 4; i++) { $('seatPlayer' + i).value = ''; $('seatScore' + i).value = state.currentRule.start_score; }
     if (game) game.scores.forEach(function (s) { $('seatPlayer' + s.seat).value = s.nickname; $('seatScore' + s.seat).value = s.score; });
     updateScorePreview(); showDialog('gameDialog');
@@ -222,26 +223,87 @@
   }
 
   async function normalizePhoto(file) {
-    if (!window.createImageBitmap) return file; var bitmap;
-    try { bitmap = await createImageBitmap(file); var scale = Math.min(1, 2600 / Math.max(bitmap.width, bitmap.height)); if (scale === 1 && file.type === 'image/jpeg' && file.size < 8 * 1024 * 1024) { bitmap.close(); return file; }
-      var canvas = document.createElement('canvas'); canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale); canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
-      var blob = await new Promise(function (resolve) { canvas.toBlob(resolve, 'image/jpeg', .9); }); return blob || file;
-    } catch (e) { if (bitmap) bitmap.close(); return file; }
+    var bitmap = null, objectURL = '', source = null, width = 0, height = 0;
+    try {
+      if (window.createImageBitmap) {
+        try { bitmap = await createImageBitmap(file, {imageOrientation: 'from-image'}); } catch (e) { bitmap = null; }
+      }
+      if (bitmap) { source = bitmap; width = bitmap.width; height = bitmap.height; }
+      else {
+        objectURL = URL.createObjectURL(file);
+        source = await new Promise(function (resolve, reject) {
+          var img = new Image(); img.onload = function () { resolve(img); }; img.onerror = function () { reject(new Error('decode failed')); }; img.src = objectURL;
+        });
+        width = source.naturalWidth; height = source.naturalHeight;
+      }
+      if (!width || !height) throw new Error('empty image');
+      var scale = Math.min(1, 2600 / Math.max(width, height)), canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+      var context = canvas.getContext('2d'); if (!context) throw new Error('canvas unavailable');
+      context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      var blob = await new Promise(function (resolve) { canvas.toBlob(resolve, 'image/jpeg', .92); });
+      if (!blob) throw new Error('JPEG encoding failed');
+      return blob;
+    } catch (e) {
+      throw new Error('无法读取这张图片。请换用 JPEG/PNG 照片；iPhone 可在相册中复制为兼容格式后重试');
+    } finally {
+      if (bitmap) bitmap.close(); if (objectURL) URL.revokeObjectURL(objectURL);
+    }
+  }
+  function showOCRStatus(message, kind) {
+    $('ocrStatus').className = 'ocr-status' + (kind ? ' ' + kind : ''); $('ocrStatus').textContent = message;
+    if (kind === 'error') { try { $('ocrStatus').scrollIntoView({block: 'nearest', behavior: 'smooth'}); } catch (e) {} }
   }
   async function uploadPhoto(file) {
-    if (!file) return; if (file.size > 16 * 1024 * 1024) { toast('照片不能超过 16 MiB', true); return; }
-    state.photoUploading = true; $('saveGameBtn').disabled = true; $('ocrStatus').className = 'ocr-status'; $('ocrStatus').textContent = '正在处理照片并识别电子屏数字…';
-    try { var normalized = await normalizePhoto(file), form = new FormData(); form.append('photo', normalized, 'scoreboard.jpg'); var data = await api('photo', {method: 'POST', body: form}); state.photo = data.photo; state.ocrScores = data.scores || []; updatePhotoPreview();
-      if (data.recognition_error) { $('ocrStatus').className = 'ocr-status error'; $('ocrStatus').textContent = '照片已保存，但未能可靠识别：' + data.recognition_error + '。请手动填写。'; $('ocrResults').classList.add('hidden'); }
-      else { $('ocrStatus').textContent = '已识别四个终局点数，请逐项指定座位后应用。'; renderOCRResults(); }
-    } catch (e) { $('ocrStatus').className = 'ocr-status error'; $('ocrStatus').textContent = e.message; } finally { state.photoUploading = false; $('saveGameBtn').disabled = false; }
+    if (!file) return; if (state.photoUploading) { toast('上一张照片仍在处理，请稍候', true); return; } if (file.size > 16 * 1024 * 1024) { showOCRStatus('照片不能超过 16 MiB，请缩小后重试', 'error'); toast('照片不能超过 16 MiB', true); return; }
+    state.photoUploading = true; state.photo = ''; state.ocrScores = []; state.ocrAssignments = {}; updatePhotoPreview(); closeDialog('ocrSeatDialog'); $('ocrResults').classList.add('hidden');
+    $('saveGameBtn').disabled = true; showOCRStatus('正在读取照片、校正方向并识别电子屏数字…');
+    try {
+      var normalized = await normalizePhoto(file), form = new FormData();
+      form.append('photo', normalized, 'scoreboard.jpg'); form.append('expected_sum', String(state.currentRule.start_score * 4));
+      var data = await api('photo', {method: 'POST', body: form}); state.photo = data.photo; state.ocrScores = data.scores || []; updatePhotoPreview();
+      if (data.recognition_error || state.ocrScores.length !== 4) {
+        var reason = data.recognition_error || '服务没有返回完整的四个点数'; state.ocrScores = [];
+        showOCRStatus('照片已保存，但识别失败：' + reason + '。可重拍或手动填写。', 'error'); toast('照片已保存，但识别失败，请查看页面原因', true);
+      } else {
+        showOCRStatus('识别成功，请在弹出窗口确认照片视角和四个座位。', 'success'); renderOCRResults(); openOCRSeatDialog();
+      }
+    } catch (e) { showOCRStatus('照片处理失败：' + e.message, 'error'); toast(e.message, true); }
+    finally { state.photoUploading = false; $('saveGameBtn').disabled = false; }
   }
   function renderOCRResults() {
-    if (!state.ocrScores.length) return; var html = '<div class="ocr-title"><span>识别候选</span><button id="applyOcrBtn" class="btn btn-small btn-primary" type="button">应用到所选座位</button></div><div class="ocr-candidates">';
-    html += state.ocrScores.map(function (s, i) { var options = '<option value="">选择座位</option>' + SEATS.map(function (name, seat) { return '<option value="' + seat + '">' + name + '家</option>'; }).join(''); return '<div class="ocr-candidate"><div><strong>' + fmtNumber(s.value) + '</strong><small>' + escapeHtml(OCR_POSITIONS[s.position] || s.position) + ' · 置信度 ' + Math.round((s.confidence || 0) * 100) + '%</small></div><select data-ocr-seat="' + i + '">' + options + '</select></div>'; }).join('');
-    $('ocrResults').innerHTML = html + '</div>'; $('ocrResults').classList.remove('hidden'); $('applyOcrBtn').onclick = applyOCRResults;
+    if (!state.ocrScores.length) { $('ocrResults').classList.add('hidden'); return; }
+    var html = '<div class="ocr-title"><span>识别结果</span><button id="editOcrBtn" class="btn btn-small btn-outline" type="button">调整座位映射</button></div><div class="ocr-candidates">';
+    html += state.ocrScores.map(function (s) {
+      var assigned = state.ocrAssignments[s.position], seat = assigned === undefined ? '待确认' : SEATS[assigned] + '家';
+      return '<div class="ocr-candidate"><div><strong>' + fmtNumber(s.value) + '</strong><small>' + escapeHtml(OCR_POSITIONS[s.position] || s.position) + ' · 置信度 ' + Math.round((s.confidence || 0) * 100) + '%</small></div><span class="ocr-assigned-seat">' + seat + '</span></div>';
+    }).join('');
+    $('ocrResults').innerHTML = html + '</div>'; $('ocrResults').classList.remove('hidden'); $('editOcrBtn').onclick = openOCRSeatDialog;
   }
-  function applyOCRResults() { var used = {}, assignments = [], duplicate = false; document.querySelectorAll('[data-ocr-seat]').forEach(function (select) { if (select.value === '') return; var seat = Number(select.value); if (used[seat]) { duplicate = true; return; } used[seat] = true; assignments.push({seat: seat, value: state.ocrScores[Number(select.dataset.ocrSeat)].value}); }); if (duplicate) { toast('多个点数不能应用到同一座位', true); return; } assignments.forEach(function (a) { $('seatScore' + a.seat).value = a.value; }); updateScorePreview(); }
+  function openOCRSeatDialog() {
+    if (state.ocrScores.length !== 4) return;
+    $('ocrSeatPreview').src = '/api/mahjong/photo?id=' + encodeURIComponent(state.photo); $('ocrBottomSeat').value = String(state.ocrBottomSeat); $('ocrSeatError').textContent = '';
+    renderOCRSeatRows(); showDialog('ocrSeatDialog');
+  }
+  function renderOCRSeatRows() {
+    var offsets = {bottom: 0, right: 1, top: 2, left: 3}, bottom = Number($('ocrBottomSeat').value);
+    $('ocrSeatCandidates').innerHTML = state.ocrScores.map(function (s, i) {
+      var selectedSeat = (bottom + offsets[s.position]) % 4;
+      var options = SEATS.map(function (name, seat) { return '<option value="' + seat + '"' + (seat === selectedSeat ? ' selected' : '') + '>' + name + '家</option>'; }).join('');
+      return '<div class="ocr-seat-row"><span>' + escapeHtml(OCR_POSITIONS[s.position] || s.position) + '</span><strong>' + fmtNumber(s.value) + '</strong><label>对应座位<select data-ocr-seat="' + i + '">' + options + '</select></label></div>';
+    }).join('');
+  }
+  function applyOCRResults() {
+    var used = {}, assignments = [], incomplete = false, duplicate = false;
+    document.querySelectorAll('#ocrSeatCandidates [data-ocr-seat]').forEach(function (select) {
+      if (select.value === '') { incomplete = true; return; } var seat = Number(select.value); if (used[seat]) { duplicate = true; return; }
+      used[seat] = true; assignments.push({seat: seat, value: state.ocrScores[Number(select.dataset.ocrSeat)].value, position: state.ocrScores[Number(select.dataset.ocrSeat)].position});
+    });
+    if (duplicate) { $('ocrSeatError').textContent = '多个点数不能填入同一座位，请检查映射'; return; }
+    if (incomplete || assignments.length !== 4) { $('ocrSeatError').textContent = '请为四个点数都选择对应座位'; return; }
+    state.ocrAssignments = {}; assignments.forEach(function (a) { $('seatScore' + a.seat).value = a.value; state.ocrAssignments[a.position] = a.seat; });
+    updateScorePreview(); renderOCRResults(); closeDialog('ocrSeatDialog'); showOCRStatus('四个点数已填入对应座位，请继续确认牌友和合计。', 'success'); toast('已按确认座位填入四个点数');
+  }
 
   function openAuth(mode) { setAuthMode(mode || 'login'); showDialog('authDialog'); setTimeout(function () { $('authUsername').focus(); }, 50); }
   function setAuthMode(mode) { state.authMode = mode; var reg = mode === 'register'; $('authTitle').textContent = reg ? '注册雀谱账号' : '登录雀谱'; $('loginTab').classList.toggle('active', !reg); $('registerTab').classList.toggle('active', reg); $('authSubmit').textContent = reg ? '注册并登录' : '登录'; $('registerHint').classList.toggle('hidden', !reg); $('authPassword').autocomplete = reg ? 'new-password' : 'current-password'; $('authError').textContent = ''; }
@@ -284,7 +346,12 @@
     function openCard(e) { var btn = e.target.closest('[data-open-table]'); if (btn) openTable(Number(btn.dataset.openTable)); }
     $('backHomeBtn').onclick = function () { goHome(); }; $('copyLinkBtn').onclick = function () { copyText(location.origin + '/mahjong/?community=' + state.table.id); }; $('recordGameBtn').onclick = function () { openGame(null); }; $('communitySettingsBtn').onclick = openSettings; $('settingsForm').onsubmit = saveSettings;
     $('addAdminBtn').onclick = function () { if ($('adminUsername').value.trim()) changeAdmin($('adminUsername').value.trim(), true); }; $('adminManageList').addEventListener('click', function (e) { var btn = e.target.closest('[data-remove-admin]'); if (btn) changeAdmin(btn.dataset.removeAdmin, false); });
-    $('addGuestBtn').onclick = function () { showDialog('guestDialog'); }; $('guestForm').onsubmit = addGuest; $('gameForm').onsubmit = saveGame; $('photoInput').onchange = function () { uploadPhoto(this.files[0]); }; $('removePhotoBtn').onclick = function () { state.photo = ''; state.ocrScores = []; $('ocrResults').classList.add('hidden'); updatePhotoPreview(); };
+    $('addGuestBtn').onclick = function () { showDialog('guestDialog'); }; $('guestForm').onsubmit = addGuest; $('gameForm').onsubmit = saveGame;
+    function photoChosen(input) { var file = input.files && input.files[0]; input.value = ''; uploadPhoto(file); }
+    $('photoInput').onchange = function () { photoChosen(this); }; $('cameraInput').onchange = function () { photoChosen(this); };
+    $('ocrBottomSeat').onchange = function () { state.ocrBottomSeat = Number(this.value); $('ocrSeatError').textContent = ''; renderOCRSeatRows(); };
+    $('ocrSeatCandidates').addEventListener('change', function () { $('ocrSeatError').textContent = ''; }); $('confirmOcrSeatsBtn').onclick = applyOCRResults;
+    $('removePhotoBtn').onclick = function () { state.photo = ''; state.ocrScores = []; state.ocrAssignments = {}; closeDialog('ocrSeatDialog'); $('ocrResults').classList.add('hidden'); showOCRStatus('照片已移除，可重新拍照或从相册/文件选择'); updatePhotoPreview(); };
     $('statsTypeFilter').onchange = function () { state.gameTypeFilter = this.value; if (state.table) openTable(state.table.id, false); };
     $('roster').addEventListener('click', function (e) { var btn = e.target.closest('[data-claim-player]'); if (btn) requestClaim(Number(btn.dataset.claimPlayer)); }); $('claimPanel').addEventListener('click', function (e) { var btn = e.target.closest('[data-revoke-claim]'); if (btn) revokeClaim(Number(btn.dataset.revokeClaim)); });
     $('gamesList').addEventListener('click', function (e) { var edit = e.target.closest('[data-edit-game]'), del = e.target.closest('[data-delete-game]'), hist = e.target.closest('[data-history]'), review = e.target.closest('[data-review-game]'); if (edit) { var id = Number(edit.dataset.editGame), game = state.table.games.find(function (g) { return g.id === id; }); if (game) openGame(game); } else if (del) deleteGame(Number(del.dataset.deleteGame)); else if (hist) showHistory(Number(hist.dataset.history)); else if (review) reviewGame(Number(review.dataset.reviewGame), review.dataset.reviewed === '1'); });

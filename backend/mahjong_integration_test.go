@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -103,6 +105,62 @@ func communityPlayers(t *testing.T, table map[string]interface{}) (map[string]in
 		rows[p["nickname"].(string)] = p
 	}
 	return ids, rows
+}
+
+func TestMahjongPhotoUploadOCR(t *testing.T) {
+	photo, err := os.ReadFile("../testdata/mahjong/scoreboard.jpeg")
+	if err != nil {
+		t.Skip("sample scoreboard photo not present")
+	}
+	_, c := newMahjongTestClient(t)
+	c.register("Photographer")
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("expected_sum", "100000"); err != nil {
+		t.Fatal(err)
+	}
+	part, err := writer.CreateFormFile("photo", "scoreboard.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(photo); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/mahjong/photo", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+c.tokens["Photographer"])
+	res := httptest.NewRecorder()
+	c.mux.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("upload status=%d body=%s", res.Code, res.Body.String())
+	}
+	var decoded map[string]interface{}
+	if err := json.Unmarshal(res.Body.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["recognition_error"] != nil {
+		t.Fatalf("upload OCR failed: %v", decoded["recognition_error"])
+	}
+	scores := decoded["scores"].([]interface{})
+	want := []float64{35800, 24100, 29600, 10500}
+	if len(scores) != 4 {
+		t.Fatalf("got %d scores: %v", len(scores), scores)
+	}
+	for i, raw := range scores {
+		if got := raw.(map[string]interface{})["value"].(float64); got != want[i] {
+			t.Errorf("score %d = %.0f, want %.0f", i, got, want[i])
+		}
+	}
+	photoID := decoded["photo"].(string)
+	photoReq := httptest.NewRequest(http.MethodGet, "/api/mahjong/photo?id="+photoID, nil)
+	photoRes := httptest.NewRecorder()
+	c.mux.ServeHTTP(photoRes, photoReq)
+	if photoRes.Code != http.StatusOK || photoRes.Header().Get("Content-Type") != "image/jpeg" {
+		t.Errorf("saved photo: status=%d type=%q", photoRes.Code, photoRes.Header().Get("Content-Type"))
+	}
 }
 
 func TestMahjongCommunityEndToEnd(t *testing.T) {
