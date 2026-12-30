@@ -96,6 +96,80 @@ func TestMahjongOCRRecognizeBrowserSizedSample(t *testing.T) {
 	}
 }
 
+func mjOCRTestSamplePath(name string) string {
+	for _, p := range []string{
+		"../testdata/mahjong/" + name,
+		"testdata/mahjong/" + name,
+	} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+// TestMahjongOCRRecognizeAdditionalSamples covers hand-held photos at
+// different distances and angles. The photos are local reference material
+// (testdata/mahjong is gitignored), so each case is skipped when absent.
+func TestMahjongOCRRecognizeAdditionalSamples(t *testing.T) {
+	cases := []struct {
+		file string
+		want [4]int // left, top, right, bottom
+	}{
+		{"scoreboard_171827.jpg", [4]int{10500, 35800, 24100, 29600}},
+		{"scoreboard_171832.jpg", [4]int{10500, 35800, 24100, 29600}},
+		{"scoreboard_235433.jpg", [4]int{19400, 25600, 21300, 33700}},
+		{"scoreboard_235435.jpg", [4]int{19400, 25600, 21300, 33700}},
+	}
+	ran := 0
+	for _, tc := range cases {
+		path := mjOCRTestSamplePath(tc.file)
+		if path == "" {
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatalf("open %s: %v", tc.file, err)
+		}
+		img, err := jpeg.Decode(f)
+		f.Close()
+		if err != nil {
+			t.Fatalf("decode %s: %v", tc.file, err)
+		}
+		scores, err := RecognizeMahjongScores(img)
+		if err != nil {
+			t.Errorf("%s: RecognizeMahjongScores: %v", tc.file, err)
+			continue
+		}
+		if len(scores) != 4 {
+			t.Errorf("%s: got %d scores, want 4", tc.file, len(scores))
+			continue
+		}
+		wantPos := []string{"left", "top", "right", "bottom"}
+		sum := 0
+		for i, s := range scores {
+			if s.Position != wantPos[i] {
+				t.Errorf("%s: scores[%d].Position = %q, want %q", tc.file, i, s.Position, wantPos[i])
+			}
+			if s.Value != tc.want[i] {
+				t.Errorf("%s: %s = %d, want %d", tc.file, s.Position, s.Value, tc.want[i])
+			}
+			if s.Confidence < 0.6 || s.Confidence > 0.98 {
+				t.Errorf("%s: %s confidence = %.3f, want in [0.6, 0.98]", tc.file, s.Position, s.Confidence)
+			}
+			sum += s.Value
+		}
+		if sum != 100000 {
+			t.Errorf("%s: sum = %d, want 100000", tc.file, sum)
+		}
+		ran++
+		t.Logf("%s: left=%d top=%d right=%d bottom=%d", tc.file, scores[0].Value, scores[1].Value, scores[2].Value, scores[3].Value)
+	}
+	if ran == 0 {
+		t.Skip("additional local scoreboard samples not present")
+	}
+}
+
 func mjOCRTestPattern(d int) [7]float64 {
 	var segs [7]float64
 	for i := range segs {

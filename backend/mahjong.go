@@ -648,8 +648,10 @@ func mahjongOCRErrorMessage(err error) string {
 		return "照片分辨率太低，请靠近计分屏重新拍摄"
 	case strings.Contains(text, "boundary"), strings.Contains(text, "skew"), strings.Contains(text, "quadrilateral"), strings.Contains(text, "corners"):
 		return "计分屏边缘不完整或拍摄角度过大。请保持横屏、正对屏幕并拍全四边"
-	case strings.Contains(text, "contrast"):
+	case strings.Contains(text, "contrast"), strings.Contains(text, "no separable ink"):
 		return "数码管与背景的对比度不足。请避开反光和阴影后重新拍摄"
+	case strings.Contains(text, "cannot find the score row"), strings.Contains(text, "empty score row"), strings.Contains(text, "no digit grid"):
+		return "计分屏上的四家点数没有完整识别出来。请让屏幕四边完整入镜、正对拍摄并减少反光"
 	case strings.Contains(text, "scores sum"):
 		return "识别结果未通过四家点数合计校验。请重新拍摄，或改用手动录分"
 	case strings.Contains(text, "low confidence"), strings.Contains(text, "implausible"), strings.Contains(text, "invalid seven-segment"):

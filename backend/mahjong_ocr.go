@@ -22,21 +22,14 @@ const (
 	mjOCRCanvasHeight = 360
 	mjOCRExpectedSum  = 100000
 
-	// The LCD uses an italic seven-segment font. Glyph vertical strokes shift
-	// left by about 0.205 * digit height from top to bottom.
-	mjOCRShear       = 0.205
+	// Width of the digit frame relative to its height on the italic
+	// seven-segment LCD font.
 	mjOCRFrameAspect = 0.64
-
-	// Samples used to find the local ink threshold for one digit.
-	mjOCRSampleU = 32
-	mjOCRSampleV = 50
 
 	mjOCRSegmentOn          = 0.35
 	mjOCRSegmentOff         = 0.35
 	mjOCRMinDigitConfidence = 0.60
 	mjOCRConfidenceCap      = 0.98
-	mjOCRMinContrast        = 12.0
-	mjOCRContrastFull       = 40.0
 )
 
 type mjOCRPoint struct {
@@ -50,14 +43,6 @@ type mjOCRQuad struct {
 type mjOCRGray struct {
 	W, H int
 	Pix  []uint8
-}
-
-type mjOCRLayout struct {
-	Position string
-	X0       float64 // horizontal centre of the first digit at mid-height
-	Pitch    float64 // centre-to-centre digit spacing
-	YTop     float64 // top of the digit glyphs
-	Height   float64 // digit height
 }
 
 type mjOCRSegmentBox struct {
@@ -89,16 +74,6 @@ var mjOCRDigitPatterns = [10]string{
 	"abcdfg",  // 9
 }
 
-// Layouts are relative to the rectified 1600x360 LCD canvas. They are for the
-// Treyo scoreboard LCD shown in the reference photos: left/top/right scores
-// use the smaller digits, the winner's score at bottom-centre is larger.
-var mjOCRLayouts = [4]mjOCRLayout{
-	{Position: "left", X0: 127.9, Pitch: 55.25, YTop: 157.5, Height: 81.5},
-	{Position: "top", X0: 763.9, Pitch: 54.17, YTop: 22.5, Height: 79.5},
-	{Position: "right", X0: 1304.9, Pitch: 55.0, YTop: 159.0, Height: 80.0},
-	{Position: "bottom", X0: 651.5, Pitch: 98.83, YTop: 204.0, Height: 146.0},
-}
-
 // RecognizeMahjongScores reads the four final scores from a photo of the
 // Treyo electronic mahjong scoreboard. The returned slice always contains
 // left, top, right, bottom on success and the values must add up to 100000.
@@ -126,30 +101,7 @@ func RecognizeMahjongScoresWithSum(img image.Image, expectedSum int) ([]MahjongO
 		return nil, err
 	}
 	canvas := mjOCRRectify(work, quad)
-
-	scores := make([]MahjongOCRScore, 0, len(mjOCRLayouts))
-	sum := 0
-	for _, layout := range mjOCRLayouts {
-		value, conf, err := mjOCRReadScore(canvas, layout)
-		if err != nil {
-			return nil, err
-		}
-		scores = append(scores, MahjongOCRScore{
-			Value:      value,
-			Position:   layout.Position,
-			Confidence: conf,
-		})
-		sum += value
-	}
-
-	if sum != expectedSum {
-		parts := make([]string, 0, len(scores))
-		for _, s := range scores {
-			parts = append(parts, fmt.Sprintf("%s=%d", s.Position, s.Value))
-		}
-		return nil, fmt.Errorf("mahjong OCR: scores sum to %d, want %d (%s)", sum, expectedSum, strings.Join(parts, ", "))
-	}
-	return scores, nil
+	return mjOCRReadCanvasScores(canvas, expectedSum)
 }
 
 // mjOCRDownscale converts img to an RGBA working image no larger than maxSide.
@@ -623,167 +575,6 @@ func mjOCRSampleGrayWork(work *image.RGBA, x, y float64) float64 {
 	g01 := float64(int(p01[0])+int(p01[1])) / 2
 	g11 := float64(int(p11[0])+int(p11[1])) / 2
 	return g00*(1-wx)*(1-wy) + g10*wx*(1-wy) + g01*(1-wx)*wy + g11*wx*wy
-}
-
-func mjOCRSampleGrayCanvas(c *mjOCRGray, x, y float64) float64 {
-	if x < 0 {
-		x = 0
-	}
-	if x > float64(c.W-1) {
-		x = float64(c.W - 1)
-	}
-	if y < 0 {
-		y = 0
-	}
-	if y > float64(c.H-1) {
-		y = float64(c.H - 1)
-	}
-	x0 := int(x)
-	y0 := int(y)
-	x1 := x0 + 1
-	y1 := y0 + 1
-	if x1 >= c.W {
-		x1 = c.W - 1
-	}
-	if y1 >= c.H {
-		y1 = c.H - 1
-	}
-	wx := x - float64(x0)
-	wy := y - float64(y0)
-	g00 := float64(c.Pix[y0*c.W+x0])
-	g10 := float64(c.Pix[y0*c.W+x1])
-	g01 := float64(c.Pix[y1*c.W+x0])
-	g11 := float64(c.Pix[y1*c.W+x1])
-	return g00*(1-wx)*(1-wy) + g10*wx*(1-wy) + g01*(1-wx)*wy + g11*wx*wy
-}
-
-func mjOCRReadScore(c *mjOCRGray, layout mjOCRLayout) (int, float64, error) {
-	digits := make([]int, 5)
-	confidences := make([]float64, 5)
-	for k := 0; k < 5; k++ {
-		cx := layout.X0 + float64(k)*layout.Pitch
-		segs, threshold, inkFrac, contrast, err := mjOCRSampleDigitSegments(c, cx, layout.YTop, layout.Height)
-		if err != nil {
-			return 0, 0, fmt.Errorf("mahjong OCR: %s digit %d: %w", layout.Position, k+1, err)
-		}
-		if inkFrac < 0.04 || inkFrac > 0.78 {
-			return 0, 0, fmt.Errorf("mahjong OCR: %s digit %d: implausible ink coverage (%.2f, threshold %.0f)", layout.Position, k+1, inkFrac, threshold)
-		}
-		if contrast < mjOCRMinContrast {
-			return 0, 0, fmt.Errorf("mahjong OCR: %s digit %d: insufficient contrast (%.1f)", layout.Position, k+1, contrast)
-		}
-		d, conf, err := mjOCRClassifySegments(segs)
-		if err != nil {
-			return 0, 0, fmt.Errorf("mahjong OCR: %s digit %d: %w", layout.Position, k+1, err)
-		}
-		contrastFactor := math.Max(0, math.Min(1, (contrast-mjOCRMinContrast)/mjOCRContrastFull))
-		conf *= 0.75 + 0.25*contrastFactor
-		if conf < mjOCRMinDigitConfidence {
-			return 0, 0, fmt.Errorf("mahjong OCR: %s digit %d: low confidence (%.2f) for digit %d", layout.Position, k+1, conf, d)
-		}
-		digits[k] = d
-		confidences[k] = conf
-	}
-
-	value := 0
-	for _, d := range digits {
-		value = value*10 + d
-	}
-	minConf := confidences[0]
-	for _, c := range confidences[1:] {
-		if c < minConf {
-			minConf = c
-		}
-	}
-	if minConf > mjOCRConfidenceCap {
-		minConf = mjOCRConfidenceCap
-	}
-	return value, math.Round(minConf*1000) / 1000, nil
-}
-
-// mjOCRSampleDigitSegments samples the canonical italic glyph, computes a
-// per-digit Otsu threshold, and returns ink occupancy for a..g.
-func mjOCRSampleDigitSegments(c *mjOCRGray, cx, yTop, height float64) ([7]float64, float64, float64, float64, error) {
-	var segs [7]float64
-	frameW := mjOCRFrameAspect * height
-
-	// Local Otsu threshold on a dense canonical grid.
-	var grid [mjOCRSampleV][mjOCRSampleU]float64
-	hist := [256]int{}
-	total := 0
-	for j := 0; j < mjOCRSampleV; j++ {
-		v := (float64(j) + 0.5) / float64(mjOCRSampleV)
-		for i := 0; i < mjOCRSampleU; i++ {
-			u := (float64(i) + 0.5) / float64(mjOCRSampleU)
-			sx := cx + (u-0.5)*frameW - mjOCRShear*height*(v-0.5)
-			sy := yTop + v*height
-			g := mjOCRSampleGrayCanvas(c, sx, sy)
-			grid[j][i] = g
-			bin := int(g + 0.5)
-			if bin < 0 {
-				bin = 0
-			} else if bin > 255 {
-				bin = 255
-			}
-			hist[bin]++
-			total++
-		}
-	}
-	threshold := mjOCROtsuThreshold(hist[:], total)
-	if threshold <= 0 || threshold >= 255 {
-		return segs, float64(threshold), 0, 0, errors.New("no separable ink/background levels")
-	}
-	var sumInk, sumBg float64
-	var nInk, nBg int
-	for j := 0; j < mjOCRSampleV; j++ {
-		for i := 0; i < mjOCRSampleU; i++ {
-			g := grid[j][i]
-			if g < float64(threshold) {
-				sumInk += g
-				nInk++
-			} else {
-				sumBg += g
-				nBg++
-			}
-		}
-	}
-	if nInk == 0 || nBg == 0 {
-		return segs, float64(threshold), 0, 0, errors.New("blank digit area")
-	}
-	inkFrac := float64(nInk) / float64(total)
-	contrast := sumBg/float64(nBg) - sumInk/float64(nInk)
-
-	// Sample each seven-segment window from the canonical grid.
-	boxLoop := func(b mjOCRSegmentBox) float64 {
-		const nu, nv = 12, 12
-		inkN := 0
-		for jj := 0; jj < nv; jj++ {
-			v := b.V0 + (float64(jj)+0.5)/nv*(b.V1-b.V0)
-			row := int(v * mjOCRSampleV)
-			if row < 0 {
-				row = 0
-			} else if row >= mjOCRSampleV {
-				row = mjOCRSampleV - 1
-			}
-			for ii := 0; ii < nu; ii++ {
-				u := b.U0 + (float64(ii)+0.5)/nu*(b.U1-b.U0)
-				col := int(u * mjOCRSampleU)
-				if col < 0 {
-					col = 0
-				} else if col >= mjOCRSampleU {
-					col = mjOCRSampleU - 1
-				}
-				if grid[row][col] < float64(threshold) {
-					inkN++
-				}
-			}
-		}
-		return float64(inkN) / (nu * nv)
-	}
-	for i, b := range mjOCRSegmentBoxes {
-		segs[i] = boxLoop(b)
-	}
-	return segs, float64(threshold), inkFrac, contrast, nil
 }
 
 // mjOCROtsuThreshold returns a threshold t (pixels < t are ink) maximising the
