@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#06110e">
+  <title>算点器 · 雀谱工具</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="../style.css?v=5">
+  <link rel="stylesheet" href="tools.css?v=1">
+</head>
+<body>
+  <div class="header-shell">
+    <header class="site-header">
+      <a class="brand" href="/mahjong/" aria-label="雀谱首页">
+        <span class="brand-mark" aria-hidden="true"><span class="brand-face">雀</span><span class="brand-back">雀</span></span>
+        <span class="brand-text"><strong>雀谱</strong><small>RIICHI LEDGER</small></span>
+      </a>
+      <nav class="header-actions" aria-label="工具导航">
+        <a class="text-link" href="/mahjong/">返回雀谱</a>
+        <a class="text-link" href="./">全部工具</a>
+      </nav>
+    </header>
+  </div>
+
+  <main class="tool-main">
+    <div class="tool-hero">
+      <p class="section-kicker">SCORE CALCULATOR</p>
+      <h1>符数 · 点数速查</h1>
+      <p>输入和牌手牌、副露与和牌条件，自动列出役种、符数、番数和庄闲支付点数。支持门前清、副露、七对子与国士无双。</p>
+      <nav class="tool-nav" aria-label="工具">
+        <a class="active" href="score.html">算点器</a>
+        <a href="yaku.html">役种与规则</a>
+        <a href="efficiency.html">牌效率练习</a>
+        <a href="./">工具首页</a>
+      </nav>
+    </div>
+
+    <div class="tool-layout">
+      <div class="tool-stack">
+        <section class="tool-panel">
+          <h2>手牌</h2>
+          <p>点击下方牌面加入暗手（含和牌张），也可以直接输入牌型字符串。</p>
+          <div class="tool-row">
+            <input id="handText" class="tool-text-input mono" placeholder="例如 123m456p789s234s55p" autocomplete="off" spellcheck="false">
+            <button id="applyHand" class="tool-btn" type="button">应用</button>
+            <button id="clearHand" class="tool-btn ghost" type="button">清空</button>
+          </div>
+          <div class="tool-row" style="margin-top:12px">
+            <div id="handTiles" class="mt-tile-row"></div>
+            <span id="handCount" class="tool-hint"></span>
+          </div>
+          <div class="tool-row" style="margin-top:10px">
+            <label class="tool-field" style="min-width:180px">和牌张
+              <select id="winTileSelect"></select>
+            </label>
+            <span class="tool-hint">和牌张用于判定边张 / 嵌张 / 单骑 / 两面与暗刻。</span>
+          </div>
+          <p id="handError" class="tool-error" role="alert"></p>
+
+          <h3>点击选牌</h3>
+          <div id="tilePicker" class="mt-picker"></div>
+
+          <h3>副露（可选）</h3>
+          <div class="tool-row">
+            <input id="meldText" class="tool-text-input mono" placeholder="例如 123m 555p 或 *7777s（暗杠）" autocomplete="off" spellcheck="false">
+          </div>
+          <p class="tool-hint">每 3 张一组顺子 / 刻子；4 张相同为明杠，前面加 <code>*</code> 表示暗杠。有副露时暗手只需 14 − 3×副露组数 张（含和牌张）。</p>
+          <div id="meldPreview" class="mt-tile-row sm"></div>
+          <p id="meldError" class="tool-error" role="alert"></p>
+        </section>
+
+        <section class="tool-panel">
+          <h2>快速示例</h2>
+          <p>点一下即可填入示例手牌和条件，方便核对规则。</p>
+          <div id="presets" class="tool-row"></div>
+        </section>
+      </div>
+
+      <div class="tool-stack">
+        <section class="tool-panel">
+          <h2>和牌条件</h2>
+          <div class="tool-fields">
+            <label class="tool-field">座位
+              <select id="seat">
+                <option value="0">东家（庄）</option>
+                <option value="1" selected>南家</option>
+                <option value="2">西家</option>
+                <option value="3">北家</option>
+              </select>
+            </label>
+            <label class="tool-field">场风
+              <select id="round">
+                <option value="0" selected>东风</option>
+                <option value="1">南风</option>
+              </select>
+            </label>
+            <label class="tool-field">和牌方式
+              <select id="method">
+                <option value="ron" selected>荣和</option>
+                <option value="tsumo">自摸</option>
+              </select>
+            </label>
+          </div>
+          <div class="tool-fields two" style="margin-top:10px">
+            <label class="tool-field">立直
+              <select id="riichi">
+                <option value="0">无</option>
+                <option value="1">立直（1 番）</option>
+                <option value="2">双立直（2 番）</option>
+              </select>
+            </label>
+            <label class="tool-field">宝牌数（表 + 里）
+              <input id="dora" type="number" min="0" max="20" value="0">
+            </label>
+          </div>
+          <div class="tool-check-row" style="margin-top:12px">
+            <label class="tool-check"><input type="checkbox" id="ippatsu">一发</label>
+            <label class="tool-check"><input type="checkbox" id="rinshan">岭上开花</label>
+            <label class="tool-check"><input type="checkbox" id="chankan">抢杠</label>
+            <label class="tool-check"><input type="checkbox" id="haitei">海底摸月</label>
+            <label class="tool-check"><input type="checkbox" id="houtei">河底捞鱼</label>
+            <label class="tool-check"><input type="checkbox" id="tenhou">天和 / 地和</label>
+          </div>
+          <p class="tool-hint" style="margin-top:10px">赤宝牌会按手牌里的赤五自动计入宝牌；宝牌数栏填表宝牌与里宝牌的总数。</p>
+        </section>
+
+        <section class="tool-panel">
+          <h2>计算结果</h2>
+          <div id="scoreResult" class="score-result"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="common.js?v=1"></script>
+  <script src="score.js?v=1"></script>
+  <script src="score-ui.js?v=1"></script>
+</body>
+</html>

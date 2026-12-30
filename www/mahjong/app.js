@@ -147,7 +147,8 @@
     $('roster').innerHTML = t.players.map(function (p) {
       var status = p.guest ? '游客' : '注册账号', bound = p.bound ? ' <span class="bound-mark" title="已绑定主站：' + htmlAttr(p.main_username || '') + '">◆</span>' : '';
       var claim = state.user && p.guest ? '<button class="claim-btn" data-claim-player="' + p.id + '" type="button">认领</button>' : '';
-      return '<span class="player-chip ' + (p.guest ? 'guest' : '') + '"><span class="player-avatar">' + escapeHtml(initial(p.nickname)) + '</span><span>' + escapeHtml(p.nickname) + bound + ' <small>' + status + (p.main_username ? ' · ' + escapeHtml(p.main_username) : '') + '</small></span>' + claim + '</span>';
+      var remove = t.can_manage && p.guest ? '<button class="player-remove" data-remove-player="' + p.id + '" type="button" title="清除游客身份及其对局记录">清除</button>' : '';
+      return '<span class="player-chip ' + (p.guest ? 'guest' : '') + '"><span class="player-avatar">' + escapeHtml(initial(p.nickname)) + '</span><span>' + escapeHtml(p.nickname) + bound + ' <small>' + status + (p.main_username ? ' · ' + escapeHtml(p.main_username) : '') + '</small></span>' + claim + remove + '</span>';
     }).join('') || '<span class="muted">尚未建立牌友身份，第一局录分时可直接添加。</span>';
   }
   function renderClaims() {
@@ -184,7 +185,7 @@
       if (g.photo) actions += '<a href="/api/mahjong/photo?id=' + encodeURIComponent(g.photo) + '" target="_blank" rel="noopener">照片</a>';
       actions += '<button data-history="' + g.id + '" type="button">修订 ' + g.revision + '</button>';
       if (canEdit) actions += '<button data-edit-game="' + g.id + '" type="button">修改</button><button class="danger" data-delete-game="' + g.id + '" type="button">删除</button>';
-      return '<article class="game-card" style="--i:' + (gi % 8) + '" data-reveal><header class="game-card-head"><strong>#' + g.id + '</strong><span class="game-type">' + (g.game_type === 'hanchan' ? '东南战' : '东风战') + '</span><span>' + escapeHtml(fmtDate(g.played_at)) + '</span><span>提交 ' + escapeHtml(g.creator || '—') + '</span><div class="game-actions">' + actions + '</div></header><div class="game-score-grid">' + scores.map(function (s) { return '<div class="game-player-score' + (s.rank === 1 ? ' top' : '') + (s.busted ? ' busted' : '') + '"><span class="seat-label">' + seatTile(s.seat) + SEATS[s.seat] + '家</span><span class="rank-tag">' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '</span><span class="game-player-name">' + escapeHtml(s.nickname) + '</span><span class="raw-score">' + fmtNumber(s.score) + '</span><strong class="game-pt ' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('') + '</div><div class="game-note rule-note">' + escapeHtml(ruleSummary(g.rule)) + '</div>' + (g.note ? '<div class="game-note">' + escapeHtml(g.note) + '</div>' : '') + '</article>';
+      return '<article class="game-card" style="--i:' + (gi % 8) + '" data-reveal><header class="game-card-head"><strong>#' + g.id + '</strong><span class="game-type">' + (g.game_type === 'hanchan' ? '东南战' : '东风战') + '</span><span>' + escapeHtml(fmtDate(g.played_at)) + '</span><span>提交 ' + escapeHtml(g.creator || '—') + '</span><div class="game-actions">' + actions + '</div></header><div class="game-score-grid">' + scores.map(function (s) { return '<div class="game-player-score' + (s.rank === 1 ? ' top' : (s.rank === 2 ? ' second' : '')) + (s.busted ? ' busted' : '') + '"><span class="seat-label">' + seatTile(s.seat) + SEATS[s.seat] + '家</span><span class="rank-tag">' + s.rank + ' 位' + (s.rank === 2 ? ' · 连对' : '') + (s.busted ? ' · 击飞' : '') + '</span><span class="game-player-name">' + escapeHtml(s.nickname) + '</span><span class="raw-score">' + fmtNumber(s.score) + '</span><strong class="game-pt ' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('') + '</div><div class="game-note rule-note">' + escapeHtml(ruleSummary(g.rule)) + '</div>' + (g.note ? '<div class="game-note">' + escapeHtml(g.note) + '</div>' : '') + '</article>';
     }).join('');
     fx($('gamesList'));
   }
@@ -379,6 +380,19 @@
   async function reviewGame(id, reviewed) { try { await api('game/review', {method: 'POST', body: JSON.stringify({id: id, reviewed: reviewed})}); await openTable(state.table.id, false); toast(reviewed ? '已标记核查正常' : '已取消核查标记'); } catch (e) { toast(e.message, true); } }
   async function requestClaim(playerID) { if (!window.confirm('认领会立即生效，并把该游客历史归到当前账号「' + state.user.username + '」。\n管理员事后可撤销冒领。是否继续？')) return; try { await api('claim', {method: 'POST', body: JSON.stringify({table_id: state.table.id, player_id: playerID})}); await openTable(state.table.id, false); await loadDashboard(); toast('认领已生效'); celebrate(); } catch (e) { toast(e.message, true); } }
   async function revokeClaim(id) { if (!window.confirm('撤销后，原游客身份和原历史会恢复；认领后新产生的账号成绩会保留给账号。确定继续？')) return; try { await api('claim/revoke', {method: 'POST', body: JSON.stringify({id: id})}); await openTable(state.table.id, false); toast('认领已撤销，数据归属已恢复'); } catch (e) { toast(e.message, true); } }
+  async function removeGuest(playerID) {
+    var t = state.table, player = t.players.find(function (p) { return p.id === playerID; }); if (!player) return;
+    var stat = (t.stats || []).find(function (s) { return s.player_id === playerID; }), games = stat ? stat.games : 0;
+    var message = games > 0
+      ? '「' + player.nickname + '」还有 ' + games + ' 局对局记录。\n清除游客会同时删除这 ' + games + ' 局（其他三家的成绩也会一并移出统计，修订记录保留）。\n确定清除？'
+      : '确定清除游客身份「' + player.nickname + '」？';
+    if (!window.confirm(message)) return;
+    try {
+      var data = await api('player/delete', {method: 'POST', body: JSON.stringify({table_id: t.id, player_id: playerID, clear_games: true})});
+      await openTable(t.id, false); await loadDashboard();
+      toast(data.deleted_games ? '已清除游客及 ' + data.deleted_games + ' 局记录' : '已清除游客身份');
+    } catch (e) { toast(e.message, true); }
+  }
   async function showHistory(id) { $('historyList').innerHTML = '<div class="loading-state">读取修订记录…</div>'; showDialog('historyDialog'); try { var data = await api('game/history?id=' + id), names = {}; state.table.players.forEach(function (p) { names[p.id] = p.nickname; }); $('historyList').innerHTML = (data.history || []).map(function (r) { var action = {create: '创建', edit: '修改', delete: '删除'}[r.action] || r.action, scores = r.payload && r.payload.scores ? r.payload.scores : [], detail = scores.slice().sort(function (a, b) { return a.seat - b.seat; }).map(function (s) { return SEATS[s.seat] + '家  ' + (names[s.player_id] || '牌友 #' + s.player_id) + '  ' + fmtNumber(s.score) + '  ' + fmtPT(s.pt) + '（' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '）'; }).join('\n'); return '<article class="history-item"><header><strong>修订 ' + r.revision + ' · ' + action + '</strong><span>' + escapeHtml(r.actor || '—') + ' · ' + escapeHtml(r.created_at) + '</span></header><pre>' + escapeHtml(detail) + '</pre></article>'; }).join(''); } catch (e) { $('historyList').textContent = e.message; } }
   async function copyText(text) { try { await navigator.clipboard.writeText(text); toast('已复制'); } catch (e) { var area = document.createElement('textarea'); area.value = text; document.body.appendChild(area); area.select(); document.execCommand('copy'); area.remove(); toast('已复制'); } }
 
@@ -397,7 +411,7 @@
     $('ocrSeatCandidates').addEventListener('change', function () { $('ocrSeatError').textContent = ''; updateSeatMap(); }); $('confirmOcrSeatsBtn').onclick = applyOCRResults;
     $('removePhotoBtn').onclick = function () { state.photo = ''; state.ocrScores = []; state.ocrAssignments = {}; closeDialog('ocrSeatDialog'); $('ocrResults').classList.add('hidden'); showOCRStatus('照片已移除，可重新拍照或从相册/文件选择'); updatePhotoPreview(); };
     $('statsTypeFilter').onchange = function () { state.gameTypeFilter = this.value; if (state.table) openTable(state.table.id, false); };
-    $('roster').addEventListener('click', function (e) { var btn = e.target.closest('[data-claim-player]'); if (btn) requestClaim(Number(btn.dataset.claimPlayer)); }); $('claimPanel').addEventListener('click', function (e) { var btn = e.target.closest('[data-revoke-claim]'); if (btn) revokeClaim(Number(btn.dataset.revokeClaim)); });
+    $('roster').addEventListener('click', function (e) { var claim = e.target.closest('[data-claim-player]'); if (claim) { requestClaim(Number(claim.dataset.claimPlayer)); return; } var remove = e.target.closest('[data-remove-player]'); if (remove) removeGuest(Number(remove.dataset.removePlayer)); }); $('claimPanel').addEventListener('click', function (e) { var btn = e.target.closest('[data-revoke-claim]'); if (btn) revokeClaim(Number(btn.dataset.revokeClaim)); });
     $('gamesList').addEventListener('click', function (e) { var edit = e.target.closest('[data-edit-game]'), del = e.target.closest('[data-delete-game]'), hist = e.target.closest('[data-history]'), review = e.target.closest('[data-review-game]'); if (edit) { var id = Number(edit.dataset.editGame), game = state.table.games.find(function (g) { return g.id === id; }); if (game) openGame(game); } else if (del) deleteGame(Number(del.dataset.deleteGame)); else if (hist) showHistory(Number(hist.dataset.history)); else if (review) reviewGame(Number(review.dataset.reviewGame), review.dataset.reviewed === '1'); });
     document.querySelectorAll('[data-close]').forEach(function (btn) { btn.onclick = function () { closeDialog(btn.dataset.close); }; }); window.addEventListener('popstate', function () { var id = parseCommunityID(location.search); if (id) openTable(id, false); else goHome(false); });
   }

@@ -322,6 +322,16 @@ textarea { resize: vertical; }
 .features h3 { font-family: var(--font-display); font-size: 19px; margin: 14px 0 8px; }
 .features p { color: var(--ink-soft); font-size: 13px; margin: 0; }
 
+/* ---------- 工具入口 ---------- */
+.tools-promo { padding: 34px 0 8px; }
+.tool-promo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.tool-promo-card { display: flex; align-items: center; gap: 13px; padding: 17px 18px; border: 1px solid var(--line); border-radius: 15px; text-decoration: none; color: var(--ink); background: linear-gradient(160deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .015)); transition: transform .3s var(--ease), border-color .25s, background .25s; }
+.tool-promo-card:hover { transform: translateY(-3px); border-color: var(--line-strong); background: linear-gradient(160deg, rgba(243, 210, 143, .12), rgba(255, 255, 255, .02)); }
+.tool-promo-icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; color: #1c2b25; background: linear-gradient(160deg, #fff3cf, var(--gold)); font: 900 19px var(--font-display); }
+.tool-promo-card strong { display: block; font-size: 14px; }
+.tool-promo-card small { display: block; margin-top: 2px; color: var(--ink-soft); font-size: 11px; line-height: 1.5; }
+.tool-promo-go { margin-left: auto; color: var(--jade); font-family: var(--font-mono); }
+
 /* ---------- 社群成绩页 ---------- */
 .table-view { padding-top: 28px; animation: viewIn .6s var(--ease) both; }
 .back-link { border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--ink-soft); cursor: pointer; padding: 7px 14px; border-radius: 999px; font-size: 13px; transition: color .2s, border-color .2s, transform .25s var(--ease); }
@@ -380,7 +390,10 @@ textarea { resize: vertical; }
 .player-avatar { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(160deg, #23a981, #0b5a44); color: #f7f1e3; font-family: var(--font-display); font-weight: 800; font-size: 14px; }
 .player-chip.guest .player-avatar { background: linear-gradient(160deg, #5d6862, #3a433f); color: #d5ddd7; }
 .player-chip small { color: var(--ink-soft); font-size: 10px; }
-.player-chip .claim-btn { border: 0; border-left: 1px solid var(--line); background: none; color: var(--jade); cursor: pointer; padding-left: 9px; font-size: 11px; }
+.player-chip .claim-btn, .player-chip .player-remove { border: 0; border-left: 1px solid var(--line); background: none; cursor: pointer; padding-left: 9px; font-size: 11px; }
+.player-chip .claim-btn { color: var(--jade); }
+.player-chip .player-remove { color: var(--red); }
+.player-chip .claim-btn:hover, .player-chip .player-remove:hover { text-decoration: underline; }
 .bound-mark { color: var(--gold); }
 
 /* 排行榜 */
@@ -432,10 +445,12 @@ textarea { resize: vertical; }
 .game-player-score { position: relative; padding: 18px; border-right: 1px solid rgba(255, 255, 255, .06); }
 .game-player-score:last-child { border-right: 0; }
 .game-player-score.top { background: linear-gradient(180deg, rgba(243, 210, 143, .14), rgba(243, 210, 143, .02)); box-shadow: inset 0 2px 0 var(--gold); }
+.game-player-score.second { background: linear-gradient(180deg, rgba(198, 208, 216, .13), rgba(198, 208, 216, .02)); box-shadow: inset 0 2px 0 #b9c4cc; }
 .game-player-score.busted { background: linear-gradient(180deg, rgba(255, 111, 97, .11), transparent); }
 .seat-label { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-soft); font-size: 12px; }
 .rank-tag { position: absolute; right: 14px; top: 16px; padding: 2px 9px; border-radius: 999px; font-size: 10px; color: var(--ink-soft); background: rgba(255, 255, 255, .07); }
 .top .rank-tag { color: #3d2a08; background: var(--gold); font-weight: 800; }
+.second .rank-tag { color: #2f3a42; background: linear-gradient(165deg, #ffffff, #c6d0d6); font-weight: 800; }
 .busted .rank-tag { color: #ffc9c2; background: rgba(255, 111, 97, .2); }
 .game-player-name { display: block; margin: 9px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 15px; }
 .raw-score { color: var(--ink-soft); font-family: var(--font-mono); font-size: 12px; }
@@ -615,6 +630,9 @@ footer { max-width: 1320px; margin: 0 auto; padding: 26px 36px 40px; display: fl
   .section-heading h2 { font-size: 23px; }
   .table-grid { grid-template-columns: 1fr; }
   .features { grid-template-columns: 1fr; gap: 12px; padding: 55px 2px 5px; }
+  .tools-promo { padding-top: 26px; }
+  .tool-promo-grid { grid-template-columns: 1fr; gap: 9px; }
+  .tool-promo-card { padding: 13px 14px; }
   .table-view { padding-top: 18px; }
   .table-hero { padding-top: 25px; }
   .table-hero h1 { font-size: 36px; }

@@ -355,3 +355,83 @@ func TestMahjongCommunityEndToEnd(t *testing.T) {
 		t.Fatal("main token accepted by mahjong auth")
 	}
 }
+
+func TestMahjongClearGuest(t *testing.T) {
+	svc, c := newMahjongTestClient(t)
+	for _, name := range []string{"Owner", "Manager", "Member"} {
+		c.register(name)
+	}
+	mainID, err := svc.db.CreateUser("mainowner", "mainpass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.db.ApproveUser(mainID); err != nil {
+		t.Fatal(err)
+	}
+	c.must(http.MethodPost, "bind", "Owner", map[string]interface{}{"username": "mainowner", "password": "mainpass"})
+	created := c.must(http.MethodPost, "community", "Owner", map[string]interface{}{"name": "游客清理测试"})
+	communityID := testJSONNumber(t, created["id"])
+	c.must(http.MethodPost, "admin", "Owner", map[string]interface{}{"table_id": communityID, "username": "Manager", "add": true})
+
+	g1 := testJSONNumber(t, c.must(http.MethodPost, "player", "Manager", map[string]interface{}{"table_id": communityID, "nickname": "游客甲"})["player_id"])
+	g2 := testJSONNumber(t, c.must(http.MethodPost, "player", "Manager", map[string]interface{}{"table_id": communityID, "nickname": "游客乙"})["player_id"])
+	tableData := c.must(http.MethodGet, fmt.Sprintf("community?id=%d", communityID), "", nil)["table"].(map[string]interface{})
+	ids, _ := communityPlayers(t, tableData)
+	gameBody := map[string]interface{}{
+		"table_id": communityID, "game_type": "east", "played_at": "2026-12-30T21:00",
+		"scores": []map[string]interface{}{
+			{"player_id": ids["Owner"], "seat": 0, "score": 35800},
+			{"user_id": c.userIDs["Member"], "seat": 1, "score": 24100},
+			{"player_id": g1, "seat": 2, "score": 29600},
+			{"player_id": g2, "seat": 3, "score": 10500},
+		},
+	}
+	gameID := testJSONNumber(t, c.must(http.MethodPost, "game", "Member", gameBody)["id"])
+
+	// 普通成员不能清除游客。
+	if status, _ := c.call(http.MethodPost, "player/delete", "Member", map[string]interface{}{"table_id": communityID, "player_id": g1, "clear_games": true}); status != http.StatusForbidden {
+		t.Fatalf("ordinary member cleared guest: status=%d", status)
+	}
+	// 游客还有对局时，不确认清除对局会被拒绝并返回对局数。
+	status, data := c.call(http.MethodPost, "player/delete", "Manager", map[string]interface{}{"table_id": communityID, "player_id": g1})
+	if status != http.StatusConflict || testJSONNumber(t, data["games"]) != 1 {
+		t.Fatalf("guest with games was not protected: status=%d data=%v", status, data)
+	}
+	stillThere := c.must(http.MethodGet, fmt.Sprintf("community?id=%d", communityID), "", nil)["table"].(map[string]interface{})
+	if ids, _ := communityPlayers(t, stillThere); ids["游客甲"] == 0 {
+		t.Fatal("guest disappeared after rejected delete")
+	}
+	// 管理员确认后连同对局一起清除。
+	res := c.must(http.MethodPost, "player/delete", "Manager", map[string]interface{}{"table_id": communityID, "player_id": g1, "clear_games": true})
+	if testJSONNumber(t, res["deleted_games"]) != 1 {
+		t.Fatalf("deleted_games = %v, want 1", res["deleted_games"])
+	}
+	after := c.must(http.MethodGet, fmt.Sprintf("community?id=%d", communityID), "", nil)["table"].(map[string]interface{})
+	afterIDs, _ := communityPlayers(t, after)
+	if afterIDs["游客甲"] != 0 {
+		t.Fatal("guest identity still present after delete")
+	}
+	if len(after["games"].([]interface{})) != 0 {
+		t.Fatal("game involving cleared guest still listed")
+	}
+	// 没有对局的游客直接清除。
+	res = c.must(http.MethodPost, "player/delete", "Owner", map[string]interface{}{"table_id": communityID, "player_id": g2, "clear_games": true})
+	if testJSONNumber(t, res["deleted_games"]) != 0 {
+		t.Fatalf("guest without games deleted_games = %v, want 0", res["deleted_games"])
+	}
+	// 注册账号不能被当作游客清除。
+	if status, _ := c.call(http.MethodPost, "player/delete", "Owner", map[string]interface{}{"table_id": communityID, "player_id": ids["Member"]}); status != http.StatusConflict {
+		t.Fatalf("registered player delete status=%d, want 409", status)
+	}
+	// 被连带删除的对局留下修订记录。
+	history := c.must(http.MethodGet, fmt.Sprintf("game/history?id=%d", gameID), "", nil)["history"].([]interface{})
+	sawDelete := false
+	for _, raw := range history {
+		if raw.(map[string]interface{})["action"] == "delete" {
+			sawDelete = true
+		}
+	}
+	if !sawDelete {
+		t.Fatalf("cleared guest game has no delete revision: %v", history)
+	}
+}

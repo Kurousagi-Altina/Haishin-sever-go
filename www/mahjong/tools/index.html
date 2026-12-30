@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#06110e">
+  <title>雀谱工具</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="../style.css?v=5">
+  <link rel="stylesheet" href="tools.css?v=1">
+</head>
+<body>
+  <div class="header-shell">
+    <header class="site-header">
+      <a class="brand" href="/mahjong/" aria-label="雀谱首页">
+        <span class="brand-mark" aria-hidden="true"><span class="brand-face">雀</span><span class="brand-back">雀</span></span>
+        <span class="brand-text"><strong>雀谱</strong><small>RIICHI LEDGER</small></span>
+      </a>
+      <nav class="header-actions" aria-label="导航">
+        <a class="text-link" href="/mahjong/">返回雀谱</a>
+      </nav>
+    </header>
+  </div>
+
+  <main class="tool-main">
+    <div class="tool-hero">
+      <p class="section-kicker">TOOLBOX</p>
+      <h1>雀谱工具</h1>
+      <p>配合社群积分使用的立直麻将小工具：算点、役种规则速查与牌效率练习。全部在浏览器本地运行，不需要登录。</p>
+    </div>
+
+    <div class="tool-home-grid">
+      <a class="tool-home-card" href="score.html">
+        <span class="tool-icon">符</span>
+        <h2>符数 · 点数速查</h2>
+        <p>输入手牌、副露和和牌条件，自动分解牌型、列出役种、计算符数番数和庄闲支付点数，支持七对子与国士无双。</p>
+        <span class="tool-go">打开算点器 →</span>
+      </a>
+      <a class="tool-home-card" href="yaku.html">
+        <span class="tool-icon">役</span>
+        <h2>役种与规则说明</h2>
+        <p>常用 1 番到 6 番役种、役满与宝牌说明，附示例手牌和符数、点数、振听、食断、双倍役满等规则速查。</p>
+        <span class="tool-go">查看役种 →</span>
+      </a>
+      <a class="tool-home-card" href="efficiency.html">
+        <span class="tool-icon">效</span>
+        <h2>牌效率练习</h2>
+        <p>计算 13 张手牌的向听数与有效牌；14 张时比较每一张打牌后的向听数和进张枚数，支持随机发牌练习。</p>
+        <span class="tool-go">开始练习 →</span>
+      </a>
+    </div>
+
+    <section class="tool-panel" style="margin-top:20px">
+      <h2>关于拍照识牌</h2>
+      <p class="tool-hint">目前算点器使用手动点击或牌型字符串输入。手牌照片识别需要识别 34 种牌面（含赤宝牌）、透视和遮挡，比计分屏七段码识别复杂得多；我们会在评估后单独决定是否加入，当前推荐先用牌型字符串快速输入，例如 <code>123m456p789s234s55p</code>。</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -80,6 +80,8 @@ func (s *MahjongService) HandleAPI(w http.ResponseWriter, r *http.Request) {
 		s.withUser(w, r, http.MethodPost, func(user *MahjongUser) { s.handleJoinTable(w, r, user) })
 	case "player":
 		s.withUser(w, r, http.MethodPost, func(user *MahjongUser) { s.handleAddGuest(w, r, user) })
+	case "player/delete":
+		s.withUser(w, r, http.MethodPost, func(user *MahjongUser) { s.handleDeleteGuest(w, r, user) })
 	case "players":
 		s.withUser(w, r, http.MethodGet, func(user *MahjongUser) { s.handlePlayerSearch(w, r) })
 	case "claim":
@@ -411,6 +413,27 @@ func (s *MahjongService) handleAddGuest(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "player_id": id})
+}
+
+func (s *MahjongService) handleDeleteGuest(w http.ResponseWriter, r *http.Request, user *MahjongUser) {
+	var req struct {
+		TableID    int64 `json:"table_id"`
+		PlayerID   int64 `json:"player_id"`
+		ClearGames bool  `json:"clear_games"`
+	}
+	if !mahjongDecode(w, r, &req) {
+		return
+	}
+	deleted, err := s.deleteGuest(user, req.TableID, req.PlayerID, req.ClearGames)
+	if err != nil {
+		status := http.StatusConflict
+		if strings.Contains(err.Error(), "只有社群管理员") {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, map[string]interface{}{"error": err.Error(), "games": deleted})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "deleted_games": deleted})
 }
 
 func (s *MahjongService) handlePlayerSearch(w http.ResponseWriter, r *http.Request) {
