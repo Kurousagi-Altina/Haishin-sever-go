@@ -185,7 +185,7 @@
       if (g.photo) actions += '<a href="/api/mahjong/photo?id=' + encodeURIComponent(g.photo) + '" target="_blank" rel="noopener">照片</a>';
       actions += '<button data-history="' + g.id + '" type="button">修订 ' + g.revision + '</button>';
       if (canEdit) actions += '<button data-edit-game="' + g.id + '" type="button">修改</button><button class="danger" data-delete-game="' + g.id + '" type="button">删除</button>';
-      return '<article class="game-card" style="--i:' + (gi % 8) + '" data-reveal><header class="game-card-head"><strong>#' + g.id + '</strong><span class="game-type">' + (g.game_type === 'hanchan' ? '东南战' : '东风战') + '</span><span>' + escapeHtml(fmtDate(g.played_at)) + '</span><span>提交 ' + escapeHtml(g.creator || '—') + '</span><div class="game-actions">' + actions + '</div></header><div class="game-score-grid">' + scores.map(function (s) { return '<div class="game-player-score' + (s.rank === 1 ? ' top' : (s.rank === 2 ? ' second' : '')) + (s.busted ? ' busted' : '') + '"><span class="seat-label">' + seatTile(s.seat) + SEATS[s.seat] + '家</span><span class="rank-tag">' + s.rank + ' 位' + (s.rank === 2 ? ' · 连对' : '') + (s.busted ? ' · 击飞' : '') + '</span><span class="game-player-name">' + escapeHtml(s.nickname) + '</span><span class="raw-score">' + fmtNumber(s.score) + '</span><strong class="game-pt ' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('') + '</div><div class="game-note rule-note">' + escapeHtml(ruleSummary(g.rule)) + '</div>' + (g.note ? '<div class="game-note">' + escapeHtml(g.note) + '</div>' : '') + '</article>';
+      return '<article class="game-card" style="--i:' + (gi % 8) + '" data-reveal><header class="game-card-head"><strong>#' + g.id + '</strong><span class="game-type">' + (g.game_type === 'hanchan' ? '东南战' : '东风战') + '</span><span>' + escapeHtml(fmtDate(g.played_at)) + '</span><span>提交 ' + escapeHtml(g.creator || '—') + '</span><div class="game-actions">' + actions + '</div></header><div class="game-score-grid">' + scores.map(function (s) { return '<div class="game-player-score' + (s.rank === 1 ? ' top' : (s.rank === 2 ? ' second' : '')) + (s.busted ? ' busted' : '') + '"><span class="seat-label">' + seatTile(s.seat) + SEATS[s.seat] + '家</span><span class="rank-tag">' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '</span><span class="game-player-name">' + escapeHtml(s.nickname) + '</span><span class="raw-score">' + fmtNumber(s.score) + '</span><strong class="game-pt ' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('') + '</div><div class="game-note rule-note">' + escapeHtml(ruleSummary(g.rule)) + '</div>' + (g.note ? '<div class="game-note">' + escapeHtml(g.note) + '</div>' : '') + '</article>';
     }).join('');
     fx($('gamesList'));
   }
@@ -415,6 +415,41 @@
     $('gamesList').addEventListener('click', function (e) { var edit = e.target.closest('[data-edit-game]'), del = e.target.closest('[data-delete-game]'), hist = e.target.closest('[data-history]'), review = e.target.closest('[data-review-game]'); if (edit) { var id = Number(edit.dataset.editGame), game = state.table.games.find(function (g) { return g.id === id; }); if (game) openGame(game); } else if (del) deleteGame(Number(del.dataset.deleteGame)); else if (hist) showHistory(Number(hist.dataset.history)); else if (review) reviewGame(Number(review.dataset.reviewGame), review.dataset.reviewed === '1'); });
     document.querySelectorAll('[data-close]').forEach(function (btn) { btn.onclick = function () { closeDialog(btn.dataset.close); }; }); window.addEventListener('popstate', function () { var id = parseCommunityID(location.search); if (id) openTable(id, false); else goHome(false); });
   }
-  async function init() { buildSeatRows(); bindEvents(); renderHeader(); fx(document); await loadMe(); var id = parseCommunityID(location.search); await Promise.all([loadDashboard(), loadCommunities('')]); if (id) await openTable(id, false); }
+  // 首屏样张每次打开随机：七张手牌与 1–4 位点数（按默认 MLeague 计分：25000 起、30000 返、马点 +30/+10/−10/−30、头名赏 +20）。
+  function heroSort(id) { return id >= 34 ? [4, 13, 22][id - 34] + 0.5 : id; }
+  function randomHeroScores() {
+    for (var t = 0; t < 60; t++) {
+      var raw = [], sum = 0, i;
+      for (i = 0; i < 4; i++) { var v = 25000 + (Math.random() * 2 - 1) * 22000; raw.push(v); sum += v; }
+      var scores = raw.map(function (v) { return Math.max(0, Math.round((v + (100000 - sum) / 4) / 100) * 100); });
+      scores[0] += 100000 - scores.reduce(function (a, b) { return a + b; }, 0);
+      scores.sort(function (a, b) { return b - a; });
+      if (scores[0] > scores[1] && scores[1] > scores[2] && scores[2] > scores[3] && scores[1] >= 21000) return scores;
+    }
+    return [35800, 29600, 24100, 10500];
+  }
+  function randomizeHero() {
+    var hand = document.querySelector('.hero-hand');
+    if (hand && window.MJTiles) {
+      var pool = [], i, k, j, tmp;
+      for (i = 0; i < 37; i++) pool.push(i);
+      for (k = pool.length - 1; k > 0; k--) { j = Math.floor(Math.random() * (k + 1)); tmp = pool[k]; pool[k] = pool[j]; pool[j] = tmp; }
+      var keys = pool.slice(0, 7).sort(function (a, b) { return heroSort(a) - heroSort(b); }).map(function (id) { return window.MJTiles.keyOf(id); });
+      hand.querySelectorAll('.tile-front').forEach(function (el, idx) { if (keys[idx]) el.setAttribute('data-mj-tile', keys[idx]); });
+      window.MJTiles.hydrate(hand);
+    }
+    var rows = document.querySelectorAll('.hero-scorecard .score-row');
+    if (rows.length === 4) {
+      var scores = randomHeroScores(), uma = [30, 10, -10, -30];
+      var pts = scores.map(function (score, idx) { return Math.round(((score - 30000) / 1000 + uma[idx] + (idx === 0 ? 20 : 0)) * 10) / 10; });
+      var maxAbs = Math.max.apply(null, pts.map(function (p) { return Math.abs(p); }));
+      rows.forEach(function (row, idx) {
+        var pt = pts[idx], strong = row.querySelector('strong'), meter = row.querySelector('.score-meter i');
+        if (strong) { strong.className = ptClass(pt); strong.setAttribute('data-count', pt); strong.textContent = fmtPT(pt); }
+        if (meter) { meter.className = pt < 0 ? 'neg' : ''; meter.style.setProperty('--w', Math.round(Math.abs(pt) / maxAbs * 100) + '%'); }
+      });
+    }
+  }
+  async function init() { buildSeatRows(); bindEvents(); renderHeader(); randomizeHero(); fx(document); await loadMe(); var id = parseCommunityID(location.search); await Promise.all([loadDashboard(), loadCommunities('')]); if (id) await openTable(id, false); }
   init();
 })();
