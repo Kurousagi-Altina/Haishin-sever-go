@@ -8,7 +8,7 @@
     authMode: 'login', photo: '', ocrScores: [], gameTypeFilter: '',
     photoUploading: false, toastTimer: null, candidates: {}, candidateTimer: null,
     candidateSequence: 0, currentRule: null, createAfterBind: false,
-    ocrBottomSeat: 0, ocrAssignments: {}
+    ocrBottomSeat: 0, ocrAssignments: {}, rosterExpanded: false
   };
 
   function loadToken() { try { return localStorage.getItem('mahjongToken') || ''; } catch (e) { return ''; } }
@@ -98,7 +98,8 @@
     return '';
   }
   async function openTable(id, push) {
-    if (!id) return; $('homeView').classList.add('hidden'); $('tableView').classList.remove('hidden'); $('tableLoading').classList.remove('hidden'); $('tableContent').classList.add('hidden');
+    if (!id) return; if (!state.table || state.table.id !== Number(id)) state.rosterExpanded = false;
+    $('homeView').classList.add('hidden'); $('tableView').classList.remove('hidden'); $('tableLoading').classList.remove('hidden'); $('tableContent').classList.add('hidden');
     if (push !== false) history.pushState({community: id}, '', '/mahjong/?community=' + id); window.scrollTo(0, 0);
     try {
       var data = await api(communityPath(id)), corrected = validGameTypeFilter(data.table.rule, state.gameTypeFilter);
@@ -142,14 +143,17 @@
     current = validGameTypeFilter(r, current);
     state.gameTypeFilter = current; $('statsTypeFilter').value = current;
   }
+  var ROSTER_LIMIT = 15;
   function renderRoster() {
-    var t = state.table;
-    $('roster').innerHTML = t.players.map(function (p) {
+    var t = state.table, all = t.players || [], folded = all.length > ROSTER_LIMIT && !state.rosterExpanded, shown = folded ? all.slice(0, ROSTER_LIMIT) : all;
+    var html = shown.map(function (p) {
       var status = p.guest ? '游客' : '注册账号', bound = p.bound ? ' <span class="bound-mark" title="已绑定主站：' + htmlAttr(p.main_username || '') + '">◆</span>' : '';
       var claim = state.user && p.guest ? '<button class="claim-btn" data-claim-player="' + p.id + '" type="button">认领</button>' : '';
       var remove = t.can_manage && p.guest ? '<button class="player-remove" data-remove-player="' + p.id + '" type="button" title="清除游客身份及其对局记录">清除</button>' : '';
       return '<span class="player-chip ' + (p.guest ? 'guest' : '') + '"><span class="player-avatar">' + escapeHtml(initial(p.nickname)) + '</span><span>' + escapeHtml(p.nickname) + bound + ' <small>' + status + (p.main_username ? ' · ' + escapeHtml(p.main_username) : '') + '</small></span>' + claim + remove + '</span>';
-    }).join('') || '<span class="muted">尚未建立牌友身份，第一局录分时可直接添加。</span>';
+    }).join('');
+    if (all.length > ROSTER_LIMIT) html += '<button class="roster-toggle" type="button" data-roster-toggle aria-expanded="' + (state.rosterExpanded ? 'true' : 'false') + '">' + (folded ? '展开其余 ' + (all.length - ROSTER_LIMIT) + ' 位' : '收起') + '</button>';
+    $('roster').innerHTML = html || '<span class="muted">尚未建立牌友身份，第一局录分时可直接添加。</span>';
   }
   function renderClaims() {
     var t = state.table, html = '';
@@ -411,7 +415,7 @@
     $('ocrSeatCandidates').addEventListener('change', function () { $('ocrSeatError').textContent = ''; updateSeatMap(); }); $('confirmOcrSeatsBtn').onclick = applyOCRResults;
     $('removePhotoBtn').onclick = function () { state.photo = ''; state.ocrScores = []; state.ocrAssignments = {}; closeDialog('ocrSeatDialog'); $('ocrResults').classList.add('hidden'); showOCRStatus('照片已移除，可重新拍照或从相册/文件选择'); updatePhotoPreview(); };
     $('statsTypeFilter').onchange = function () { state.gameTypeFilter = this.value; if (state.table) openTable(state.table.id, false); };
-    $('roster').addEventListener('click', function (e) { var claim = e.target.closest('[data-claim-player]'); if (claim) { requestClaim(Number(claim.dataset.claimPlayer)); return; } var remove = e.target.closest('[data-remove-player]'); if (remove) removeGuest(Number(remove.dataset.removePlayer)); }); $('claimPanel').addEventListener('click', function (e) { var btn = e.target.closest('[data-revoke-claim]'); if (btn) revokeClaim(Number(btn.dataset.revokeClaim)); });
+    $('roster').addEventListener('click', function (e) { if (e.target.closest('[data-roster-toggle]')) { state.rosterExpanded = !state.rosterExpanded; renderRoster(); return; } var claim = e.target.closest('[data-claim-player]'); if (claim) { requestClaim(Number(claim.dataset.claimPlayer)); return; } var remove = e.target.closest('[data-remove-player]'); if (remove) removeGuest(Number(remove.dataset.removePlayer)); }); $('claimPanel').addEventListener('click', function (e) { var btn = e.target.closest('[data-revoke-claim]'); if (btn) revokeClaim(Number(btn.dataset.revokeClaim)); });
     $('gamesList').addEventListener('click', function (e) { var edit = e.target.closest('[data-edit-game]'), del = e.target.closest('[data-delete-game]'), hist = e.target.closest('[data-history]'), review = e.target.closest('[data-review-game]'); if (edit) { var id = Number(edit.dataset.editGame), game = state.table.games.find(function (g) { return g.id === id; }); if (game) openGame(game); } else if (del) deleteGame(Number(del.dataset.deleteGame)); else if (hist) showHistory(Number(hist.dataset.history)); else if (review) reviewGame(Number(review.dataset.reviewGame), review.dataset.reviewed === '1'); });
     document.querySelectorAll('[data-close]').forEach(function (btn) { btn.onclick = function () { closeDialog(btn.dataset.close); }; }); window.addEventListener('popstate', function () { var id = parseCommunityID(location.search); if (id) openTable(id, false); else goHome(false); });
   }
