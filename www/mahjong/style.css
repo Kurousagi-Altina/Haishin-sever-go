@@ -388,7 +388,7 @@ textarea { resize: vertical; }
 .dist-bar .d1 { background: var(--gold); }
 .dist-bar .d2 { background: var(--jade); }
 .dist-bar .d3 { background: #5b8def; }
-.dist-bar .d4 { background: #66756e; }
+.dist-bar .d4 { background: var(--red); }
 .pt-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .pt-meter { width: 64px; height: 4px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, .08); }
 .pt-meter i { display: block; height: 100%; width: var(--w); border-radius: inherit; background: currentColor; }
