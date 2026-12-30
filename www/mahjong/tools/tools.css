@@ -33,6 +33,7 @@
 .tool-btn:hover { border-color: var(--line-strong); color: var(--gold); transform: translateY(-1px); }
 .tool-btn.primary { border-color: transparent; color: #2c2008; background: linear-gradient(160deg, #fff1c4, var(--gold)); font-weight: 700; }
 .tool-btn.ghost { background: transparent; }
+.tool-btn.active { color: #2c2008; background: linear-gradient(160deg, #fff1c4, var(--gold)); border-color: transparent; font-weight: 700; }
 .tool-btn.danger { color: var(--red); }
 .tool-btn.small { padding: 4px 9px; font-size: 11px; border-radius: 8px; }
 .tool-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
