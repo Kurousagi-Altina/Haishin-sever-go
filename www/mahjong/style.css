@@ -355,6 +355,8 @@ textarea { resize: vertical; }
 
 /* 牌友 */
 .roster { display: flex; flex-wrap: wrap; gap: 9px; }
+.roster-toggle { appearance: none; display: inline-flex; align-items: center; padding: 6px 14px; border: 1px dashed var(--line-strong); border-radius: 999px; background: transparent; color: var(--gold); font-size: 12px; cursor: pointer; transition: background .2s, border-color .2s; }
+.roster-toggle:hover { background: rgba(243, 210, 143, .1); border-color: var(--gold); }
 .player-chip { display: inline-flex; align-items: center; gap: 9px; padding: 6px 13px 6px 6px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); font-size: 13px; transition: border-color .2s, transform .25s var(--ease); }
 .player-chip:hover { border-color: rgba(243, 210, 143, .45); transform: translateY(-2px); }
 .player-avatar { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(160deg, #23a981, #0b5a44); color: #f7f1e3; font-family: var(--font-display); font-weight: 800; font-size: 14px; }
@@ -386,7 +388,7 @@ textarea { resize: vertical; }
 .dist-bar .d1 { background: var(--gold); }
 .dist-bar .d2 { background: var(--jade); }
 .dist-bar .d3 { background: #5b8def; }
-.dist-bar .d4 { background: #66756e; }
+.dist-bar .d4 { background: var(--red); }
 .pt-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .pt-meter { width: 64px; height: 4px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, .08); }
 .pt-meter i { display: block; height: 100%; width: var(--w); border-radius: inherit; background: currentColor; }

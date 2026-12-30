@@ -773,15 +773,20 @@ func mahjongStats(players []MahjongPlayer, games []MahjongGame) []MahjongPlayerS
 			}
 		}
 	}
-	for i := range out {
-		st := &out[i]
-		if st.Games > 0 {
-			n := float64(st.Games)
-			st.AveragePT, st.AverageRank, st.AverageScore = st.TotalPT/n, st.AverageRank/n, st.AverageScore/n
-			st.TopRate = float64(st.Ranks[0]) * 100 / n
-			st.Top2Rate = float64(st.Ranks[0]+st.Ranks[1]) * 100 / n
-			st.TotalPT = mathRound(st.TotalPT, 1e9)
+	// 只保留至少有一局有效对局的牌友；0 局的账号（对局未提交成功或已被删除）不占排行榜位置。
+	ranked := out
+	out = make([]MahjongPlayerStats, 0, len(ranked))
+	for i := range ranked {
+		st := ranked[i]
+		if st.Games == 0 {
+			continue
 		}
+		n := float64(st.Games)
+		st.AveragePT, st.AverageRank, st.AverageScore = st.TotalPT/n, st.AverageRank/n, st.AverageScore/n
+		st.TopRate = float64(st.Ranks[0]) * 100 / n
+		st.Top2Rate = float64(st.Ranks[0]+st.Ranks[1]) * 100 / n
+		st.TotalPT = mathRound(st.TotalPT, 1e9)
+		out = append(out, st)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if mathAbs(out[i].TotalPT-out[j].TotalPT) > 1e-8 {
