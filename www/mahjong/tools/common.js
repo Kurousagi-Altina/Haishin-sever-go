@@ -38,8 +38,10 @@
     if (n === 32) return 'honor-green';
     return 'honor-red';
   }
+  // tileHtml renders a tile; when tiles.js is loaded it is the real vector face, otherwise a plain text fallback.
   function tileHtml(id, extraClass) {
     var n = normalOf(id), cls = 'mt-tile ' + (extraClass || '');
+    if (global.MJTiles) return '<span class="' + cls + '" title="' + tileName(id) + '">' + global.MJTiles.face(id) + '</span>';
     if (n >= 27) {
       return '<span class="' + cls + ' ' + honorClass(n) + '" title="' + tileName(id) + '"><b>' + HONOR_CHARS[n - 27] + '</b></span>';
     }

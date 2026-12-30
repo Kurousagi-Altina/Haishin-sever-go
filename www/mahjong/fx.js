@@ -63,8 +63,9 @@
     var glyphs = ['中', '發', '白', '東', '南', '西', '北', '一', '九', '五', '萬', '筒'];
     for (var i = 0; i < 26; i++) {
       var el = document.createElement('span'), angle = (Math.PI * 2 * i) / 26 + (Math.random() - .5) * .4, dist = 110 + Math.random() * 230;
-      el.className = 'fx-particle' + (i % 4 === 0 ? ' jade' : i % 4 === 2 ? ' gold' : '');
-      el.textContent = glyphs[i % glyphs.length];
+      el.className = 'fx-particle';
+      if (window.MJTiles) el.innerHTML = window.MJTiles.face(i % 6 === 5 ? 'back' : Math.floor(Math.random() * 34));
+      else el.textContent = glyphs[i % glyphs.length];
       el.style.left = x + 'px'; el.style.top = y + 'px';
       el.style.setProperty('--tx', Math.cos(angle) * dist + 'px');
       el.style.setProperty('--ty', Math.sin(angle) * dist - 70 + 'px');

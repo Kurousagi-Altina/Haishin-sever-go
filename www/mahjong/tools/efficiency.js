@@ -107,9 +107,10 @@
   if (typeof document === 'undefined') return;
 
   // ---------- 页面交互 ----------
-  var state = { tiles: [] };
+  var state = { tiles: [], practice: true, reveal: false, drawn: -1, feedback: null, picks: 0, best: 0 };
   function $(id) { return document.getElementById(id); }
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function loadPref() { try { if (localStorage.getItem('mjEffPractice') === '0') state.practice = false; } catch (e) {} }
+  function savePref() { try { localStorage.setItem('mjEffPractice', state.practice ? '1' : '0'); } catch (e) {} }
   function countsOfTiles(tiles) {
     var counts = new Array(34).fill(0);
     tiles.forEach(function (t) { counts[T.normalOf(t)]++; });
@@ -125,14 +126,30 @@
     if (n === 0) return '听牌';
     return '向听';
   }
+  // 练习模式：14 张手牌时点击一张即打出，并立刻从牌山随机摸一张补回 14 张。
+  function isDrill() { return state.practice && state.tiles.length === 14; }
+
   function renderTiles() {
+    var drill = isDrill(), last = state.drawn;
     $('effTiles').innerHTML = state.tiles.length ? state.tiles.map(function (id, i) {
-      return '<button type="button" class="mt-tile-btn hand removable" data-remove="' + i + '" title="点击移除 ' + T.tileName(id) + '">' + T.tileHtml(id) + '</button>';
+      var cls = 'mt-tile-btn hand ' + (drill ? 'playable' : 'removable') + (drill && i === last ? ' drawn' : '');
+      return '<button type="button" class="' + cls + '" data-remove="' + i + '" title="' + (drill ? '点击打出 ' : '点击移除 ') + T.tileName(id) + '">' + T.tileHtml(id) + '</button>';
     }).join('') : '<span class="tool-hint">尚未输入手牌</span>';
     var n = state.tiles.length, hint = n + ' / 13–14 张';
     if (n < 13) hint += '（还差 ' + (13 - n) + ' 张）';
+    if (drill) hint += ' · 练习中：点击一张牌打出，随后自动摸牌';
     $('effCount').textContent = hint;
     $('effText').value = state.tiles.length ? T.handToText(state.tiles) : '';
+  }
+  function renderFeedback() {
+    var f = state.feedback, el = $('effFeedback');
+    if (!f) { el.innerHTML = ''; return; }
+    var ok = f.mine.shanten === f.best.shanten && f.mine.total === f.best.total;
+    var bestPart = ok ? '最佳打牌' + (f.bestCount > 1 ? '（共 ' + f.bestCount + ' 种）' : '')
+      : '最佳为 ' + T.tileHtml(f.best.discard, 'xs') + ' ' + shantenLabel(f.best.shanten) + '、进张 ' + f.best.total + ' 枚';
+    el.innerHTML = '<div class="eff-feedback ' + (ok ? 'ok' : 'miss') + '"><strong>' + (ok ? '✓ 最佳' : '✗ 非最佳') + '</strong>' +
+      '<span>你打出 ' + T.tileHtml(f.tile, 'xs') + ' ' + shantenLabel(f.mine.shanten) + '、进张 ' + f.mine.total + ' 枚</span>' +
+      '<span>摸到 ' + T.tileHtml(f.drawn, 'xs') + '</span><span>' + bestPart + '</span></div>';
   }
   function renderPicker() {
     var counts = countsOfTiles(state.tiles);
@@ -156,7 +173,7 @@
     }).join('') + '</div>';
   }
   function analyzeAndRender() {
-    var el = $('effResult');
+    var el = $('effResult'), drill = isDrill();
     $('effError').textContent = '';
     var n = state.tiles.length;
     if (n !== 13 && n !== 14) {
@@ -175,6 +192,13 @@
       return;
     }
     var direct = shanten(counts);
+    if (drill && !state.reveal) {
+      el.innerHTML = '<div class="eff-hand-bar"><span class="eff-shanten"><b>?</b><span>请选择打牌</span></span>' +
+        '<div class="eff-summary"><span class="eff-pill">已练 <b>' + state.picks + '</b> 次</span><span class="eff-pill">最佳 <b>' + state.best + '</b> 次</span></div></div>' +
+        '<p class="tool-hint" style="margin-top:10px">点击手牌中的一张打出：系统会判断是否最佳，并立刻从牌山随机摸一张补回 14 张。拿不准可以先看答案。</p>' +
+        '<div class="tool-row" style="margin-top:10px"><button type="button" class="tool-btn" data-reveal>显示答案</button></div>';
+      return;
+    }
     if (direct < 0) {
       el.innerHTML = '<div class="eff-hand-bar"><span class="eff-shanten"><b>-1</b><span>已和牌</span></span></div><div class="eff-empty">当前 14 张手牌已经和牌，不需要再打牌。</div>';
       return;
@@ -183,7 +207,7 @@
     var bestShanten = list.length ? list[0].shanten : 0, bestTotal = list.length ? list[0].total : 0;
     var rows = list.map(function (d, i) {
       var best = d.shanten === bestShanten && d.total === bestTotal;
-      return '<tr class="' + (best ? 'best' : '') + '"><td>' + (i + 1) + '</td>' +
+      return '<tr class="' + (best ? 'best' : '') + '"' + (drill ? ' data-discard="' + d.discard + '" title="点击打出 ' + T.tileName(d.discard) + '"' : '') + '><td>' + (i + 1) + '</td>' +
         '<td><span class="discard-cell">' + T.tileHtml(d.discard, 'sm') + '<span class="tool-hint">打 ' + T.tileName(d.discard) + '</span></span></td>' +
         '<td>' + shantenLabel(d.shanten) + '</td>' +
         '<td>' + ukeireHtml(d.ukeire) + '</td>' +
@@ -191,37 +215,81 @@
     }).join('');
     el.innerHTML = '<div class="eff-hand-bar"><span class="eff-shanten"><b>' + direct + '</b><span>' + shantenBadge(direct) + '（14 张）</span></span>' +
       '<div class="eff-summary"><span class="eff-pill">最佳打牌后 <b>' + shantenLabel(bestShanten) + '</b></span><span class="eff-pill">最多进张 <b>' + bestTotal + '</b> 枚</span></div></div>' +
+      (drill ? '<p class="tool-hint" style="margin-top:8px">点击任意一行即打出该牌并自动摸牌。</p>' : '') +
       '<div style="overflow-x:auto;margin-top:10px"><table class="eff-table"><thead><tr><th>#</th><th>打牌</th><th>向听数</th><th>有效牌（剩余枚数）</th><th>合计</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
-  function sync() { renderTiles(); renderPicker(); analyzeAndRender(); }
-  function randomHand(n) {
+  function sync() { renderTiles(); renderFeedback(); renderPicker(); analyzeAndRender(); }
+
+  // 打出 index 处的手牌并从牌山摸一张；牌山 = 四枚全牌减去当前手牌（含刚打出的那张）。
+  function discardAndDraw(index) {
+    var counts = countsOfTiles(state.tiles), list = analyzeDiscards(counts);
+    if (!list.length) return false;
+    var tile = T.normalOf(state.tiles[index]), best = list[0];
+    var mine = list.filter(function (d) { return d.discard === tile; })[0];
+    state.tiles.splice(index, 1);
+    var pool = [];
+    for (var t = 0; t < 34; t++) for (var k = counts[t] - (t === tile ? 1 : 0); k < 4; k++) pool.push(t);
+    if (!pool.length) return false;
+    var drawn = pool[Math.floor(Math.random() * pool.length)];
+    state.picks++;
+    if (mine && mine.shanten === best.shanten && mine.total === best.total) state.best++;
+    state.feedback = {
+      tile: tile, mine: mine, best: best, drawn: drawn,
+      bestCount: list.filter(function (d) { return d.shanten === best.shanten && d.total === best.total; }).length
+    };
+    state.tiles.push(drawn); state.drawn = state.tiles.length - 1; state.reveal = false;
+    sync();
+    return true;
+  }
+  function discardByTile(tile) {
+    for (var i = 0; i < state.tiles.length; i++) if (T.normalOf(state.tiles[i]) === tile) return discardAndDraw(i);
+    return false;
+  }
+  function newHand(tiles, fresh) {
+    state.tiles = tiles; state.drawn = -1; state.reveal = false; state.feedback = null;
+    if (fresh) { state.picks = 0; state.best = 0; }
+  }
+  function randomHand(n, fresh) {
     var wall = [];
     for (var t = 0; t < 34; t++) for (var k = 0; k < 4; k++) wall.push(t);
     for (var i = wall.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var tmp = wall[i]; wall[i] = wall[j]; wall[j] = tmp; }
-    state.tiles = wall.slice(0, n);
+    newHand(wall.slice(0, n), fresh);
     sync();
   }
   function init() {
+    loadPref();
+    $('effPractice').checked = state.practice;
+    $('effPractice').addEventListener('change', function () { state.practice = this.checked; state.reveal = false; state.drawn = -1; savePref(); sync(); });
     $('effPicker').addEventListener('click', function (e) {
       var btn = e.target.closest('[data-tile]'); if (!btn || btn.disabled) return;
-      if (state.tiles.length >= 14) { $('effError').textContent = '手牌最多 14 张，请先移除一张。'; return; }
-      state.tiles.push(Number(btn.dataset.tile)); sync();
+      if (state.tiles.length >= 14) {
+        $('effError').textContent = isDrill() ? '练习中：请点击手牌中的一张打出，系统会自动摸牌。' : '手牌最多 14 张，请先移除一张。';
+        return;
+      }
+      state.tiles.push(Number(btn.dataset.tile)); state.drawn = -1; sync();
     });
     $('effTiles').addEventListener('click', function (e) {
       var btn = e.target.closest('[data-remove]'); if (!btn) return;
-      state.tiles.splice(Number(btn.dataset.remove), 1); sync();
+      var idx = Number(btn.dataset.remove);
+      if (isDrill()) { discardAndDraw(idx); return; }
+      state.tiles.splice(idx, 1); state.drawn = -1; sync();
+    });
+    $('effResult').addEventListener('click', function (e) {
+      if (e.target.closest('[data-reveal]')) { state.reveal = true; analyzeAndRender(); return; }
+      var row = e.target.closest('[data-discard]');
+      if (row && isDrill() && state.reveal) discardByTile(Number(row.dataset.discard));
     });
     $('effApply').addEventListener('click', function () {
       var parsed = T.parseHand($('effText').value);
       if (parsed.error) { $('effError').textContent = parsed.error; return; }
-      state.tiles = parsed.tiles; sync();
+      newHand(parsed.tiles, false); sync();
     });
     $('effText').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('effApply').click(); } });
-    $('effClear').addEventListener('click', function () { state.tiles = []; sync(); });
-    $('effRandom13').addEventListener('click', function () { randomHand(13); });
-    $('effRandom14').addEventListener('click', function () { randomHand(14); });
-    $('effText').value = '123m456p789s12p45s';
-    $('effApply').click();
+    $('effClear').addEventListener('click', function () { newHand([], false); sync(); });
+    $('effRandom13').addEventListener('click', function () { randomHand(13, false); });
+    $('effRandom14').addEventListener('click', function () { randomHand(14, true); });
+    if (state.practice) randomHand(14, true);
+    else { $('effText').value = '123m456p789s12p45s'; $('effApply').click(); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(typeof window !== 'undefined' ? window : globalThis);

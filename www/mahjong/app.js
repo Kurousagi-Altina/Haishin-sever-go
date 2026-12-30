@@ -39,8 +39,8 @@
   function localDateTimeValue() { var d = new Date(), pad = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function visibilityName(v) { return v === 'searchable' ? '搜索可见' : '公开'; }
   function roleName(r) { return {creator: '创建者', admin: '管理员', super: '超级管理员', participant: '参赛者'}[r] || ''; }
-  var SEAT_TILE = ['blue', 'green', 'red', 'ink'];
-  function seatTile(seat, size) { return '<span class="tile ' + (size || 'tile-xs') + ' ' + SEAT_TILE[seat] + '">' + SEATS[seat] + '</span>'; }
+  function tileFace(id, fallback) { return window.MJTiles ? window.MJTiles.face(id) : fallback; }
+  function seatTile(seat, size) { return '<span class="tile ' + (size || 'tile-xs') + '">' + tileFace(27 + seat, SEATS[seat]) + '</span>'; }
   function initial(name) { return Array.from(String(name || '').trim())[0] || ''; }
   // 动效属于可选增强：fx.js 未加载或失败时静默跳过。
   function fx(root, stagger) { var f = window.MahjongFX; if (!f) return; f.reveal(root); f.countUp(root, stagger); }
@@ -203,7 +203,7 @@
     }, 220);
   }
   function buildSeatRows() {
-    $('seatRows').innerHTML = SEATS.map(function (seat, i) { return '<div class="seat-row"><span class="seat-name ' + SEAT_TILE[i] + '">' + seat + '</span><label class="sr-only" for="seatPlayer' + i + '">' + seat + '家牌友</label><input id="seatPlayer' + i + '" data-seat-player="' + i + '" list="playerNameOptions" autocomplete="off" required placeholder="搜索全站昵称或输入新游客"><label class="sr-only" for="seatScore' + i + '">' + seat + '家点数</label><input id="seatScore' + i + '" class="score-input" data-seat-score="' + i + '" type="number" inputmode="numeric" step="100" min="-1000000" max="1000000" required></div>'; }).join('');
+    $('seatRows').innerHTML = SEATS.map(function (seat, i) { return '<div class="seat-row"><span class="seat-name">' + tileFace(27 + i, seat) + '</span><label class="sr-only" for="seatPlayer' + i + '">' + seat + '家牌友</label><input id="seatPlayer' + i + '" data-seat-player="' + i + '" list="playerNameOptions" autocomplete="off" required placeholder="搜索全站昵称或输入新游客"><label class="sr-only" for="seatScore' + i + '">' + seat + '家点数</label><input id="seatScore' + i + '" class="score-input" data-seat-score="' + i + '" type="number" inputmode="numeric" step="100" min="-1000000" max="1000000" required></div>'; }).join('');
     $('seatRows').addEventListener('input', function (event) { if (event.target.dataset.seatPlayer !== undefined) queuePlayerSearch(event.target.value); updateScorePreview(); });
   }
   function renderGameTypeOptions(rule, selected) {

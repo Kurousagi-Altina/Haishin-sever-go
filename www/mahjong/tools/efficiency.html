@@ -7,7 +7,7 @@
   <title>牌效率练习 · 雀谱工具</title>
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="../style.css?v=5">
-  <link rel="stylesheet" href="tools.css?v=1">
+  <link rel="stylesheet" href="tools.css?v=2">
 </head>
 <body>
   <div class="header-shell">
@@ -27,7 +27,7 @@
     <div class="tool-hero">
       <p class="section-kicker">TILE EFFICIENCY</p>
       <h1>牌效率练习</h1>
-      <p>输入 13 张或 14 张手牌，计算向听数与有效牌（进张）。14 张时会比较每一张打牌后的向听数和进张枚数，类似天凤牌理。</p>
+      <p>练习模式：14 张手牌时点一张即打出，自动摸牌继续下一手；也支持 13 张向听数与有效牌（进张）查询、14 张全打牌比较，类似天凤牌理。</p>
       <nav class="tool-nav" aria-label="工具">
         <a href="score.html">算点器</a>
         <a href="yaku.html">役种与规则</a>
@@ -40,18 +40,22 @@
       <div class="tool-stack">
         <section class="tool-panel">
           <h2>手牌</h2>
-          <p>点击牌面加入手牌，或输入牌型字符串。支持 13 张（听牌 / 向听）或 14 张（摸牌后选择打牌）。</p>
+          <p>练习模式：14 张手牌时点击其中一张即打出，系统判断是否最佳并立刻从牌山随机摸一张补回 14 张。也可以输入牌型字符串或点击下方牌面自由摆牌（13 张看听牌 / 向听）。</p>
           <div class="tool-row">
             <input id="effText" class="tool-text-input mono" placeholder="例如 123m456p789s12p45s" autocomplete="off" spellcheck="false">
             <button id="effApply" class="tool-btn" type="button">应用</button>
             <button id="effClear" class="tool-btn ghost" type="button">清空</button>
             <button id="effRandom13" class="tool-btn" type="button">随机 13 张</button>
-            <button id="effRandom14" class="tool-btn" type="button">随机 14 张</button>
+            <button id="effRandom14" class="tool-btn" type="button">重新发 14 张</button>
+          </div>
+          <div class="tool-row" style="margin-top:10px">
+            <label class="tool-check"><input type="checkbox" id="effPractice"> 练习模式（点手牌打出后自动摸牌，答案先隐藏）</label>
           </div>
           <div class="tool-row" style="margin-top:12px">
             <div id="effTiles" class="mt-tile-row"></div>
             <span id="effCount" class="tool-hint"></span>
           </div>
+          <div id="effFeedback"></div>
           <p id="effError" class="tool-error" role="alert"></p>
           <h3>点击选牌</h3>
           <div id="effPicker" class="mt-picker"></div>
@@ -60,18 +64,19 @@
 
       <div class="tool-stack">
         <section class="tool-panel">
-          <h2>分析结果</h2>
+          <h2>练习 / 牌理</h2>
           <div id="effResult"></div>
         </section>
         <section class="tool-panel">
           <h2>说明</h2>
-          <p class="tool-hint">向听数：0 为听牌，−1 为已和牌；数字越小越接近和牌。有效牌（进张）是能让向听数减少的牌，括号内为剩余枚数（按手牌中已持有的张数计算，未扣除场上可见牌）。<br>14 张时按“打出一张后”的 13 张手牌计算，表格按向听数优先、进张枚数其次排序；前几名为当前最佳打牌。红五按普通五处理。</p>
+          <p class="tool-hint">向听数：0 为听牌，−1 为已和牌；数字越小越接近和牌。有效牌（进张）是能让向听数减少的牌，括号内为剩余枚数（按手牌中已持有的张数计算，未扣除场上可见牌）。<br>14 张时按“打出一张后”的 13 张手牌计算，表格按向听数优先、进张枚数其次排序；并列第一的为最佳打牌。红五按普通五处理。<br>练习模式下摸牌从“四枚全牌减去当前手牌”里随机抽；关闭练习模式后就是普通牌理工具，点击手牌只移除不加牌，表格始终显示。</p>
         </section>
       </div>
     </div>
   </main>
 
-  <script src="common.js?v=1"></script>
-  <script src="efficiency.js?v=1"></script>
+  <script src="../tiles.js?v=1"></script>
+  <script src="common.js?v=2"></script>
+  <script src="efficiency.js?v=2"></script>
 </body>
 </html>
