@@ -7,7 +7,7 @@
   <meta name="description" content="线下立直麻将社群积分：自定义马点、头名赏、击飞、切上与东风/东南规则，支持电子计分屏识别。">
   <title>雀谱 · 社群麻将积分</title>
   <link rel="icon" href="/icon.png">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <canvas id="fxCanvas" aria-hidden="true"></canvas>
@@ -54,33 +54,33 @@
         <div class="hero-visual" aria-hidden="true">
           <div class="hero-aura"></div>
           <div class="hero-hand">
-            <span class="hand-tile" style="--o:-3"><span class="tile3d flip" style="--i:0"><span class="tile-face tile-front"><span class="wan"><b>一</b><b>萬</b></span></span><span class="tile-face tile-back"></span></span></span>
-            <span class="hand-tile" style="--o:-2"><span class="tile3d flip" style="--i:1"><span class="tile-face tile-front"><span class="pins p5"><i></i><i></i><i class="r"></i><i></i><i></i></span></span><span class="tile-face tile-back"></span></span></span>
-            <span class="hand-tile" style="--o:-1"><span class="tile3d flip" style="--i:2"><span class="tile-face tile-front red">中</span><span class="tile-face tile-back"></span></span></span>
-            <span class="hand-tile" style="--o:0"><span class="tile3d flip" style="--i:3"><span class="tile-face tile-front green">發</span><span class="tile-face tile-back"></span></span></span>
-            <span class="hand-tile" style="--o:1"><span class="tile3d flip" style="--i:4"><span class="tile-face tile-front"><span class="dragon-frame"></span></span><span class="tile-face tile-back"></span></span></span>
-            <span class="hand-tile" style="--o:2"><span class="tile3d flip" style="--i:5"><span class="tile-face tile-front"><span class="wan"><b>九</b><b>萬</b></span></span><span class="tile-face tile-back"></span></span></span>
-            <span class="hand-tile" style="--o:3"><span class="tile3d flip" style="--i:6"><span class="tile-face tile-front"><span class="pins p9"><i></i><i></i><i></i><i class="r"></i><i class="r"></i><i class="r"></i><i></i><i></i><i></i></span></span><span class="tile-face tile-back"></span></span></span>
+<span class="hand-tile" style="--o:-3"><span class="tile3d flip" style="--i:0"><span class="tile-face tile-front" data-mj-tile="1m"></span><span class="tile-face tile-back"></span></span></span>
+<span class="hand-tile" style="--o:-2"><span class="tile3d flip" style="--i:1"><span class="tile-face tile-front" data-mj-tile="5p"></span><span class="tile-face tile-back"></span></span></span>
+<span class="hand-tile" style="--o:-1"><span class="tile3d flip" style="--i:2"><span class="tile-face tile-front" data-mj-tile="7z"></span><span class="tile-face tile-back"></span></span></span>
+<span class="hand-tile" style="--o:0"><span class="tile3d flip" style="--i:3"><span class="tile-face tile-front" data-mj-tile="6z"></span><span class="tile-face tile-back"></span></span></span>
+<span class="hand-tile" style="--o:1"><span class="tile3d flip" style="--i:4"><span class="tile-face tile-front" data-mj-tile="5z"></span><span class="tile-face tile-back"></span></span></span>
+<span class="hand-tile" style="--o:2"><span class="tile3d flip" style="--i:5"><span class="tile-face tile-front" data-mj-tile="9m"></span><span class="tile-face tile-back"></span></span></span>
+<span class="hand-tile" style="--o:3"><span class="tile3d flip" style="--i:6"><span class="tile-face tile-front" data-mj-tile="9p"></span><span class="tile-face tile-back"></span></span></span>
           </div>
           <div class="hero-scorecard" data-tilt>
             <div class="scorecard-top"><span>COMMUNITY 01</span><span class="scorecard-live"><i></i>自定义规则</span></div>
             <div class="score-row first">
-              <span class="tile tile-sm blue">東</span>
+              <span class="tile tile-sm" data-mj-tile="1z"></span>
               <span class="score-who"><b>東家</b><small>1 位</small><span class="score-meter"><i style="--w:100%"></i></span></span>
               <strong class="positive" data-count="55.8" data-fmt="pt">+55.8</strong>
             </div>
             <div class="score-row">
-              <span class="tile tile-sm red">西</span>
+              <span class="tile tile-sm" data-mj-tile="3z"></span>
               <span class="score-who"><b>西家</b><small>2 位</small><span class="score-meter"><i style="--w:17%"></i></span></span>
               <strong class="positive" data-count="9.6" data-fmt="pt">+9.6</strong>
             </div>
             <div class="score-row">
-              <span class="tile tile-sm green">南</span>
+              <span class="tile tile-sm" data-mj-tile="2z"></span>
               <span class="score-who"><b>南家</b><small>3 位</small><span class="score-meter"><i class="neg" style="--w:29%"></i></span></span>
               <strong class="negative" data-count="-15.9" data-fmt="pt">−15.9</strong>
             </div>
             <div class="score-row">
-              <span class="tile tile-sm ink">北</span>
+              <span class="tile tile-sm" data-mj-tile="4z"></span>
               <span class="score-who"><b>北家</b><small>4 位</small><span class="score-meter"><i class="neg" style="--w:89%"></i></span></span>
               <strong class="negative" data-count="-49.5" data-fmt="pt">−49.5</strong>
             </div>
@@ -131,14 +131,14 @@
         <div class="tool-promo-grid">
           <a class="tool-promo-card" href="/mahjong/tools/score.html"><span class="tool-promo-icon">符</span><span><strong>符数 · 点数速查</strong><small>输入牌型，自动算役种、符数、番数与庄闲点数</small></span><span class="tool-promo-go" aria-hidden="true">→</span></a>
           <a class="tool-promo-card" href="/mahjong/tools/yaku.html"><span class="tool-promo-icon">役</span><span><strong>役种与规则</strong><small>1 番到役满的役种说明、示例与计分规则速查</small></span><span class="tool-promo-go" aria-hidden="true">→</span></a>
-          <a class="tool-promo-card" href="/mahjong/tools/efficiency.html"><span class="tool-promo-icon">效</span><span><strong>牌效率练习</strong><small>向听数、有效牌与 14 张打牌比较，类似天凤牌理</small></span><span class="tool-promo-go" aria-hidden="true">→</span></a>
+          <a class="tool-promo-card" href="/mahjong/tools/efficiency.html"><span class="tool-promo-icon">效</span><span><strong>牌效率练习</strong><small>点牌打出自动摸牌，向听数、有效牌与打牌比较</small></span><span class="tool-promo-go" aria-hidden="true">→</span></a>
         </div>
       </section>
     </section>
 
     <section id="tableView" class="table-view hidden" aria-live="polite">
       <button id="backHomeBtn" class="back-link" type="button">← 社群目录</button>
-      <div id="tableLoading" class="loading-state"><span class="spinner-tiles" aria-hidden="true"><i></i><i></i><i></i></span>正在展开社群成绩…</div>
+      <div id="tableLoading" class="loading-state"><span class="spinner-tiles" aria-hidden="true"><i data-mj-tile="5z"></i><i data-mj-tile="6z"></i><i data-mj-tile="7z"></i></span>正在展开社群成绩…</div>
       <div id="tableContent" class="hidden">
         <div class="table-hero">
           <div class="table-hero-main">
@@ -351,7 +351,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/js/utils.js"></script>
-  <script src="fx.js?v=4"></script>
-  <script src="app.js?v=5"></script>
+  <script src="tiles.js?v=1"></script>
+  <script src="fx.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
