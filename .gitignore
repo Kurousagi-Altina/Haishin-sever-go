@@ -29,3 +29,6 @@ backend/game
 
 # 跑团房间核查脚本的输出（scripts/tt-audit/spells.js --all）
 scripts/tt-audit/out/
+
+# 本地计分屏实拍样例（可能包含私人环境，不提交）
+testdata/mahjong/

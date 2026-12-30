@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101c19">
+  <meta name="description" content="线下立直麻将社群积分：自定义马点、头名赏、击飞、切上与东风/东南规则，支持电子计分屏识别。">
+  <title>雀谱 · 社群麻将积分</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/mahjong/" aria-label="雀谱首页"><span class="brand-mark">雀</span><span><strong>雀谱</strong><small>RIICHI LEDGER</small></span></a>
+    <nav class="header-actions" aria-label="账号操作">
+      <a class="text-link main-site-link" href="/">返回主站</a>
+      <span id="userBadge" class="user-badge hidden"></span>
+      <button id="bindBtn" class="btn btn-ghost hidden" type="button">绑定主站</button>
+      <button id="loginBtn" class="btn btn-ghost" type="button">登录</button>
+      <button id="registerBtn" class="btn btn-light" type="button">注册</button>
+      <button id="logoutBtn" class="btn btn-ghost hidden" type="button">退出</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="homeView" class="home-view">
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">COMMUNITY RIICHI · YOUR RULES</p>
+          <h1>每一桌都尽兴，<br><em>成绩留在一起。</em></h1>
+          <p class="hero-description">为店铺、联赛与牌友组织而设。参赛者不必固定，任何登录用户都能提交成绩；社群创建者与管理员制定规则、核查数据和处理异常归属。</p>
+          <div class="hero-actions"><button id="heroCreateBtn" class="btn btn-primary btn-large" type="button">创建社群 <span>→</span></button><a class="btn btn-outline btn-large" href="#communities">查找社群</a></div>
+          <div class="rule-strip" aria-label="默认 MLeague 规则">
+            <div><strong>25,000</strong><span>默认起始点</span></div><div><strong>30,000</strong><span>默认返点</span></div>
+            <div><strong>+30 / +10 / −10 / −30</strong><span>默认马点</span></div><div><strong>东 → 南 → 西 → 北</strong><span>同分按座次</span></div>
+          </div>
+        </div>
+        <div class="hero-scorecard" aria-hidden="true">
+          <div class="scorecard-top"><span>COMMUNITY 01</span><span>自定义规则</span></div>
+          <div class="score-row first"><span class="rank">01</span><span class="tile-name">東家</span><strong>+55.8</strong></div>
+          <div class="score-row"><span class="rank">02</span><span class="tile-name">西家</span><strong>+9.6</strong></div>
+          <div class="score-row"><span class="rank">03</span><span class="tile-name">南家</span><strong class="negative">−15.9</strong></div>
+          <div class="score-row"><span class="rank">04</span><span class="tile-name">北家</span><strong class="negative">−49.5</strong></div>
+          <div class="scorecard-foot">每局保存规则快照 · 提交即入账</div>
+        </div>
+      </div>
+
+      <section id="communities" class="public-lookup panel" aria-labelledby="lookupTitle">
+        <div><p class="section-kicker">COMMUNITY DIRECTORY</p><h2 id="lookupTitle">查找社群</h2><p>公开社群会直接列出；搜索可见社群输入名称或创建者昵称即可找到。成绩页均可通过链接公开查看。</p></div>
+        <form id="communitySearchForm" class="inline-form"><label class="sr-only" for="communitySearchInput">社群名称或创建者</label><input id="communitySearchInput" type="search" placeholder="搜索店铺、联赛或创建者"><button class="btn btn-primary" type="submit">搜索</button></form>
+      </section>
+      <section class="directory-section"><div id="communityDirectory" class="table-grid"></div></section>
+
+      <section id="dashboard" class="dashboard hidden" aria-labelledby="dashboardTitle">
+        <div class="section-heading"><div><p class="section-kicker">MY COMMUNITIES</p><h2 id="dashboardTitle">我的社群与参赛记录</h2></div><button id="createTableBtn" class="btn btn-primary" type="button">＋ 创建社群</button></div>
+        <div id="personalStats" class="personal-stats"></div><div id="myTables" class="table-grid"></div>
+      </section>
+
+      <section class="features" aria-label="功能介绍">
+        <article><span class="feature-number">01</span><h3>不固定的参赛者</h3><p>录分时搜索全站唯一注册昵称，也可以直接建立游客身份。任何登录用户都能提交，管理员事后核查。</p></article>
+        <article><span class="feature-number">02</span><h3>社群自己的规则</h3><p>起始点、返点、马点、头名赏、击飞标记、切上取整及东风/东南均可配置，每局独立保存快照。</p></article>
+        <article><span class="feature-number">03</span><h3>可撤销的游客认领</h3><p>游客身份可由本人直接认领，立即汇总历史；管理员发现冒领时可撤销并恢复原有数据归属。</p></article>
+      </section>
+    </section>
+
+    <section id="tableView" class="table-view hidden" aria-live="polite">
+      <button id="backHomeBtn" class="back-link" type="button">← 社群目录</button>
+      <div id="tableLoading" class="loading-state">正在展开社群成绩…</div>
+      <div id="tableContent" class="hidden">
+        <div class="table-hero">
+          <div><p class="section-kicker">COMMUNITY <span id="tableIdLabel"></span></p><h1 id="tableName"></h1><p id="tableMeta" class="muted"></p><div id="communityAdmins" class="admin-summary"></div></div>
+          <div class="table-actions">
+            <button id="recordGameBtn" class="btn btn-primary hidden" type="button">＋ 提交对局</button>
+            <button id="loginToRecordBtn" class="btn btn-primary hidden" type="button">登录后录分</button>
+            <button id="communitySettingsBtn" class="btn btn-outline hidden" type="button">⚙ 社群与规则</button>
+            <button id="copyLinkBtn" class="btn btn-outline" type="button">复制公开链接</button>
+          </div>
+        </div>
+        <div id="ruleBanner" class="invite-banner"></div>
+        <div id="claimPanel" class="claim-panel hidden"></div>
+
+        <section class="roster-section" aria-labelledby="rosterTitle">
+          <div class="section-heading compact"><div><p class="section-kicker">PLAYER IDENTITIES</p><h2 id="rosterTitle">曾参赛牌友</h2></div><button id="addGuestBtn" class="btn btn-outline btn-small hidden" type="button">＋ 游客身份</button></div>
+          <div id="roster" class="roster"></div>
+        </section>
+
+        <section class="standings-section" aria-labelledby="standingsTitle">
+          <div class="section-heading compact"><div><p class="section-kicker">CUMULATIVE STANDINGS</p><h2 id="standingsTitle">累计排行榜</h2></div><div class="standings-controls"><span class="rule-note">同分按东南西北</span><select id="statsTypeFilter" aria-label="按对局类型筛选"></select></div></div>
+          <div class="standings-wrap"><table class="standings-table"><thead><tr><th>#</th><th>牌友</th><th>对局</th><th>累计 PT</th><th>平均 PT</th><th>平均顺位</th><th>1位</th><th>2位</th><th>3位</th><th>4位</th><th>一位率</th><th>连对率</th></tr></thead><tbody id="standingsBody"></tbody></table></div>
+          <div id="emptyStandings" class="empty-state hidden">这个分类还没有对局成绩。</div>
+        </section>
+
+        <section class="games-section" aria-labelledby="gamesTitle">
+          <div class="section-heading compact"><div><p class="section-kicker">GAME LOG · POST-REVIEW</p><h2 id="gamesTitle">对局记录</h2></div><span id="gameCount" class="muted"></span></div>
+          <div id="gamesList" class="games-list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <footer><span>雀谱 · 社群麻将积分</span><span>默认 MLeague · 社群可自定义 · 同分按座次</span></footer>
+
+  <dialog id="authDialog" class="modal auth-modal"><button class="modal-close" data-close="authDialog" aria-label="关闭">×</button><p class="section-kicker">ACCOUNT</p><h2 id="authTitle">登录雀谱</h2><div class="tab-switch" role="tablist"><button id="loginTab" class="active" type="button" role="tab">登录</button><button id="registerTab" type="button" role="tab">注册新账号</button></div><form id="authForm" class="stack-form"><label>唯一昵称<input id="authUsername" autocomplete="username" minlength="2" maxlength="24" required></label><label>密码<input id="authPassword" type="password" autocomplete="current-password" minlength="6" maxlength="72" required></label><p id="registerHint" class="form-hint hidden">麻将站账号独立于主站，无需审核。昵称不区分大小写且全站唯一。</p><button id="authSubmit" class="btn btn-primary btn-full" type="submit">登录</button><p id="authError" class="form-error" role="alert"></p></form></dialog>
+
+  <dialog id="createDialog" class="modal"><button class="modal-close" data-close="createDialog" aria-label="关闭">×</button><p class="section-kicker">NEW COMMUNITY</p><h2>创建社群</h2><form id="createForm" class="stack-form"><label>社群名称<input id="createName" maxlength="40" required placeholder="店铺、联赛或牌友组织"></label><label>目录可见性<select id="createVisibility"><option value="public">公开：列入社群目录</option><option value="searchable">搜索可见：不列入目录，可搜索或经链接打开</option></select></label><p class="form-hint">只有已绑定主站账号的用户可以创建。初始使用 MLeague 默认规则，创建后可由创建者和管理员修改。</p><button class="btn btn-primary btn-full" type="submit">创建社群</button></form></dialog>
+
+  <dialog id="guestDialog" class="modal"><button class="modal-close" data-close="guestDialog" aria-label="关闭">×</button><p class="section-kicker">GUEST IDENTITY</p><h2>添加游客身份</h2><form id="guestForm" class="stack-form"><label>社群内唯一昵称<input id="guestName" maxlength="24" required></label><p class="form-hint">不能新建与全站注册昵称相同的游客。本人认领后立即接管历史，管理员可撤销。</p><button class="btn btn-primary btn-full" type="submit">添加游客</button></form></dialog>
+
+  <dialog id="bindDialog" class="modal"><button class="modal-close" data-close="bindDialog" aria-label="关闭">×</button><p class="section-kicker">MAIN SITE IDENTITY</p><h2>绑定主站账号</h2><form id="bindForm" class="stack-form"><label>主站用户名<input id="bindUsername" autocomplete="username" required></label><label>主站密码<input id="bindPassword" type="password" autocomplete="current-password" required></label><p class="form-hint">仅用于本次验证，不保存主站密码。创建社群必须绑定；绑定主站 admin 后自动获得雀谱超级管理员权限。</p><button class="btn btn-primary btn-full" type="submit">验证并绑定</button></form></dialog>
+
+  <dialog id="settingsDialog" class="modal settings-modal"><button class="modal-close" data-close="settingsDialog" aria-label="关闭">×</button><p class="section-kicker">COMMUNITY & RULES</p><h2>社群与计分规则</h2><form id="settingsForm" class="stack-form">
+    <div class="game-meta-grid"><label>社群名称<input id="settingsName" maxlength="40" required></label><label>目录可见性<select id="settingsVisibility"><option value="public">公开列入目录</option><option value="searchable">仅搜索或链接找到</option></select></label></div>
+    <div class="rule-form-section"><h3>点数与顺位</h3><div class="rule-grid"><label>起始点<input id="ruleStart" type="number" step="100" required></label><label>返点<input id="ruleReturn" type="number" step="100" required></label><label>一位马点<input id="ruleUma0" type="number" step="0.1" required></label><label>二位马点<input id="ruleUma1" type="number" step="0.1" required></label><label>三位马点<input id="ruleUma2" type="number" step="0.1" required></label><label>四位马点<input id="ruleUma3" type="number" step="0.1" required></label><label>头名赏 Oka<input id="ruleOka" type="number" step="0.1" required></label></div></div>
+    <div class="rule-form-section"><h3>对局、击飞与切上</h3><div class="check-row"><label><input id="ruleAllowEast" type="checkbox"> 允许东风战</label><label><input id="ruleAllowHanchan" type="checkbox"> 允许东南战</label><label><input id="ruleTobi" type="checkbox"> 负点标记击飞</label></div><div class="rule-grid"><label>默认对局<select id="ruleDefaultType"><option value="east">东风战</option><option value="hanchan">东南战</option></select></label><label>点数差取整<select id="ruleRounding"><option value="none">不取整</option><option value="up">向上取整（切上）</option><option value="nearest">四舍五入</option><option value="down">向下取整</option></select></label><label>取整单位<select id="ruleRoundingUnit"><option value="1000">1000 点</option><option value="100">100 点</option><option value="10000">10000 点</option></select></label></div></div>
+    <p class="form-hint">保存只影响之后的新对局。历史局始终按各自规则快照计算，修订旧局也不会套用新规则。</p>
+    <section id="adminManageSection" class="admin-manage"><h3>管理员</h3><div id="adminManageList"></div><div id="adminAddRow" class="inline-form"><input id="adminUsername" placeholder="输入全站唯一注册昵称"><button class="btn btn-outline" type="button" id="addAdminBtn">添加管理员</button></div><p class="form-hint">只有创建者和超级管理员能任免管理员；普通管理员可改规则、核查、修订和撤销认领。</p></section>
+    <p id="settingsError" class="form-error"></p><button class="btn btn-primary btn-full" type="submit">保存社群与未来规则</button>
+  </form></dialog>
+
+  <dialog id="gameDialog" class="modal game-modal"><button class="modal-close" data-close="gameDialog" aria-label="关闭">×</button><p class="section-kicker">GAME ENTRY · IMMEDIATE</p><h2 id="gameDialogTitle">提交对局</h2><form id="gameForm" class="game-form"><input id="gameId" type="hidden"><div class="game-meta-grid"><label>对局类型<select id="gameType"></select></label><label>对局时间<input id="playedAt" type="datetime-local" required></label></div><div id="gameRuleHint" class="form-hint"></div>
+    <section class="photo-section"><div class="photo-heading"><div><h3>终局计分屏 <span class="optional">选填</span></h3><p>识别只提供点数候选，不判断起家或玩家。</p></div><div class="photo-upload-actions"><label class="btn btn-outline btn-small upload-btn">拍照<input id="cameraInput" type="file" accept="image/*" capture="environment" hidden></label><label class="btn btn-outline btn-small upload-btn">相册 / 文件<input id="photoInput" type="file" accept="image/*" hidden></label></div></div><div id="photoPreviewWrap" class="photo-preview-wrap hidden"><img id="photoPreview" alt="待确认的终局计分屏"><button id="removePhotoBtn" class="photo-remove" type="button" aria-label="移除照片">×</button></div><div id="ocrStatus" class="ocr-status" role="status" aria-live="polite">支持雀友电子计分屏；识别失败也可手动填写并保留照片。</div><div id="ocrResults" class="ocr-results hidden"></div></section>
+    <datalist id="playerNameOptions"></datalist><div class="seat-head"><span>座位</span><span>牌友（全站昵称搜索 / 新游客）</span><span>终局点数</span></div><div id="seatRows" class="seat-rows"></div><p class="form-hint">选择搜索结果可关联注册账号；输入未出现的新昵称则创建游客。若昵称已注册，必须选择搜索结果，不能冒充游客。</p>
+    <div class="score-check"><span>四家合计</span><strong id="scoreTotal">0</strong><span id="scoreCheckHint"></span></div><div id="ptPreview" class="pt-preview"></div><label class="note-label">备注<textarea id="gameNote" maxlength="1000" rows="2" placeholder="选填，例如 店铺赛第一轮"></textarea></label><p id="gameError" class="form-error" role="alert"></p><button id="saveGameBtn" class="btn btn-primary btn-full" type="submit">确认并立即计入排行榜</button>
+  </form></dialog>
+
+  <dialog id="ocrSeatDialog" class="modal ocr-seat-modal" aria-labelledby="ocrSeatTitle"><button class="modal-close" data-close="ocrSeatDialog" aria-label="关闭">×</button><p class="section-kicker">OCR · SEAT CONFIRMATION</p><h2 id="ocrSeatTitle">确认照片中的座位</h2><p class="form-hint">先选择照片下方（离你最近）的玩家是哪一家，系统会按东→南→西→北逆时针座次自动映射其余位置（下方为东时：右南、上西、左北）；每家仍可单独调整。</p><div class="ocr-seat-preview"><img id="ocrSeatPreview" alt="需要确认座位的计分屏照片"></div><label class="ocr-bottom-seat" for="ocrBottomSeat">照片下方玩家<select id="ocrBottomSeat"><option value="0">东家</option><option value="1">南家</option><option value="2">西家</option><option value="3">北家</option></select></label><div id="ocrSeatCandidates" class="ocr-seat-list"></div><p id="ocrSeatError" class="form-error" role="alert"></p><div class="ocr-seat-actions"><button class="btn btn-outline" data-close="ocrSeatDialog" type="button">暂不填入</button><button id="confirmOcrSeatsBtn" class="btn btn-primary" type="button">填入四个座位</button></div></dialog>
+
+  <dialog id="historyDialog" class="modal history-modal"><button class="modal-close" data-close="historyDialog" aria-label="关闭">×</button><p class="section-kicker">REVISION HISTORY</p><h2>对局修订记录</h2><div id="historyList" class="history-list"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div><script src="/js/utils.js"></script><script src="app.js?v=3"></script>
+</body>
+</html>
