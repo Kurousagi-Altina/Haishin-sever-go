@@ -387,7 +387,7 @@ textarea { resize: vertical; }
 .dist-bar i { width: var(--p); }
 .dist-bar .d1 { background: var(--gold); }
 .dist-bar .d2 { background: var(--jade); }
-.dist-bar .d3 { background: #5b8def; }
+.dist-bar .d3 { background: #66756e; }
 .dist-bar .d4 { background: var(--red); }
 .pt-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .pt-meter { width: 64px; height: 4px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, .08); }
@@ -739,7 +739,7 @@ footer { max-width: 1320px; margin: 0 auto; padding: 26px 36px 40px; display: fl
 :root[data-theme="light"] .dist-bar { background: rgba(40, 60, 50, .14); }
 :root[data-theme="light"] .dist-bar .d1 { background: #c9953f; }
 :root[data-theme="light"] .dist-bar .d2 { background: #1e9a70; }
-:root[data-theme="light"] .dist-bar .d3 { background: #4f82e0; }
+:root[data-theme="light"] .dist-bar .d3 { background: #8a9892; }
 :root[data-theme="light"] .pt-meter { background: rgba(40, 60, 50, .12); }
 :root[data-theme="light"] .rank-medal { background: rgba(40, 60, 50, .1); }
 :root[data-theme="light"] .game-card { background: linear-gradient(160deg, rgba(255, 255, 255, .8), rgba(255, 255, 255, .45)); }
