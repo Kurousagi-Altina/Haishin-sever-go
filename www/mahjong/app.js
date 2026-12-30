@@ -35,10 +35,16 @@
   function ptClass(value) { return Number(value) >= 0 ? 'positive' : 'negative'; }
   function fmtNumber(value) { return Number(value || 0).toLocaleString('zh-CN'); }
   function fmtPercent(value) { return (Number(value) || 0).toFixed(1) + '%'; }
-  function fmtDate(value) { return String(value || '').replace('T', ' ').replace(/:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?$/, '').slice(0, 16); }
+  function fmtDate(value) { return String(value || '').replace('T', ' ').replace(/:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?$/, '').slice(0, 16); }
   function localDateTimeValue() { var d = new Date(), pad = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function visibilityName(v) { return v === 'searchable' ? '搜索可见' : '公开'; }
   function roleName(r) { return {creator: '创建者', admin: '管理员', super: '超级管理员', participant: '参赛者'}[r] || ''; }
+  var SEAT_TILE = ['blue', 'green', 'red', 'ink'];
+  function seatTile(seat, size) { return '<span class="tile ' + (size || 'tile-xs') + ' ' + SEAT_TILE[seat] + '">' + SEATS[seat] + '</span>'; }
+  function initial(name) { return Array.from(String(name || '').trim())[0] || ''; }
+  // 动效属于可选增强：fx.js 未加载或失败时静默跳过。
+  function fx(root, stagger) { var f = window.MahjongFX; if (!f) return; f.reveal(root); f.countUp(root, stagger); }
+  function celebrate() { var f = window.MahjongFX; if (f && f.burst) f.burst(window.innerWidth / 2, window.innerHeight * .42); }
 
   function renderHeader() {
     var logged = !!state.user;
@@ -62,21 +68,24 @@
     $('dashboard').classList.remove('hidden'); renderPersonalStats();
     try {
       var data = await api('tables'), tables = data.tables || [];
-      $('myTables').innerHTML = tables.length ? tables.map(function (t) { return communityCard(t, true); }).join('') : '<div class="empty-card">还没有创建、管理或参与社群。可从上方目录查找并直接提交成绩。</div>';
+      $('myTables').innerHTML = tables.length ? tables.map(function (t, i) { return communityCard(t, true, i); }).join('') : '<div class="empty-card">还没有创建、管理或参与社群。可从上方目录查找并直接提交成绩。</div>';
+      fx($('myTables'));
     } catch (e) { toast(e.message, true); }
   }
   function renderPersonalStats() {
     var s = state.personalStats || {};
-    $('personalStats').innerHTML = '<span class="personal-stat">跨社群对局<strong>' + (s.games || 0) + '</strong></span><span class="personal-stat">累计 PT<strong class="' + ptClass(s.total_pt) + '">' + fmtPT(s.total_pt) + '</strong></span><span class="personal-stat">平均顺位<strong>' + (s.games ? Number(s.average_rank).toFixed(2) : '—') + '</strong></span>' + (state.user.main_username ? '<span class="personal-stat">主站身份<strong>' + escapeHtml(state.user.main_username) + '</strong></span>' : '');
+    $('personalStats').innerHTML = '<span class="personal-stat">跨社群对局<strong data-count="' + (s.games || 0) + '">' + (s.games || 0) + '</strong></span><span class="personal-stat">累计 PT<strong class="' + ptClass(s.total_pt) + '" data-count="' + Number(s.total_pt || 0) + '" data-fmt="pt">' + fmtPT(s.total_pt) + '</strong></span><span class="personal-stat">平均顺位<strong>' + (s.games ? Number(s.average_rank).toFixed(2) : '—') + '</strong></span>' + (state.user.main_username ? '<span class="personal-stat">主站身份<strong>' + escapeHtml(state.user.main_username) + '</strong></span>' : '');
+    fx($('personalStats'), 80);
   }
-  function communityCard(t, mine) {
-    return '<button class="table-card" data-open-table="' + t.id + '" type="button"><span class="table-card-id">COMMUNITY #' + t.id + ' · ' + visibilityName(t.visibility) + (mine && t.role ? ' · ' + roleName(t.role) : '') + '</span><h3>' + escapeHtml(t.name) + '</h3>' + (t.creator ? '<span class="muted">创建者 ' + escapeHtml(t.creator) + '</span>' : '') + '<div class="table-card-meta"><span>' + t.player_count + ' 个身份</span><span>' + t.game_count + ' 局记录 →</span></div></button>';
+  function communityCard(t, mine, index) {
+    return '<button class="table-card spot" style="--i:' + ((index || 0) % 12) + '" data-reveal data-open-table="' + t.id + '" type="button"><span class="table-card-id">COMMUNITY #' + t.id + ' · ' + visibilityName(t.visibility) + (mine && t.role ? ' · ' + roleName(t.role) : '') + '</span><h3>' + escapeHtml(t.name) + '</h3>' + (t.creator ? '<span class="muted">创建者 ' + escapeHtml(t.creator) + '</span>' : '') + '<div class="table-card-meta"><span>' + t.player_count + ' 个身份</span><span>' + t.game_count + ' 局记录 →</span></div></button>';
   }
   async function loadCommunities(query) {
     $('communityDirectory').innerHTML = '<div class="empty-card">正在查找社群…</div>';
     try {
       var data = await api('communities' + (query ? '?q=' + encodeURIComponent(query) : '')), list = data.communities || [];
-      $('communityDirectory').innerHTML = list.length ? list.map(function (t) { return communityCard(t, false); }).join('') : '<div class="empty-card">' + (query ? '没有匹配的社群。可检查名称，或向组织者索取公开链接。' : '暂无公开社群。搜索可见社群请输入名称或创建者。') + '</div>';
+      $('communityDirectory').innerHTML = list.length ? list.map(function (t, i) { return communityCard(t, false, i); }).join('') : '<div class="empty-card">' + (query ? '没有匹配的社群。可检查名称，或向组织者索取公开链接。' : '暂无公开社群。搜索可见社群请输入名称或创建者。') + '</div>';
+      fx($('communityDirectory'));
     } catch (e) { $('communityDirectory').innerHTML = '<div class="empty-card">' + escapeHtml(e.message) + '</div>'; }
   }
 
@@ -105,13 +114,24 @@
   }
   function renderTable() {
     var t = state.table; $('tableLoading').classList.add('hidden'); $('tableContent').classList.remove('hidden');
-    $('tableIdLabel').textContent = '#' + t.id; $('tableName').textContent = t.name;
+    $('tableIdLabel').textContent = '#' + t.id; $('tableName').textContent = t.name; $('tableGlyph').textContent = initial(t.name) || '雀';
     $('tableMeta').textContent = visibilityName(t.visibility) + ' · ' + t.players.length + ' 个牌友身份 · ' + t.games.length + (t.games.length >= 100 ? '+' : '') + ' 局';
     $('communityAdmins').innerHTML = (t.admins || []).map(function (a) { return '<span>' + escapeHtml(a.username) + ' <small>' + roleName(a.role) + '</small></span>'; }).join('');
     $('recordGameBtn').classList.toggle('hidden', !t.can_submit); $('loginToRecordBtn').classList.toggle('hidden', !!state.user);
     $('communitySettingsBtn').classList.toggle('hidden', !t.can_manage); $('addGuestBtn').classList.toggle('hidden', !state.user);
     $('ruleBanner').textContent = ruleSummary(t.rule) + '。同分按东→南→西→北；新对局提交即入账，管理员事后核查。';
-    renderTypeFilter(); renderRoster(); renderClaims(); renderStandings(); renderGames(); resetCandidates();
+    renderTypeFilter(); renderPodium(); renderRoster(); renderClaims(); renderStandings(); renderGames(); resetCandidates();
+    fx($('tableContent'));
+  }
+  // 前三名领奖台：纯展示，完整数据仍在下方排行榜。
+  function renderPodium() {
+    var el = $('podium'), ranked = (state.table.stats || []).filter(function (s) { return s.games > 0; }).slice(0, 3);
+    if (ranked.length < 3) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = [1, 0, 2].map(function (idx, slot) {
+      var s = ranked[idx], rank = idx + 1;
+      return '<div class="podium-card rank-' + rank + '" style="--i:' + slot + '"><span class="podium-rank">' + rank + '</span><span class="podium-name">' + escapeHtml(s.nickname) + '</span><strong class="podium-pt ' + ptClass(s.total_pt) + '" data-count="' + Number(s.total_pt) + '" data-fmt="pt">' + fmtPT(s.total_pt) + '</strong><small>' + s.games + ' 局 · 平均 ' + s.average_rank.toFixed(2) + ' 位 · 一位率 ' + fmtPercent(s.top_rate) + '</small><span class="podium-pillar">' + ['', 'CHAMPION', 'SECOND', 'THIRD'][rank] + '</span></div>';
+    }).join('');
+    el.classList.remove('hidden');
   }
   function renderTypeFilter() {
     var r = state.table.rule, current = state.gameTypeFilter, options = [];
@@ -127,7 +147,7 @@
     $('roster').innerHTML = t.players.map(function (p) {
       var status = p.guest ? '游客' : '注册账号', bound = p.bound ? ' <span class="bound-mark" title="已绑定主站：' + htmlAttr(p.main_username || '') + '">◆</span>' : '';
       var claim = state.user && p.guest ? '<button class="claim-btn" data-claim-player="' + p.id + '" type="button">认领</button>' : '';
-      return '<span class="player-chip ' + (p.guest ? 'guest' : '') + '"><span class="player-avatar">' + escapeHtml(p.nickname.slice(0, 1)) + '</span><span>' + escapeHtml(p.nickname) + bound + ' <small>' + status + (p.main_username ? ' · ' + escapeHtml(p.main_username) : '') + '</small></span>' + claim + '</span>';
+      return '<span class="player-chip ' + (p.guest ? 'guest' : '') + '"><span class="player-avatar">' + escapeHtml(initial(p.nickname)) + '</span><span>' + escapeHtml(p.nickname) + bound + ' <small>' + status + (p.main_username ? ' · ' + escapeHtml(p.main_username) : '') + '</small></span>' + claim + '</span>';
     }).join('') || '<span class="muted">尚未建立牌友身份，第一局录分时可直接添加。</span>';
   }
   function renderClaims() {
@@ -142,11 +162,21 @@
   function renderStandings() {
     var stats = state.table.stats || [], hasGames = state.table.games.length > 0;
     $('emptyStandings').classList.toggle('hidden', hasGames); document.querySelector('.standings-wrap').classList.toggle('hidden', !hasGames);
-    $('standingsBody').innerHTML = stats.map(function (s, i) { return '<tr><td><span class="rank-medal">' + (i + 1) + '</span></td><td>' + escapeHtml(s.nickname) + (s.guest ? ' <small>游客</small>' : '') + '</td><td>' + s.games + '</td><td class="' + ptClass(s.total_pt) + '">' + fmtPT(s.total_pt) + '</td><td>' + (s.games ? fmtPT(s.average_pt) : '—') + '</td><td>' + (s.games ? s.average_rank.toFixed(2) : '—') + '</td><td>' + s.ranks[0] + '</td><td>' + s.ranks[1] + '</td><td>' + s.ranks[2] + '</td><td>' + s.ranks[3] + '</td><td>' + (s.games ? fmtPercent(s.top_rate) : '—') + '</td><td>' + (s.games ? fmtPercent(s.top2_rate) : '—') + '</td></tr>'; }).join('');
+    var maxAbs = stats.reduce(function (m, s) { return Math.max(m, Math.abs(Number(s.total_pt) || 0)); }, 0) || 1;
+    $('standingsBody').innerHTML = stats.map(function (s, i) {
+      var rank = i + 1, bar = Math.round(Math.abs(s.total_pt) / maxAbs * 100);
+      var dist = s.games ? '<span class="dist-bar" title="顺位分布：1位至4位">' + s.ranks.map(function (n, k) { return '<i class="d' + (k + 1) + '" style="--p:' + (n / s.games * 100).toFixed(1) + '%"></i>'; }).join('') + '</span>' : '';
+      return '<tr class="' + (rank === 1 ? 'top' : '') + '" style="--i:' + (i % 10) + '" data-reveal><td><span class="rank-medal r' + rank + '">' + rank + '</span></td>' +
+        '<td><div class="standings-player"><span class="player-avatar">' + escapeHtml(initial(s.nickname)) + '</span><span>' + escapeHtml(s.nickname) + (s.guest ? ' <small>游客</small>' : '') + '</span></div>' + dist + '</td>' +
+        '<td>' + s.games + '</td><td class="' + ptClass(s.total_pt) + '"><span class="pt-cell"><span class="pt-meter"><i style="--w:' + bar + '%"></i></span><b data-count="' + Number(s.total_pt) + '" data-fmt="pt">' + fmtPT(s.total_pt) + '</b></span></td>' +
+        '<td>' + (s.games ? fmtPT(s.average_pt) : '—') + '</td><td>' + (s.games ? s.average_rank.toFixed(2) : '—') + '</td>' + s.ranks.map(function (n) { return '<td>' + n + '</td>'; }).join('') +
+        '<td>' + (s.games ? fmtPercent(s.top_rate) : '—') + '</td><td>' + (s.games ? fmtPercent(s.top2_rate) : '—') + '</td></tr>';
+    }).join('');
+    fx($('standingsBody'), 30);
   }
   function renderGames() {
     var t = state.table; $('gameCount').textContent = t.games.length ? (t.games.length >= 100 ? '最近 100 局' : '共 ' + t.games.length + ' 局') : '';
-    $('gamesList').innerHTML = t.games.map(function (g) {
+    $('gamesList').innerHTML = t.games.map(function (g, gi) {
       var scores = g.scores.slice().sort(function (a, b) { return a.seat - b.seat; }), canEdit = state.user && (t.can_manage || g.created_by === state.user.id);
       var reviewed = g.reviewed_at ? '<span class="reviewed">✓ ' + escapeHtml(g.reviewer || '管理员') + ' 已核查</span>' : '<span class="unreviewed">未核查</span>';
       var actions = reviewed;
@@ -154,8 +184,9 @@
       if (g.photo) actions += '<a href="/api/mahjong/photo?id=' + encodeURIComponent(g.photo) + '" target="_blank" rel="noopener">照片</a>';
       actions += '<button data-history="' + g.id + '" type="button">修订 ' + g.revision + '</button>';
       if (canEdit) actions += '<button data-edit-game="' + g.id + '" type="button">修改</button><button class="danger" data-delete-game="' + g.id + '" type="button">删除</button>';
-      return '<article class="game-card"><header class="game-card-head"><strong>#' + g.id + '</strong><span>' + (g.game_type === 'hanchan' ? '东南战' : '东风战') + '</span><span>' + escapeHtml(fmtDate(g.played_at)) + '</span><span>提交 ' + escapeHtml(g.creator || '—') + '</span><div class="game-actions">' + actions + '</div></header><div class="game-score-grid">' + scores.map(function (s) { return '<div class="game-player-score"><span class="seat-label">' + SEATS[s.seat] + '家</span><span class="rank-tag">' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '</span><span class="game-player-name">' + escapeHtml(s.nickname) + '</span><span class="raw-score">' + fmtNumber(s.score) + '</span><strong class="game-pt ' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('') + '</div><div class="game-note rule-note">' + escapeHtml(ruleSummary(g.rule)) + '</div>' + (g.note ? '<div class="game-note">' + escapeHtml(g.note) + '</div>' : '') + '</article>';
+      return '<article class="game-card" style="--i:' + (gi % 8) + '" data-reveal><header class="game-card-head"><strong>#' + g.id + '</strong><span class="game-type">' + (g.game_type === 'hanchan' ? '东南战' : '东风战') + '</span><span>' + escapeHtml(fmtDate(g.played_at)) + '</span><span>提交 ' + escapeHtml(g.creator || '—') + '</span><div class="game-actions">' + actions + '</div></header><div class="game-score-grid">' + scores.map(function (s) { return '<div class="game-player-score' + (s.rank === 1 ? ' top' : '') + (s.busted ? ' busted' : '') + '"><span class="seat-label">' + seatTile(s.seat) + SEATS[s.seat] + '家</span><span class="rank-tag">' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '</span><span class="game-player-name">' + escapeHtml(s.nickname) + '</span><span class="raw-score">' + fmtNumber(s.score) + '</span><strong class="game-pt ' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('') + '</div><div class="game-note rule-note">' + escapeHtml(ruleSummary(g.rule)) + '</div>' + (g.note ? '<div class="game-note">' + escapeHtml(g.note) + '</div>' : '') + '</article>';
     }).join('');
+    fx($('gamesList'));
   }
 
   function resetCandidates() { state.candidates = {}; (state.table ? state.table.players : []).forEach(function (p) { state.candidates[nameKey(p.nickname)] = {id: p.id, user_id: p.user_id, nickname: p.nickname, guest: p.guest, in_community: true}; }); updatePlayerDatalist(); }
@@ -171,7 +202,7 @@
     }, 220);
   }
   function buildSeatRows() {
-    $('seatRows').innerHTML = SEATS.map(function (seat, i) { return '<div class="seat-row"><span class="seat-name">' + seat + '</span><label class="sr-only" for="seatPlayer' + i + '">' + seat + '家牌友</label><input id="seatPlayer' + i + '" data-seat-player="' + i + '" list="playerNameOptions" autocomplete="off" required placeholder="搜索全站昵称或输入新游客"><label class="sr-only" for="seatScore' + i + '">' + seat + '家点数</label><input id="seatScore' + i + '" class="score-input" data-seat-score="' + i + '" type="number" inputmode="numeric" step="100" min="-1000000" max="1000000" required></div>'; }).join('');
+    $('seatRows').innerHTML = SEATS.map(function (seat, i) { return '<div class="seat-row"><span class="seat-name ' + SEAT_TILE[i] + '">' + seat + '</span><label class="sr-only" for="seatPlayer' + i + '">' + seat + '家牌友</label><input id="seatPlayer' + i + '" data-seat-player="' + i + '" list="playerNameOptions" autocomplete="off" required placeholder="搜索全站昵称或输入新游客"><label class="sr-only" for="seatScore' + i + '">' + seat + '家点数</label><input id="seatScore' + i + '" class="score-input" data-seat-score="' + i + '" type="number" inputmode="numeric" step="100" min="-1000000" max="1000000" required></div>'; }).join('');
     $('seatRows').addEventListener('input', function (event) { if (event.target.dataset.seatPlayer !== undefined) queuePlayerSearch(event.target.value); updateScorePreview(); });
   }
   function renderGameTypeOptions(rule, selected) {
@@ -180,7 +211,7 @@
   }
   function openGame(game) {
     if (!state.user) { openAuth('login'); return; } if (!state.table || !state.table.can_submit) { toast('登录后即可向此社群提交对局', true); return; }
-    state.photo = game ? game.photo || '' : ''; state.ocrScores = []; state.ocrAssignments = {}; state.ocrBottomSeat = 0; state.currentRule = game ? game.rule : state.table.rule; resetCandidates(); closeDialog('ocrSeatDialog');
+    state.photo = game ? game.photo || '' : ''; state.ocrScores = []; state.ocrAssignments = {}; state.ocrBottomSeat = 0; state.currentRule = game ? game.rule : state.table.rule; state.previewValid = false; resetCandidates(); closeDialog('ocrSeatDialog');
     $('gameId').value = game ? game.id : ''; $('gameDialogTitle').textContent = game ? '修改对局 #' + game.id : '提交对局';
     var selectedType = game ? game.game_type : (state.gameTypeFilter || state.currentRule.default_game_type);
     renderGameTypeOptions(state.currentRule, selectedType); $('playedAt').value = game ? String(game.played_at).slice(0, 16) : localDateTimeValue(); $('gameNote').value = game ? game.note || '' : '';
@@ -216,10 +247,12 @@
   function updateScorePreview() {
     if (!state.currentRule) return; var total = 0, filled = 0;
     for (var i = 0; i < 4; i++) { var v = $('seatScore' + i).value; if (v !== '') { total += Number(v) || 0; filled++; } }
-    var expected = state.currentRule.start_score * 4; $('scoreTotal').textContent = fmtNumber(total);
-    var check = document.querySelector('.score-check'); check.classList.toggle('valid', filled === 4 && total === expected); check.classList.toggle('invalid', filled === 4 && total !== expected); $('scoreCheckHint').textContent = total === expected && filled === 4 ? '✓ 点数平衡' : '应为 ' + fmtNumber(expected); $('ptPreview').innerHTML = '';
-    var inputs; try { inputs = readSeatForm(true); } catch (e) { return; } if (!inputs || total !== expected || inputs.some(function (s) { return s.score % 100 !== 0; })) return;
-    calculatePreview(inputs, state.currentRule); $('ptPreview').innerHTML = inputs.map(function (s) { return '<div class="pt-preview-item">' + SEATS[s.seat] + '家 · ' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '<strong class="' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('');
+    var expected = state.currentRule.start_score * 4, valid = total === expected && filled === 4; $('scoreTotal').textContent = fmtNumber(total);
+    var check = document.querySelector('.score-check'); check.classList.toggle('valid', valid); check.classList.toggle('invalid', filled === 4 && total !== expected); $('scoreCheckHint').textContent = valid ? '✓ 点数平衡' : '应为 ' + fmtNumber(expected);
+    var bar = $('scoreBar'); if (bar && bar.style) bar.style.setProperty('--w', Math.max(0, Math.min(100, total / (expected || 1) * 100)).toFixed(1) + '%');
+    if (valid && !state.previewValid) $('ptPreview').classList.add('flash'); state.previewValid = valid; $('ptPreview').innerHTML = '';
+    var inputs; try { inputs = readSeatForm(true); } catch (e) { return; } if (!inputs || !valid || inputs.some(function (s) { return s.score % 100 !== 0; })) return;
+    calculatePreview(inputs, state.currentRule); $('ptPreview').innerHTML = inputs.map(function (s, i) { return '<div class="pt-preview-item" style="--i:' + i + '">' + SEATS[s.seat] + '家 · ' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '<strong class="' + ptClass(s.pt) + '">' + fmtPT(s.pt) + '</strong></div>'; }).join('');
   }
 
   async function normalizePhoto(file) {
@@ -292,6 +325,17 @@
       var options = SEATS.map(function (name, seat) { return '<option value="' + seat + '"' + (seat === selectedSeat ? ' selected' : '') + '>' + name + '家</option>'; }).join('');
       return '<div class="ocr-seat-row"><span>' + escapeHtml(OCR_POSITIONS[s.position] || s.position) + '</span><strong>' + fmtNumber(s.value) + '</strong><label>对应座位<select data-ocr-seat="' + i + '">' + options + '</select></label></div>';
     }).join('');
+    updateSeatMap();
+  }
+  // 把当前下拉选择同步到左侧的小牌桌示意图；重复占用的座位标红。
+  function updateSeatMap() {
+    var used = {};
+    document.querySelectorAll('#ocrSeatMap [data-pos]').forEach(function (cell) { cell.textContent = '—'; cell.classList.remove('filled', 'dup'); });
+    document.querySelectorAll('#ocrSeatCandidates [data-ocr-seat]').forEach(function (select) {
+      var score = state.ocrScores[Number(select.dataset.ocrSeat)]; if (!score || select.value === '') return;
+      var cell = document.querySelector('#ocrSeatMap [data-pos="' + score.position + '"]'); if (!cell) return;
+      var seat = Number(select.value); cell.textContent = SEATS[seat] + '家'; cell.classList.add('filled'); if (used[seat]) cell.classList.add('dup'); used[seat] = true;
+    });
   }
   function applyOCRResults() {
     var used = {}, assignments = [], incomplete = false, duplicate = false;
@@ -307,9 +351,9 @@
 
   function openAuth(mode) { setAuthMode(mode || 'login'); showDialog('authDialog'); setTimeout(function () { $('authUsername').focus(); }, 50); }
   function setAuthMode(mode) { state.authMode = mode; var reg = mode === 'register'; $('authTitle').textContent = reg ? '注册雀谱账号' : '登录雀谱'; $('loginTab').classList.toggle('active', !reg); $('registerTab').classList.toggle('active', reg); $('authSubmit').textContent = reg ? '注册并登录' : '登录'; $('registerHint').classList.toggle('hidden', !reg); $('authPassword').autocomplete = reg ? 'new-password' : 'current-password'; $('authError').textContent = ''; }
-  async function handleAuth(event) { event.preventDefault(); var button = $('authSubmit'); setBusy(button, true); try { var data = await api(state.authMode, {method: 'POST', body: JSON.stringify({username: $('authUsername').value, password: $('authPassword').value})}); saveToken(data.token); $('authPassword').value = ''; closeDialog('authDialog'); await loadMe(); await Promise.all([loadDashboard(), loadCommunities('')]); if (state.table) await openTable(state.table.id, false); toast('登录成功'); } catch (e) { $('authError').textContent = e.message; } finally { setBusy(button, false); } }
+  async function handleAuth(event) { event.preventDefault(); var button = $('authSubmit'); setBusy(button, true); try { var data = await api(state.authMode, {method: 'POST', body: JSON.stringify({username: $('authUsername').value, password: $('authPassword').value})}); saveToken(data.token); $('authPassword').value = ''; closeDialog('authDialog'); await loadMe(); await Promise.all([loadDashboard(), loadCommunities('')]); if (state.table) await openTable(state.table.id, false); toast('登录成功'); celebrate(); } catch (e) { $('authError').textContent = e.message; } finally { setBusy(button, false); } }
   function requestCreate() { if (!state.user) { openAuth('register'); return; } if (!state.user.main_user_id) { state.createAfterBind = true; toast('创建社群前需要先绑定主站账号'); showDialog('bindDialog'); return; } showDialog('createDialog'); }
-  async function createCommunity(event) { event.preventDefault(); var button = event.submitter; setBusy(button, true); try { var data = await api('community', {method: 'POST', body: JSON.stringify({name: $('createName').value, visibility: $('createVisibility').value})}); closeDialog('createDialog'); $('createName').value = ''; await Promise.all([loadDashboard(), loadCommunities('')]); openTable(data.id); } catch (e) { toast(e.message, true); } finally { setBusy(button, false); } }
+  async function createCommunity(event) { event.preventDefault(); var button = event.submitter; setBusy(button, true); try { var data = await api('community', {method: 'POST', body: JSON.stringify({name: $('createName').value, visibility: $('createVisibility').value})}); closeDialog('createDialog'); $('createName').value = ''; celebrate(); await Promise.all([loadDashboard(), loadCommunities('')]); openTable(data.id); } catch (e) { toast(e.message, true); } finally { setBusy(button, false); } }
   async function bindMain(event) { event.preventDefault(); var button = event.submitter; setBusy(button, true, '验证中…'); try { var data = await api('bind', {method: 'POST', body: JSON.stringify({username: $('bindUsername').value, password: $('bindPassword').value})}); state.user = data.user; $('bindPassword').value = ''; closeDialog('bindDialog'); renderHeader(); await Promise.all([loadDashboard(), loadCommunities('')]); if (state.table) await openTable(state.table.id, false); toast('主站账号绑定成功'); if (state.createAfterBind) { state.createAfterBind = false; showDialog('createDialog'); } } catch (e) { toast(e.message, true); } finally { setBusy(button, false); } }
   async function addGuest(event) { event.preventDefault(); var button = event.submitter; setBusy(button, true); try { await api('player', {method: 'POST', body: JSON.stringify({table_id: state.table.id, nickname: $('guestName').value})}); closeDialog('guestDialog'); $('guestName').value = ''; await openTable(state.table.id, false); toast('游客身份已添加'); } catch (e) { toast(e.message, true); } finally { setBusy(button, false); } }
 
@@ -329,11 +373,11 @@
     event.preventDefault(); $('gameError').textContent = ''; if (state.photoUploading) { $('gameError').textContent = '请等待照片处理完成'; return; }
     var inputs; try { inputs = readSeatForm(false); } catch (e) { $('gameError').textContent = e.message; return; }
     var button = $('saveGameBtn'); setBusy(button, true, '正在提交…');
-    try { var body = {id: Number($('gameId').value) || 0, table_id: state.table.id, game_type: $('gameType').value, played_at: $('playedAt').value, photo: state.photo, note: $('gameNote').value, scores: inputs.map(function (s) { var out = {seat: s.seat, score: s.score}; if (s.player_id) out.player_id = s.player_id; if (s.user_id) out.user_id = s.user_id; if (s.new_guest) out.new_guest = s.new_guest; return out; })}; await api('game', {method: 'POST', body: JSON.stringify(body)}); closeDialog('gameDialog'); await openTable(state.table.id, false); await loadDashboard(); toast(body.id ? '对局已修订，需重新核查' : '对局已立即计入排行榜'); } catch (e) { $('gameError').textContent = e.message; } finally { setBusy(button, false); }
+    try { var body = {id: Number($('gameId').value) || 0, table_id: state.table.id, game_type: $('gameType').value, played_at: $('playedAt').value, photo: state.photo, note: $('gameNote').value, scores: inputs.map(function (s) { var out = {seat: s.seat, score: s.score}; if (s.player_id) out.player_id = s.player_id; if (s.user_id) out.user_id = s.user_id; if (s.new_guest) out.new_guest = s.new_guest; return out; })}; await api('game', {method: 'POST', body: JSON.stringify(body)}); closeDialog('gameDialog'); celebrate(); await openTable(state.table.id, false); await loadDashboard(); toast(body.id ? '对局已修订，需重新核查' : '对局已立即计入排行榜'); } catch (e) { $('gameError').textContent = e.message; } finally { setBusy(button, false); }
   }
   async function deleteGame(id) { if (!window.confirm('确定删除对局 #' + id + ' 吗？成绩会立即移出统计，修订历史仍保留。')) return; try { await api('game?id=' + id, {method: 'DELETE'}); await openTable(state.table.id, false); await loadDashboard(); toast('对局已删除'); } catch (e) { toast(e.message, true); } }
   async function reviewGame(id, reviewed) { try { await api('game/review', {method: 'POST', body: JSON.stringify({id: id, reviewed: reviewed})}); await openTable(state.table.id, false); toast(reviewed ? '已标记核查正常' : '已取消核查标记'); } catch (e) { toast(e.message, true); } }
-  async function requestClaim(playerID) { if (!window.confirm('认领会立即生效，并把该游客历史归到当前账号「' + state.user.username + '」。\n管理员事后可撤销冒领。是否继续？')) return; try { await api('claim', {method: 'POST', body: JSON.stringify({table_id: state.table.id, player_id: playerID})}); await openTable(state.table.id, false); await loadDashboard(); toast('认领已生效'); } catch (e) { toast(e.message, true); } }
+  async function requestClaim(playerID) { if (!window.confirm('认领会立即生效，并把该游客历史归到当前账号「' + state.user.username + '」。\n管理员事后可撤销冒领。是否继续？')) return; try { await api('claim', {method: 'POST', body: JSON.stringify({table_id: state.table.id, player_id: playerID})}); await openTable(state.table.id, false); await loadDashboard(); toast('认领已生效'); celebrate(); } catch (e) { toast(e.message, true); } }
   async function revokeClaim(id) { if (!window.confirm('撤销后，原游客身份和原历史会恢复；认领后新产生的账号成绩会保留给账号。确定继续？')) return; try { await api('claim/revoke', {method: 'POST', body: JSON.stringify({id: id})}); await openTable(state.table.id, false); toast('认领已撤销，数据归属已恢复'); } catch (e) { toast(e.message, true); } }
   async function showHistory(id) { $('historyList').innerHTML = '<div class="loading-state">读取修订记录…</div>'; showDialog('historyDialog'); try { var data = await api('game/history?id=' + id), names = {}; state.table.players.forEach(function (p) { names[p.id] = p.nickname; }); $('historyList').innerHTML = (data.history || []).map(function (r) { var action = {create: '创建', edit: '修改', delete: '删除'}[r.action] || r.action, scores = r.payload && r.payload.scores ? r.payload.scores : [], detail = scores.slice().sort(function (a, b) { return a.seat - b.seat; }).map(function (s) { return SEATS[s.seat] + '家  ' + (names[s.player_id] || '牌友 #' + s.player_id) + '  ' + fmtNumber(s.score) + '  ' + fmtPT(s.pt) + '（' + s.rank + ' 位' + (s.busted ? ' · 击飞' : '') + '）'; }).join('\n'); return '<article class="history-item"><header><strong>修订 ' + r.revision + ' · ' + action + '</strong><span>' + escapeHtml(r.actor || '—') + ' · ' + escapeHtml(r.created_at) + '</span></header><pre>' + escapeHtml(detail) + '</pre></article>'; }).join(''); } catch (e) { $('historyList').textContent = e.message; } }
   async function copyText(text) { try { await navigator.clipboard.writeText(text); toast('已复制'); } catch (e) { var area = document.createElement('textarea'); area.value = text; document.body.appendChild(area); area.select(); document.execCommand('copy'); area.remove(); toast('已复制'); } }
@@ -350,13 +394,13 @@
     function photoChosen(input) { var file = input.files && input.files[0]; input.value = ''; uploadPhoto(file); }
     $('photoInput').onchange = function () { photoChosen(this); }; $('cameraInput').onchange = function () { photoChosen(this); };
     $('ocrBottomSeat').onchange = function () { state.ocrBottomSeat = Number(this.value); $('ocrSeatError').textContent = ''; renderOCRSeatRows(); };
-    $('ocrSeatCandidates').addEventListener('change', function () { $('ocrSeatError').textContent = ''; }); $('confirmOcrSeatsBtn').onclick = applyOCRResults;
+    $('ocrSeatCandidates').addEventListener('change', function () { $('ocrSeatError').textContent = ''; updateSeatMap(); }); $('confirmOcrSeatsBtn').onclick = applyOCRResults;
     $('removePhotoBtn').onclick = function () { state.photo = ''; state.ocrScores = []; state.ocrAssignments = {}; closeDialog('ocrSeatDialog'); $('ocrResults').classList.add('hidden'); showOCRStatus('照片已移除，可重新拍照或从相册/文件选择'); updatePhotoPreview(); };
     $('statsTypeFilter').onchange = function () { state.gameTypeFilter = this.value; if (state.table) openTable(state.table.id, false); };
     $('roster').addEventListener('click', function (e) { var btn = e.target.closest('[data-claim-player]'); if (btn) requestClaim(Number(btn.dataset.claimPlayer)); }); $('claimPanel').addEventListener('click', function (e) { var btn = e.target.closest('[data-revoke-claim]'); if (btn) revokeClaim(Number(btn.dataset.revokeClaim)); });
     $('gamesList').addEventListener('click', function (e) { var edit = e.target.closest('[data-edit-game]'), del = e.target.closest('[data-delete-game]'), hist = e.target.closest('[data-history]'), review = e.target.closest('[data-review-game]'); if (edit) { var id = Number(edit.dataset.editGame), game = state.table.games.find(function (g) { return g.id === id; }); if (game) openGame(game); } else if (del) deleteGame(Number(del.dataset.deleteGame)); else if (hist) showHistory(Number(hist.dataset.history)); else if (review) reviewGame(Number(review.dataset.reviewGame), review.dataset.reviewed === '1'); });
     document.querySelectorAll('[data-close]').forEach(function (btn) { btn.onclick = function () { closeDialog(btn.dataset.close); }; }); window.addEventListener('popstate', function () { var id = parseCommunityID(location.search); if (id) openTable(id, false); else goHome(false); });
   }
-  async function init() { buildSeatRows(); bindEvents(); renderHeader(); await loadMe(); var id = parseCommunityID(location.search); await Promise.all([loadDashboard(), loadCommunities('')]); if (id) await openTable(id, false); }
+  async function init() { buildSeatRows(); bindEvents(); renderHeader(); fx(document); await loadMe(); var id = parseCommunityID(location.search); await Promise.all([loadDashboard(), loadCommunities('')]); if (id) await openTable(id, false); }
   init();
 })();
